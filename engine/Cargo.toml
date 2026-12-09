@@ -70,7 +70,14 @@ opt-level = 2
 debug = "line-tables-only"
 # Across crates: every title call enters `larp-hle` and crosses into
 # `larp-gpu`, and without this nothing is inlined over that line.
-lto = "thin"
+# LnwZaTH: whole-program LTO and one code-generation unit, so a local build
+# is not left with thin LTO's split inlining (upstream #4709: a self-built exe
+# ~9% slower than the release package; note that report measured fat LTO +
+# codegen-units=1 as no faster on its laptop, so this is the safe maximum,
+# not a proven fix). No target-cpu: the exe must run on any x86-64 CPU.
+opt-level = 3
+lto = "fat"
+codegen-units = 1
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p larp --features diagnostics`),

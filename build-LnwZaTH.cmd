@@ -4,6 +4,13 @@ rem Needs Rust (rustup), VS 2022 C++ Build Tools and a Windows SDK with dxc.exe.
 setlocal
 set "ROOT=%~dp0"
 pushd "%ROOT%engine" || exit /b 1
+rem Release profile (engine\Cargo.toml): opt-level 3, fat LTO, codegen-units 1. Set here too,
+rem so an inherited CARGO_PROFILE_RELEASE_* or RUSTFLAGS from the shell cannot change it.
+set "RUSTFLAGS="
+set "CARGO_ENCODED_RUSTFLAGS="
+set "CARGO_PROFILE_RELEASE_OPT_LEVEL=3"
+set "CARGO_PROFILE_RELEASE_LTO=fat"
+set "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1"
 cargo build --release -p larp
 if errorlevel 1 ( popd & echo Build failed. & pause & exit /b 1 )
 popd

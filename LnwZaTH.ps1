@@ -90,6 +90,7 @@ $IniKeys = [ordered]@{
     game_settings_policy = 'changed'; settings_backup_keep = '20'
     perf_mode = 'auto'; compile_workers = 'auto'; cpu_priority = 'normal'; cpu_cores = 'auto'; dstorage_workers = 'auto'; fast_first_compile = '0'
     play_workers = 'auto'; card_times = '0'; present_queue = '0'; unclean_exit_check = '1'
+    kept_mips_mb = '256'; ownerless_views = '1048576'; disk_check = '1'
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -124,7 +125,10 @@ function Read-Ini {
     if ($map['cpu_priority'] -notin @('normal', 'abovenormal', 'high')) { $map['cpu_priority'] = 'normal' }
     if ($map['cpu_cores'] -notin $CoreModes) { $map['cpu_cores'] = 'auto' }
     if ($map['play_workers'] -notin $PlayWorkerChoices) { $map['play_workers'] = 'auto' }
-    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
+    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
+    if ($map['kept_mips_mb'] -notmatch '^(\d+|default)$') { $map['kept_mips_mb'] = '256' }
+    if ($map['ownerless_views'] -notmatch '^(\d+|default)$') { $map['ownerless_views'] = '1048576' }
+    if ($map['stream_budget'] -notmatch '^(\d+|auto|default)?$') { $map['stream_budget'] = '' }
     if ($map['dstorage_workers'] -notin @('auto', '4', '6', '8', '12')) { $map['dstorage_workers'] = 'auto' }
     return $map
 }
@@ -514,6 +518,35 @@ function Update-CacheStamp([string]$cacheDir, [string]$exe, [string]$driver, [bo
     [IO.File]::WriteAllText($stampFile, $stamp, $Utf8)
 }
 
+# ---------------- memory defaults
+# Stream budget (--stream-budget, MB) when stream_budget is empty or auto: the preset's own value
+# (8 GB preset: 2500), else none, so the engine sizes it (pager.rs auto_stream_budget: a third of
+# the card's memory on cards under 10 GiB, #1122). The engine's own recommender keeps "default"
+# on every card: a budget above the card's share ends in eviction, one under the title's pool
+# starves streaming (#4320). So VRAM pressure is answered with advice (textures/resolution), not
+# a lower budget.
+function Get-AutoStreamBudget($cfg, $gpu, $preset) {
+    $want = [string]$cfg['stream_budget']
+    if ($want -match '^\d+$') { return @{ Value = $want; Why = 'set in LnwZaTH.ini' } }
+    if ($want -eq 'default') { return @{ Value = ''; Why = 'engine default (stream_budget=default)' } }
+    if ($preset.Stream) { return @{ Value = [string]$preset.Stream; Why = 'auto: the preset value' } }
+    return @{ Value = ''; Why = 'auto: the engine sizes it for this card' }
+}
+
+# Whether the game folder is on a hard disk or a network share (streaming from either stutters).
+# MediaType from Storage (Get-PhysicalDisk); unknown -> no warning.
+function Get-GameDiskWarning([string]$dir) {
+    if ($dir -like '\\*') { return "The game folder is on a network share ($dir): streaming will stutter. Move the game to a local NVMe/SSD." }
+    try {
+        $letter = (Split-Path -Qualifier $dir).TrimEnd(':')
+        $disk = Get-Partition -DriveLetter $letter -ErrorAction Stop | Get-Disk -ErrorAction Stop
+        $pd = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$disk.Number }) | Select-Object -First 1
+        if ($pd -and [string]$pd.MediaType -eq 'HDD') { return "The game folder ($letter`:) is on a hard disk ($($pd.FriendlyName)). Texture streaming and DirectStorage need an NVMe/SSD: expect stutter and late textures." }
+        if ($pd -and [string]$pd.BusType -eq 'USB') { return "The game folder ($letter`:) is on a USB drive ($($pd.FriendlyName)). An internal NVMe/SSD streams much faster." }
+    } catch { }
+    return $null
+}
+
 # ---------------- unclean exit
 # cache\.lnwzath-running is written before the game starts and removed when the launcher sees it
 # end (any exit code). Found at the next start: the PC lost power, or the game or launcher was
@@ -635,7 +668,13 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($cfg['card_times'] -eq '1') { $envs['LARP_CARD_TIMES'] = '1' }
     if ($cfg['dstorage_workers'] -ne 'auto') { $envs['LARP_DSTORAGE_WORKERS'] = $cfg['dstorage_workers'] }
     if ($cfg['fast_first_compile'] -eq '1') { $envs['LARP_PIPELINE_HOLD_PRIORITY'] = 'normal' }
-    $stream = if ($cfg['stream_budget']) { $cfg['stream_budget'] } else { $preset.Stream }
+    $sb = Get-AutoStreamBudget $cfg $gpu $preset
+    $stream = $sb.Value
+    # Memory defaults: kept mip levels capped at 256 MB (larp-amd #714: 1% low 13.9 -> 21.1 FPS
+    # over a 50-minute session; engine default here would be ~512), ownerless view entries capped
+    # (engine default 1048576, stated explicitly so a 0 from elsewhere cannot lift the cap).
+    if ($cfg['kept_mips_mb'] -match '^\d+$') { $envs['LARP_KEPT_MIPS_MB'] = $cfg['kept_mips_mb'] }
+    if ($cfg['ownerless_views'] -match '^\d+$' -and [int64]$cfg['ownerless_views'] -gt 0) { $envs['LARP_OWNERLESS_VIEWS'] = $cfg['ownerless_views'] }
 
     # Performance log (light: one CSV row a second from the engine; detailed: plus per-pass GPU times in console.log).
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
@@ -654,6 +693,11 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $envs['LNWZATH_UPSCALER'] = 'fsr'; $envs['LNWZATH_UPSCALER_MODE'] = $preset.Scale; $envs['LNWZATH_RESOLUTION'] = $cfg['resolution']
     $envs['LNWZATH_CONSOLE'] = $preset.Profile; $envs['LNWZATH_STREAM_BUDGET'] = $stream
     foreach ($k in @($cfg.Keys)) { if ($k -like 'env.LARP_*') { $envs[$k.Substring(4)] = $cfg[$k] } }
+    # Never keep every graphics pipeline in RAM below 64 GB (engine docs; host commit runs out).
+    if ($envs.Contains('LARP_KEEP_GRAPHICS_PIPELINES') -and [string]$envs['LARP_KEEP_GRAPHICS_PIPELINES'] -notin @('', '0') -and $Cpu.RamGB -lt 63) {
+        Write-Host "NOTE: env.LARP_KEEP_GRAPHICS_PIPELINES ignored: it needs 64 GB of RAM or more (this PC: $($Cpu.RamGB) GB)." -ForegroundColor Yellow
+        $envs.Remove('LARP_KEEP_GRAPHICS_PIPELINES')
+    }
     foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Set-Item -LiteralPath ("Env:" + $k) -Value ([string]$envs[$k]) } }
 
     $runArgs = @('run', (Join-Path $gameDir $GameExeName), '--console', $preset.Profile, '--execute')
@@ -664,6 +708,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host 'WARNING: bin\fsr\amd_fidelityfx_loader_dx12.dll is missing: FSR upscaling and FSR frame generation' -ForegroundColor Yellow
         Write-Host '         are off, so frame-gen FPS targets cannot be reached. Copy the AMD FSR runtime DLLs into bin\fsr\.' -ForegroundColor Yellow
     }
+    if ($cfg['disk_check'] -eq '1') { $diskWarn = Get-GameDiskWarning $gameDir; if ($diskWarn) { Write-Host ("WARNING: " + $diskWarn) -ForegroundColor Yellow } }
     $build = Get-OsBuild
     if ($build -gt 0 -and $build -lt 26100) {
         Write-Host "NOTE: Windows build $build. D3D12 GPU upload heaps need Windows 11 24H2 (26100+) and Smart Access Memory on." -ForegroundColor Yellow
@@ -686,6 +731,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host ("  GPU      : {0}  (driver {1}, {2} GB)" -f $gpu.Name, $gpu.Driver, $gpu.VramGB)
     Write-Host ("  Target   : {0}" -f $plan.Summary)
     Write-Host ("  Preset   : {0}  |  {1}" -f $preset.Label, $cfg['resolution'])
+    Write-Host ("  Memory   : stream budget {0} ({1}), kept mips {2} MB, ownerless views {3}" -f $(if ($stream) { "$stream MB" } else { 'engine default' }), $sb.Why, $(if ($envs['LARP_KEPT_MIPS_MB']) { $envs['LARP_KEPT_MIPS_MB'] } else { 'default' }), $(if ($envs['LARP_OWNERLESS_VIEWS']) { $envs['LARP_OWNERLESS_VIEWS'] } else { 'default' }))
     Write-Host ("  Game     : {0}" -f $gameDir)
     Write-Host ("  CPU      : {0}  ({1}C/{2}T, {3} GB RAM)  priority {4}, compile workers {5}" -f $Cpu.Name, $Cpu.Cores, $Cpu.Threads, $Cpu.RamGB, $priority, $(if ($workers) { $workers } else { 'engine default' }))
     if ($Cpu.Class) { Write-Host ("  CPU class: {0}  |  placement {1}{2}" -f $Cpu.Class, $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { 'engine default' }), $(if ($envs['LARP_PLAY_WORKERS']) { ", play workers $($envs['LARP_PLAY_WORKERS'])" } else { '' })) }

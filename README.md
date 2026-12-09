@@ -141,6 +141,8 @@ What is measured and what is not:
 
 **Unclean exit.** The launcher writes `cache\.lnwzath-running` while the game runs. If it's still there at the next start (power loss, or the game was killed), the launcher offers to move the shader cache aside to `cache.quarantine-<date>` (it keeps the last two) and removes leftover `*.tmp` files. The engine already writes its cache files whole (temporary file, then rename; blobs carry a length and hash), so keeping the cache is normally fine. `unclean_exit_check=0` turns the question off.
 
+**Memory defaults.** The launcher sets `LARP_KEPT_MIPS_MB=256` (unused mip levels kept on the card; a 50-minute test on a 12 GB card took the 1% low from 13.9 to 21.1 FPS, at a slightly longer median frame) and `LARP_OWNERLESS_VIEWS=1048576` (the engine's cap on view entries nothing frees, stated explicitly). `stream_budget=auto` leaves the streaming budget to the engine (it sizes it on cards under 10 GB) unless the preset has one. It never sets `LARP_KEEP_GRAPHICS_PIPELINES`, and drops it from `env.*` on PCs with less than 64 GB of RAM. The engine also stops keeping new pipelines when free RAM stays under 12.5% for 20 seconds. The launcher warns when the game folder is on a hard disk, a USB drive or a network share (`disk_check=0` turns that off). All of these can be changed in `LnwZaTH.ini`.
+
 ## RX 9060 XT 16 GB tuning
 
 | Preset | Console profile | FSR scale | Notes |

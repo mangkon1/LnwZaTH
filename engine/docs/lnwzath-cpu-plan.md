@@ -85,3 +85,18 @@ Skipped from the port list: `3cc1517` and `c63f598` (they conflict in `larp-shad
   anything there: it moves compile and DirectStorage workers to the E-cores once in play.
 - On a 12400F (no E-cores) the background option binds nothing. `LARP_PLAY_WORKERS=4`
   (launcher Auto) is the only placement-side change. It is a guess.
+
+## Memory and stability (round 4, steer 4)
+
+| Item | Status |
+|---|---|
+| #795 placed-view padding, `draw::Built` and `PLACED_RAW` leaks | Already in v1.3.1 (`a3e5531`) |
+| #826 cap ownerless views (`LARP_OWNERLESS_VIEWS`, default 1048576) | Already in v1.3.1 (`97bf394`, `76b9084`) |
+| #1450 tiered WDDM residency priorities | Already in v1.3.1 (`6308c71`) |
+| #1122 auto-lower stream budget on cards under 10 GiB | Already in v1.3.1 (`a086408`) |
+| #1162 gate new card copies on a host RAM floor | Already in v1.3.1 (`e15cd81`) |
+| #3169 pack small host copies four to a 256 KiB heap (AMD, under 10 GB) | Already in v1.3.1 (`ea37180`) |
+| #4355 fsync pipeline-cache writes; a 0-byte entry is a miss | Ported (`larp-pipeline/src/cache.rs`) |
+| #4117 pause pipeline keeping when free physical RAM < 12.5% | Ported, plus a 20 s two-sample confirmation from the PR's review data |
+| larp-amd #714 / #834 kept-mip cap 256 MB | Launcher default `LARP_KEPT_MIPS_MB=256` (the engine variable already exists; no engine change) |
+| larp-xmem 1.5.2/1.5.3 VRAM leak (async mip / texture recorders) | Not applicable: this engine has no async mip recorder (`LARP_ASYNC_MIPS_RECORD` does not exist here) |

@@ -160,7 +160,7 @@ if ($vramRising) {
     $vramAdvice = "VRAM kept climbing (+$(F ($vramCreep / 1024) 1) GB over the session, larp #3949): texture detail one level down in F10, or $lowerRes; restart the game after long sessions."
     Tip $vramAdvice
 } elseif ($vramNearFull) {
-    $vramAdvice = "VRAM near full (peak $(F ($vramPeak / 1024) 1) GB): texture detail one level down in F10, stream_budget=3000, or $lowerRes."
+    $vramAdvice = "VRAM near full (peak $(F ($vramPeak / 1024) 1) GB): texture detail one level down in F10, or $lowerRes."
 }
 if ($budget -gt 0 -and ($overSec -gt 0.05 * $n -or $vramPeak -ge 0.95 * $budget)) {
     Tip ("VRAM pressure (peak {0} of {1} MB, {2} s over the target). Set stream_budget=3000 in LnwZaTH.ini, or texture detail '1 level down' in F10, or a lower preset." -f (F $vramPeak 0), (F $budget 0), $overSec)

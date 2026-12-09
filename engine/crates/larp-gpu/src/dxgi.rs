@@ -220,7 +220,8 @@ struct Mode {
 const _: () = assert!(size_of::<Mode>() == 32);
 
 /// Report the native mode selected at startup. Other profiles keep the
-/// console's default 4K display. The title enumerates one mode at 60 Hz.
+/// console's default 4K display. The title enumerates one mode at 60 Hz
+/// (more with `LARP_HIGH_REFRESH_MODES=1`, [`high_refresh_modes`]).
 extern "system" fn modes(
     _: This,
     _format: u32,
@@ -232,27 +233,76 @@ extern "system" fn modes(
     let Some(count) = (unsafe { count.as_mut() }) else {
         return E_INVALIDARG;
     };
+    let (width, height) = larp_core::NATIVE_OUTPUT.get().copied().unwrap_or((3840, 2160));
+    let modes = display_modes(width, height, high_refresh_modes());
     if out.is_null() {
-        *count = 1;
+        *count = modes.len() as u32;
         return S_OK;
     }
-    if *count < 1 {
+    if (*count as usize) < modes.len() {
         return MORE_DATA;
     }
-    *count = 1;
-    let (width, height) = larp_core::NATIVE_OUTPUT.get().copied().unwrap_or((3840, 2160));
-    let mode = Mode {
-        width,
-        height,
-        refresh: [60, 1],
-        format: 0,
-        scanlines: 1, // progressive
-        scaling: 0,
-        flags: 0,
-    };
-    // SAFETY: checked non-null; room for `count` >= 1 modes.
-    unsafe { out.write(mode) };
+    *count = modes.len() as u32;
+    for (i, mode) in modes.into_iter().enumerate() {
+        // SAFETY: checked non-null; room for `count` >= `modes.len()` modes.
+        unsafe { out.add(i).write(mode) };
+    }
     S_OK
+}
+
+/// LnwZaTH, experimental (`LARP_HIGH_REFRESH_MODES=1` together with a
+/// `LARP_FRAME_RATE` above 60): the console's mode list also offers 120 Hz
+/// and the host display's own refresh, after the 60 Hz mode the title has
+/// always been given first, so the title's own interval arithmetic is not
+/// told that only 60 Hz exists. Unset: one mode at 60 Hz, as before.
+fn high_refresh_modes() -> Option<u32> {
+    let on = std::env::var("LARP_HIGH_REFRESH_MODES").is_ok_and(|v| v.trim() == "1");
+    let fast = std::env::var("LARP_FRAME_RATE")
+        .ok()
+        .and_then(|r| r.trim().parse::<u32>().ok())
+        .is_some_and(|r| (61..=1000).contains(&r));
+    (on && fast).then(host_refresh)
+}
+
+/// The host's active display refresh in Hz (60 if it cannot be read).
+fn host_refresh() -> u32 {
+    use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+    static HZ: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *HZ.get_or_init(|| {
+        // SAFETY: all-zero is a valid `DEVMODEW` before `dmSize` is set.
+        let mut mode: DEVMODEW = unsafe { std::mem::zeroed() };
+        mode.dmSize = size_of::<DEVMODEW>() as u16;
+        // SAFETY: a plain query of the primary display into a live `DEVMODEW`.
+        let ok = unsafe { EnumDisplaySettingsW(windows::core::PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+        let hz = mode.dmDisplayFrequency;
+        if ok.as_bool() && (60..=1000).contains(&hz) { hz } else { 60 }
+    })
+}
+
+/// The modes reported: 60 Hz first always; with `high` (the host refresh)
+/// also 120 Hz and the host's refresh when it is above 120.
+fn display_modes(width: u32, height: u32, high: Option<u32>) -> Vec<Mode> {
+    let mut hz = vec![60];
+    if let Some(host) = high {
+        hz.push(120);
+        if host > 120 {
+            hz.push(host);
+        }
+    }
+    hz.into_iter()
+        .map(|refresh| Mode { width, height, refresh: [refresh, 1], format: 0, scanlines: 1, scaling: 0, flags: 0 })
+        .collect()
+}
+
+#[cfg(test)]
+mod lnwzath_mode_tests {
+    #[test]
+    fn sixty_first_and_high_modes_only_when_asked() {
+        let rates = |high| super::display_modes(2560, 1440, high).iter().map(|m| m.refresh[0]).collect::<Vec<_>>();
+        assert_eq!(rates(None), [60]);
+        assert_eq!(rates(Some(60)), [60, 120]);
+        assert_eq!(rates(Some(144)), [60, 120, 144]);
+    }
 }
 
 /// IUnknown 3, object 4, output 15 (12 as on PC, then 3 console ones).

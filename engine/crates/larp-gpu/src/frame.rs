@@ -91,12 +91,30 @@ fn rate_above_sixty() -> Option<u32> {
         .filter(|rate| (61..=1000).contains(rate))
 }
 
+/// LnwZaTH, experimental (`LARP_FRAME_RATE_ALL=1`): a cap above 60 also
+/// replaces requested intervals longer than a sixtieth (the title's 30 Hz
+/// sequences), so nothing of ours holds a frame back to 30. Off unless set:
+/// a sequence the title paces at 30 on the console may run fast with it.
+fn rate_for_all_intervals() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_FRAME_RATE_ALL").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("frame interval: LARP_FRAME_RATE_ALL=1, a cap above 60 also replaces 30 Hz requests (experimental)");
+        }
+        on
+    })
+}
+
 /// The clock's interval for a requested one. The title still requests a
 /// 60 Hz device clock with a higher setting; requests for longer intervals,
-/// such as a 30 Hz sequence, are kept.
+/// such as a 30 Hz sequence, are kept (unless `LARP_FRAME_RATE_ALL=1`).
 fn selected_interval(interval: Duration) -> Duration {
-    rate_above_sixty()
-        .filter(|_| interval <= SIXTIETH)
+    selected_interval_for(interval, rate_above_sixty(), rate_for_all_intervals())
+}
+
+fn selected_interval_for(interval: Duration, rate: Option<u32>, all: bool) -> Duration {
+    rate.filter(|_| all || interval <= SIXTIETH)
         .map_or(interval, |rate| interval.min(Duration::from_secs(1) / rate))
 }
 
@@ -284,4 +302,19 @@ pub(crate) extern "system" fn statistics(
         unsafe { count.write(0) };
     }
     S_OK
+}
+
+#[cfg(test)]
+mod lnwzath_tests {
+    use super::*;
+
+    #[test]
+    fn a_rate_above_sixty_replaces_a_sixtieth_and_keeps_thirty_unless_all() {
+        let thirtieth = Duration::from_micros(33_333);
+        assert_eq!(selected_interval_for(SIXTIETH, None, false), SIXTIETH);
+        assert_eq!(selected_interval_for(SIXTIETH, Some(120), false), Duration::from_secs(1) / 120);
+        assert_eq!(selected_interval_for(thirtieth, Some(120), false), thirtieth);
+        assert_eq!(selected_interval_for(thirtieth, Some(120), true), Duration::from_secs(1) / 120);
+        assert_eq!(selected_interval_for(thirtieth, None, true), thirtieth);
+    }
 }

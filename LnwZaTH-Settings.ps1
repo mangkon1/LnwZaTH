@@ -169,22 +169,22 @@ function Test-OriginalWasMissing([string]$file) {
 function Restore-OriginalSettings([string]$file, [int]$keep = 20) {
     $orig = $file + '.original'
     if (-not (Test-Path -LiteralPath $orig)) { $orig = $file + '.lnwzath-backup' }
-    if (-not (Test-Path -LiteralPath $orig)) { return 'There is no original copy yet: LnwZaTH has not changed settings.ini.' }
+    if (-not (Test-Path -LiteralPath $orig)) { return (T 'set.no_original') }
     Save-SettingsBackup $file $keep
     if (Test-OriginalWasMissing $file) {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
-        return 'Restored: settings.ini removed (there was none before). The game writes a fresh one at its next start.'
+        return (T 'set.restored_removed')
     }
     Copy-Item -LiteralPath $orig -Destination $file -Force
-    return 'Restored settings.ini to the original copy (the current one was backed up first).'
+    return (T 'set.restored')
 }
 
 # Undo last change: the newest timestamped backup back in place, then that backup removed.
 function Undo-LastSettingsChange([string]$file) {
     $dir = Get-BackupDir $file
     $last = if (Test-Path -LiteralPath $dir) { Get-ChildItem -LiteralPath $dir -Filter 'settings-*.ini' -File | Sort-Object Name -Descending | Select-Object -First 1 } else { $null }
-    if (-not $last) { return 'Nothing to undo: no backup in lnwzath-backups\.' }
+    if (-not $last) { return (T 'set.no_undo') }
     Copy-Item -LiteralPath $last.FullName -Destination $file -Force
     Remove-Item -LiteralPath $last.FullName -Force
-    return ('Undone: settings.ini is back to the copy from {0}.' -f $last.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
+    return (T 'set.undone' $last.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'))
 }

@@ -1,4 +1,4 @@
-<#
+﻿<#
   LnwZaTH launcher (Windows PowerShell 5.1+).
   Window mode (default) or console mode (-NoGui). Remembers every choice in
   LnwZaTH.ini next to this script, then starts LnwZaTH.exe tuned for an
@@ -25,7 +25,9 @@ param(
     [switch]$Analyze,
     [ValidateSet('auto', 'cpu-saver', 'balanced', 'gpu-max')]
     [string]$PerfMode,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [ValidateSet('th', 'en')]
+    [string]$Language
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,6 +38,9 @@ $GameExeName = 'game_scarlett_master.exe'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 # settings.ini reading/writing, backups and restore (keeps every line as it is).
 . (Join-Path $Root 'LnwZaTH-Settings.ps1')
+. (Join-Path $Root 'lang\LnwZaTH-Lang.ps1')
+# "Import game": checks an existing game folder (files, title id, disk, path). Never downloads anything.
+. (Join-Path $Root 'import-check.ps1')
 $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
 # Performance modes. A setting cannot move the CPU's draw preparation to the GPU, so:
@@ -91,6 +96,7 @@ $IniKeys = [ordered]@{
     perf_mode = 'auto'; compile_workers = 'auto'; cpu_priority = 'normal'; cpu_cores = 'auto'; dstorage_workers = 'auto'; fast_first_compile = '0'
     play_workers = 'auto'; card_times = '0'; present_queue = '0'; unclean_exit_check = '1'
     kept_mips_mb = '256'; ownerless_views = '1048576'; disk_check = '1'
+    language = ''
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -170,9 +176,9 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
         }
         $plan.HighModes = ($rate -gt 60)
         $plan.Experimental = ($rate -gt 60)
-        $plan.Summary = "Native cap $rate FPS"
+        $plan.Summary = T 'plan.native' $rate
         if ($plan.Multiplier -gt 1) { $plan.Summary += " x $(& $genName $plan.Generator) $($plan.FrameGen)" }
-        if ($plan.Experimental) { $plan.Summary += '  (experimental)' }
+        if ($plan.Experimental) { $plan.Summary += (T 'plan.experimental') }
         return $plan
     }
     # framegen mode
@@ -187,7 +193,7 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
     if ($m -le 1) {
         $base = if ($unl) { 60 } else { Get-Base $max }
         $plan.FrameRate = [string]$base
-        $plan.Summary = "Real cap $base FPS  (no frame generation)"
+        $plan.Summary = T 'plan.no_fg' $base
         return $plan
     }
     if ($pick -and $m -eq $pick[1]) { $base = $pick[0] }
@@ -195,7 +201,7 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
     else { $base = Get-Base ($max / $m) }
     $plan.FrameRate = [string]$base
     $plan.FrameGen = "${m}x"; $plan.Multiplier = $m; $plan.Generator = (& $genFor $m)
-    $plan.Summary = "Real cap {0} + {1} {2}x  =  up to {3} FPS" -f $base, (& $genName $plan.Generator), $m, ($base * $m)
+    $plan.Summary = T 'plan.fg' $base (& $genName $plan.Generator) $m ($base * $m)
     return $plan
 }
 
@@ -241,29 +247,41 @@ function Resolve-PerfMode([string]$mode) {
     if ($v) {
         $base = 30; foreach ($b in @(30, 40, 60)) { if ([double]$v.real_fps -ge 0.95 * $b) { $base = $b } }
         $r.SuggestFps = if ($base -ge 60) { '120' } elseif ($base -ge 40) { '120' } else { '90' }
-        $sugg = "target $($r.SuggestFps) FPS = $base real x $(if ($base -ge 60) { 2 } else { 3 }) FG"
+        $sugg = T 'pmr.sugg' $r.SuggestFps $base $(if ($base -ge 60) { 2 } else { 3 })
     }
     switch ($mode) {
-        'cpu-saver' { $r.Reason = 'CPU-saver: shorter draw/LOD distance, fewer shadow casters and reflections, RT moving shadows off, compile workers 4.' }
-        'balanced' { $r.Reason = "Balanced: the game's own values for the mode keys." }
-        'gpu-max' { $r.Reason = 'GPU-max: spare GPU time goes to textures, volumetrics, soft and RT shadows. Best when CPU-bound.' }
+        'cpu-saver' { $r.Reason = (T 'pmr.cpu_saver') }
+        'balanced' { $r.Reason = (T 'pmr.balanced') }
+        'gpu-max' { $r.Reason = (T 'pmr.gpu_max') }
     }
     if ($mode -ne 'auto') { return $r }
-    if (-not $v) { $r.Mode = 'balanced'; $r.Reason = 'Auto -> Balanced: no analysed session yet. Play once with Performance log on.'; return $r }
+    if (-not $v) { $r.Mode = 'balanced'; $r.Reason = (T 'pmr.auto_none'); return $r }
     $busy = if ($null -ne $v.gpu_busy_pct) { [double]$v.gpu_busy_pct } else { 80 }
-    $why = "real $($v.real_fps) FPS, 1% low $($v.low_1pct_fps), GPU $busy% busy"
+    $why = T 'pmr.why' $v.real_fps $v.low_1pct_fps $busy
     switch ($v.verdict) {
         'cpu' {
-            if ($busy -lt 75) { $r.Mode = 'gpu-max'; $r.Reason = "Auto -> GPU-max: CPU-bound $($v.cpu_pct)% of the time, $why. The CPU sets the FPS; spend the idle GPU on picture. $sugg." }
-            else { $r.Mode = 'cpu-saver'; $r.Reason = "Auto -> CPU-saver: CPU-bound $($v.cpu_pct)% and the GPU is busy too ($why). Cut draws. $sugg." }
+            if ($busy -lt 75) { $r.Mode = 'gpu-max'; $r.Reason = (T 'pmr.auto_cpu_gpu_max' $v.cpu_pct $why $sugg) }
+            else { $r.Mode = 'cpu-saver'; $r.Reason = (T 'pmr.auto_cpu_saver' $v.cpu_pct $why $sugg) }
         }
-        'gpu' { $r.Mode = 'gpu-light'; $r.Reason = "Auto -> Balanced, RT moving shadows off: GPU-bound $($v.gpu_pct)% ($why). For more FPS pick a lower preset (FSR Balanced/Performance)." }
-        'cap' { if ($busy -lt 70) { $r.Mode = 'gpu-max'; $r.Reason = "Auto -> GPU-max: the FPS cap held ($why). Room for more picture." } else { $r.Mode = 'balanced'; $r.Reason = "Auto -> Balanced: the FPS cap held ($why)." } }
-        default { $r.Mode = 'balanced'; $r.Reason = "Auto -> Balanced: mixed limits ($why). $sugg." }
+        'gpu' { $r.Mode = 'gpu-light'; $r.Reason = (T 'pmr.auto_gpu' $v.gpu_pct $why) }
+        'cap' { if ($busy -lt 70) { $r.Mode = 'gpu-max'; $r.Reason = (T 'pmr.auto_cap_gpu_max' $why) } else { $r.Mode = 'balanced'; $r.Reason = (T 'pmr.auto_cap_balanced' $why) } }
+        default { $r.Mode = 'balanced'; $r.Reason = (T 'pmr.auto_mixed' $why $sugg) }
     }
     # VRAM (analyzer: near the 16 GB card's budget, or climbing through the session, larp #3949).
-    if ($v.vram_advice) { $r.Reason += ' ' + $v.vram_advice }
+    $va = Get-VramAdvice $v
+    if ($va) { $r.Reason += ' ' + $va }
     return $r
+}
+
+# VRAM advice of an analysed session, in the current language (analysis.json keeps the numbers).
+function Get-VramAdvice($v) {
+    if (-not $v) { return '' }
+    $res = ''
+    if ($v.PSObject.Properties['resolution']) { $res = [string]$v.resolution }
+    $lower = if ($res -eq '4k') { T 'tip.res' '1440p' } elseif ($res -eq '1440p') { T 'tip.res' '1080p' } else { T 'tip.lower_preset' }
+    if ($v.vram_rising) { $gb = if ($null -ne $v.vram_creep_mb) { ([double]$v.vram_creep_mb / 1024).ToString('F1', [Globalization.CultureInfo]::InvariantCulture) } else { '?' }; return (T 'tip.vram_rising' $gb $lower) }
+    if ($v.vram_near_full) { $gb = if ($null -ne $v.vram_peak_mb) { ([double]$v.vram_peak_mb / 1024).ToString('F1', [Globalization.CultureInfo]::InvariantCulture) } else { '?' }; return (T 'tip.vram_near_full' $gb $lower) }
+    return ''
 }
 
 # What a mode writes. A key is written when the chosen mode's value differs from what
@@ -349,15 +367,27 @@ function Get-CpuInfo {
     $intel = ($info.Vendor -match 'Intel') -or ($info.Name -match 'Intel')
     if ($info.Hybrid) {
         $info.ClassId = if ($intel) { 'hybrid-intel' } else { 'hybrid' }
-        $like = if ($info.PCores -le 6) { '12600K / 13400F / 14400F class' } elseif ($info.PCores -le 8) { '12700F / 13700 class' } else { 'many P-cores' }
-        $info.Class = '{0}P + {1}E hybrid  ({2})' -f $info.PCores, $info.ECores, $like
+
     } elseif ($info.Cores -gt 0 -and $info.Cores -le 6) {
         $info.ClassId = 'six-core'
-        $info.Class = '{0} cores / {1} threads, all alike  (i5-12400F class)' -f $info.Cores, $info.Threads
+
     } elseif ($info.Cores -gt 0) {
-        $info.Class = '{0} cores / {1} threads' -f $info.Cores, $info.Threads
+
     }
     return $info
+}
+
+# The CPU class text, in the current language (computed when shown, so a language switch updates it).
+function Get-CpuClassText($info) {
+    if ($info.Hybrid) {
+        $like = if ($info.PCores -le 6) { T 'class.hybrid_6' } elseif ($info.PCores -le 8) { T 'class.hybrid_8' } else { T 'class.hybrid_many' }
+        return (T 'class.hybrid' $info.PCores $info.ECores $like)
+    } elseif ($info.Cores -gt 0 -and $info.Cores -le 6) {
+        return (T 'class.six' $info.Cores $info.Threads)
+    } elseif ($info.Cores -gt 0) {
+        return (T 'class.plain' $info.Cores $info.Threads)
+    }
+    return ''
 }
 
 # CPU options the launcher sets for this CPU class ("auto" choices). Evidence:
@@ -372,15 +402,15 @@ function Get-CpuTune($cfg, $cpu) {
     $r = @{ Env = [ordered]@{}; Notes = @() }
     $cores = $cfg['cpu_cores']
     if ($cores -eq 'auto') {
-        if ($cpu.ClassId -eq 'hybrid-intel') { $r.Env['LARP_CORES'] = 'free'; $r.Notes += 'Auto: LARP_CORES=free (hybrid Intel; free beat fast by 52% on a 245KF, larp #4253).' }
+        if ($cpu.ClassId -eq 'hybrid-intel') { $r.Env['LARP_CORES'] = 'free'; $r.Notes += (T 'tune.auto_free') }
     } elseif ($cores -eq 'pe') {
         $r.Env['LARP_CORES'] = 'fast'; $r.Env['LARP_BACKGROUND_CORES'] = 'efficient'
-        if (-not $cpu.Hybrid) { $r.Notes += 'P/E mode: this CPU has no E-cores, so it is the same as fast.' }
-        elseif ($cpu.PThreads -lt 14) { $r.Notes += "P/E mode: game threads stay unbound ($($cpu.PThreads) P-core threads < 14, engine guard); compile and DirectStorage workers go to the E-cores in play." }
+        if (-not $cpu.Hybrid) { $r.Notes += (T 'tune.pe_no_e') }
+        elseif ($cpu.PThreads -lt 14) { $r.Notes += (T 'tune.pe_guard' $cpu.PThreads) }
     } else { $r.Env['LARP_CORES'] = $cores }
     $pw = $cfg['play_workers']
     if ($pw -eq 'auto') {
-        if ($cpu.ClassId -eq 'six-core' -and $cpu.Threads -le 12) { $r.Env['LARP_PLAY_WORKERS'] = '4'; $r.Notes += 'Auto: LARP_PLAY_WORKERS=4 (6-core class: fewer compile workers in play; a guess).' }
+        if ($cpu.ClassId -eq 'six-core' -and $cpu.Threads -le 12) { $r.Env['LARP_PLAY_WORKERS'] = '4'; $r.Notes += (T 'tune.auto_play4') }
     } elseif ($pw -ne 'off') { $r.Env['LARP_PLAY_WORKERS'] = $pw }
     return $r
 }
@@ -426,9 +456,9 @@ function Get-LastSession {
 
 function Invoke-Analyzer([string]$session) {
     $script = Join-Path $Root 'LnwZaTH-Analyze.ps1'
-    if (-not (Test-Path -LiteralPath $script)) { return @('LnwZaTH-Analyze.ps1 is missing next to the launcher.') }
-    if (-not $session) { return @('No performance session yet. Play once with "Performance log" on, then analyze.') }
-    try { return @(& $script -Session $session) } catch { return @('Analyzer error: ' + $_.Exception.Message) }
+    if (-not (Test-Path -LiteralPath $script)) { return @(T 'an.missing') }
+    if (-not $session) { return @(T 'an.none') }
+    try { return @(& $script -Session $session -Language (Get-LnwLanguage)) } catch { return @(T 'an.error' $_.Exception.Message) }
 }
 
 # ================================================================ checks
@@ -441,13 +471,13 @@ function Select-GameFolder([string]$current) {
     Add-Type -AssemblyName System.Windows.Forms
     while ($true) {
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = "Select the game folder that contains $GameExeName"
+        $dlg.Description = T 'folder.desc' $GameExeName
         $dlg.ShowNewFolderButton = $false
         if ($current -and (Test-Path -LiteralPath $current)) { $dlg.SelectedPath = $current }
         if ($dlg.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return $null }
         $sel = $dlg.SelectedPath.TrimEnd('\')
         if (Test-GameDir $sel) { return $sel }
-        $r = [System.Windows.Forms.MessageBox]::Show("$GameExeName was not found in:`n$sel`n`nPick another folder?",
+        $r = [System.Windows.Forms.MessageBox]::Show((T 'folder.not_found' $GameExeName $sel),
             'LnwZaTH', 'RetryCancel', 'Warning')
         if ($r -ne 'Retry') { return $null }
         $current = $sel
@@ -499,7 +529,7 @@ function Set-HighPerformanceGpu([string]$exe) {
         if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
         $cur = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
         if ($cur -notmatch 'GpuPreference=2') { New-ItemProperty -Path $key -Name $exe -Value 'GpuPreference=2;' -PropertyType String -Force | Out-Null }
-    } catch { Write-Host "Could not set the GPU preference: $($_.Exception.Message)" -ForegroundColor Yellow }
+    } catch { Write-Host (T 'gpu.pref_fail' $_.Exception.Message) -ForegroundColor Yellow }
 }
 
 function Update-CacheStamp([string]$cacheDir, [string]$exe, [string]$driver, [bool]$enabled, [bool]$force) {
@@ -513,7 +543,7 @@ function Update-CacheStamp([string]$cacheDir, [string]$exe, [string]$driver, [bo
         if (Test-Path -LiteralPath $prev) { Remove-Item -LiteralPath $prev -Recurse -Force }
         Rename-Item -LiteralPath $cacheDir -NewName 'cache.prev'
         New-Item -ItemType Directory -Path $cacheDir | Out-Null
-        Write-Host 'Driver or LnwZaTH.exe changed: old cache moved to cache.prev\ (shaders compile again once).' -ForegroundColor Yellow
+        Write-Host (T 'cache.stamp') -ForegroundColor Yellow
     }
     [IO.File]::WriteAllText($stampFile, $stamp, $Utf8)
 }
@@ -527,22 +557,22 @@ function Update-CacheStamp([string]$cacheDir, [string]$exe, [string]$driver, [bo
 # a lower budget.
 function Get-AutoStreamBudget($cfg, $gpu, $preset) {
     $want = [string]$cfg['stream_budget']
-    if ($want -match '^\d+$') { return @{ Value = $want; Why = 'set in LnwZaTH.ini' } }
-    if ($want -eq 'default') { return @{ Value = ''; Why = 'engine default (stream_budget=default)' } }
-    if ($preset.Stream) { return @{ Value = [string]$preset.Stream; Why = 'auto: the preset value' } }
-    return @{ Value = ''; Why = 'auto: the engine sizes it for this card' }
+    if ($want -match '^\d+$') { return @{ Value = $want; Why = (T 'sb.set') } }
+    if ($want -eq 'default') { return @{ Value = ''; Why = (T 'sb.default') } }
+    if ($preset.Stream) { return @{ Value = [string]$preset.Stream; Why = (T 'sb.preset') } }
+    return @{ Value = ''; Why = (T 'sb.engine') }
 }
 
 # Whether the game folder is on a hard disk or a network share (streaming from either stutters).
 # MediaType from Storage (Get-PhysicalDisk); unknown -> no warning.
 function Get-GameDiskWarning([string]$dir) {
-    if ($dir -like '\\*') { return "The game folder is on a network share ($dir): streaming will stutter. Move the game to a local NVMe/SSD." }
+    if ($dir -like '\\*') { return (T 'disk.network' $dir) }
     try {
         $letter = (Split-Path -Qualifier $dir).TrimEnd(':')
         $disk = Get-Partition -DriveLetter $letter -ErrorAction Stop | Get-Disk -ErrorAction Stop
         $pd = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$disk.Number }) | Select-Object -First 1
-        if ($pd -and [string]$pd.MediaType -eq 'HDD') { return "The game folder ($letter`:) is on a hard disk ($($pd.FriendlyName)). Texture streaming and DirectStorage need an NVMe/SSD: expect stutter and late textures." }
-        if ($pd -and [string]$pd.BusType -eq 'USB') { return "The game folder ($letter`:) is on a USB drive ($($pd.FriendlyName)). An internal NVMe/SSD streams much faster." }
+        if ($pd -and [string]$pd.MediaType -eq 'HDD') { return (T 'disk.hdd' $letter $pd.FriendlyName) }
+        if ($pd -and [string]$pd.BusType -eq 'USB') { return (T 'disk.usb' $letter $pd.FriendlyName) }
     } catch { }
     return $null
 }
@@ -575,8 +605,8 @@ function Remove-StaleCacheTemps([string]$cacheDir, [string]$exe) {
     return $old.Count
 }
 function Confirm-Quarantine([string]$since) {
-    $text = "The last game run did not end cleanly (started $since): the PC lost power, or the game was killed.`r`nMove the shader cache aside (cache.quarantine-*) and build it again? First load and first minutes stutter while shaders compile.`r`nNo = keep the cache (it is normally fine: the engine writes cache files whole)."
-    if ($NoGui) { return ((Read-Host ($text + "`r`nMove the cache aside? [y/N]")) -match '^(y|yes)$') }
+    $text = T 'q.ask' $since
+    if ($NoGui) { return ((Read-Host ($text + "`r`n" + (T 'q.prompt'))) -match '^(y|yes|ใช่)$') }
     Add-Type -AssemblyName System.Windows.Forms
     return ([System.Windows.Forms.MessageBox]::Show($text, 'LnwZaTH', 'YesNo', 'Warning', 'Button2') -eq 'Yes')
 }
@@ -584,9 +614,9 @@ function Confirm-Quarantine([string]$since) {
 # ================================================================ launch
 function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $exe = Find-Exe
-    if (-not $exe) { throw 'LnwZaTH.exe not found in bin\ (run build-LnwZaTH.cmd, or put a build in bin\).' }
+    if (-not $exe) { throw (T 'err.no_exe') }
     $gameDir = $cfg['game_dir']
-    if (-not (Test-GameDir $gameDir)) { throw "$GameExeName not found in '$gameDir'. Use -ChangeFolder." }
+    if (-not (Test-GameDir $gameDir)) { throw (T 'err.no_game' $GameExeName $gameDir) }
     $preset = $Presets[$cfg['preset']]
     $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine']
 
@@ -596,16 +626,16 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $cacheDir = Join-Path $Root 'cache'
     $unclean = Test-UncleanExit $cacheDir
     if ($unclean) {
-        if ($DryRun) { Write-Host "NOTE: the last run did not end cleanly (started $unclean); a real start offers to move the cache aside." -ForegroundColor Yellow }
+        if ($DryRun) { Write-Host (T 'q.dry' $unclean) -ForegroundColor Yellow }
         elseif ($cfg['unclean_exit_check'] -eq '1' -and (Confirm-Quarantine $unclean)) {
             $q = Invoke-CacheQuarantine $cacheDir
-            Write-Host "Shader cache moved to $q (delete it once the new cache works)." -ForegroundColor Yellow
+            Write-Host (T 'q.moved' $q) -ForegroundColor Yellow
         }
         if (-not $DryRun) { Remove-Item -LiteralPath (Join-Path $cacheDir '.lnwzath-running') -Force -ErrorAction SilentlyContinue }
     }
     if (-not $DryRun) {
         $temps = Remove-StaleCacheTemps $cacheDir $exe
-        if ($temps -gt 0) { Write-Host "Removed $temps unfinished temporary file(s) from the cache." -ForegroundColor DarkGray }
+        if ($temps -gt 0) { Write-Host (T 'q.temps' $temps) -ForegroundColor DarkGray }
     }
     Update-CacheStamp $cacheDir $exe $gpu.Driver ($cfg['clear_cache_on_change'] -eq '1') $forceClear
     if ($cfg['set_gpu_preference'] -eq '1') { Set-HighPerformanceGpu $exe }
@@ -695,7 +725,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     foreach ($k in @($cfg.Keys)) { if ($k -like 'env.LARP_*') { $envs[$k.Substring(4)] = $cfg[$k] } }
     # Never keep every graphics pipeline in RAM below 64 GB (engine docs; host commit runs out).
     if ($envs.Contains('LARP_KEEP_GRAPHICS_PIPELINES') -and [string]$envs['LARP_KEEP_GRAPHICS_PIPELINES'] -notin @('', '0') -and $Cpu.RamGB -lt 63) {
-        Write-Host "NOTE: env.LARP_KEEP_GRAPHICS_PIPELINES ignored: it needs 64 GB of RAM or more (this PC: $($Cpu.RamGB) GB)." -ForegroundColor Yellow
+        Write-Host (T 'note.keep_graphics' $Cpu.RamGB) -ForegroundColor Yellow
         $envs.Remove('LARP_KEEP_GRAPHICS_PIPELINES')
     }
     foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Set-Item -LiteralPath ("Env:" + $k) -Value ([string]$envs[$k]) } }
@@ -705,47 +735,47 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($cfg['card_budget']) { $runArgs += @('--card-budget', $cfg['card_budget']) }
 
     if (-not (Test-FsrDlls)) {
-        Write-Host 'WARNING: bin\fsr\amd_fidelityfx_loader_dx12.dll is missing: FSR upscaling and FSR frame generation' -ForegroundColor Yellow
-        Write-Host '         are off, so frame-gen FPS targets cannot be reached. Copy the AMD FSR runtime DLLs into bin\fsr\.' -ForegroundColor Yellow
+        Write-Host (T 'warn.fsr1') -ForegroundColor Yellow
+        Write-Host (T 'warn.fsr2') -ForegroundColor Yellow
     }
-    if ($cfg['disk_check'] -eq '1') { $diskWarn = Get-GameDiskWarning $gameDir; if ($diskWarn) { Write-Host ("WARNING: " + $diskWarn) -ForegroundColor Yellow } }
+    if ($cfg['disk_check'] -eq '1') { $diskWarn = Get-GameDiskWarning $gameDir; if ($diskWarn) { Write-Host (T 'warn.prefix' $diskWarn) -ForegroundColor Yellow } }
     $build = Get-OsBuild
     if ($build -gt 0 -and $build -lt 26100) {
-        Write-Host "NOTE: Windows build $build. D3D12 GPU upload heaps need Windows 11 24H2 (26100+) and Smart Access Memory on." -ForegroundColor Yellow
+        Write-Host (T 'note.win_build' $build) -ForegroundColor Yellow
     }
     if ($gpu.RefreshHz -gt 0 -and $plan.Multiplier * [int]$plan.FrameRate -gt $gpu.RefreshHz -and $cfg['max_fps'] -ne 'unlimited') {
-        Write-Host "NOTE: target is above the monitor's $($gpu.RefreshHz) Hz; extra frames tear or are not shown (FreeSync helps)." -ForegroundColor Yellow
+        Write-Host (T 'note.hz' $gpu.RefreshHz) -ForegroundColor Yellow
     }
 
     if ($priority -ne 'normal') {
-        Write-Host "NOTE: process priority $priority. The engine sets its own thread priorities (frame threads up, compile workers down);" -ForegroundColor Yellow
-        Write-Host '      a higher class lifts every thread, compile workers too. Normal is recommended.' -ForegroundColor Yellow
+        Write-Host (T 'note.prio1' $priority) -ForegroundColor Yellow
+        Write-Host (T 'note.prio2') -ForegroundColor Yellow
     }
     $wave = [string]$envs['LARP_HOST_MAX_WAVE']
     if ($wave.Trim() -eq '32') {
-        Write-Host 'WARNING: LARP_HOST_MAX_WAVE=32 (set in LnwZaTH.ini). Wave32 is slower on RDNA4 (larp-amd #933); remove it to run' -ForegroundColor Yellow
-        Write-Host '         wave64 unless a shader breaks. Very old builds turned characters black with wave64; current ones do not.' -ForegroundColor Yellow
+        Write-Host (T 'warn.wave1') -ForegroundColor Yellow
+        Write-Host (T 'warn.wave2') -ForegroundColor Yellow
     }
     Write-Host ''
     Write-Host '  LnwZaTH' -ForegroundColor Red
-    Write-Host ("  GPU      : {0}  (driver {1}, {2} GB)" -f $gpu.Name, $gpu.Driver, $gpu.VramGB)
-    Write-Host ("  Target   : {0}" -f $plan.Summary)
-    Write-Host ("  Preset   : {0}  |  {1}" -f $preset.Label, $cfg['resolution'])
-    Write-Host ("  Memory   : stream budget {0} ({1}), kept mips {2} MB, ownerless views {3}" -f $(if ($stream) { "$stream MB" } else { 'engine default' }), $sb.Why, $(if ($envs['LARP_KEPT_MIPS_MB']) { $envs['LARP_KEPT_MIPS_MB'] } else { 'default' }), $(if ($envs['LARP_OWNERLESS_VIEWS']) { $envs['LARP_OWNERLESS_VIEWS'] } else { 'default' }))
-    Write-Host ("  Game     : {0}" -f $gameDir)
-    Write-Host ("  CPU      : {0}  ({1}C/{2}T, {3} GB RAM)  priority {4}, compile workers {5}" -f $Cpu.Name, $Cpu.Cores, $Cpu.Threads, $Cpu.RamGB, $priority, $(if ($workers) { $workers } else { 'engine default' }))
-    if ($Cpu.Class) { Write-Host ("  CPU class: {0}  |  placement {1}{2}" -f $Cpu.Class, $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { 'engine default' }), $(if ($envs['LARP_PLAY_WORKERS']) { ", play workers $($envs['LARP_PLAY_WORKERS'])" } else { '' })) }
-    foreach ($n in $tune.Notes) { Write-Host ("  cpu      : {0}" -f $n) -ForegroundColor DarkGray }
-    Write-Host ("  Mode     : {0}" -f $pm.Reason)
-    Write-Host ("  Settings : {0}" -f $(if ($writeGame) { $settingsFile + '  (F10 menu stays editable)' } else { 'LARP_* variables (F10 rows locked)' }))
+    Write-Host (T 'row.gpu' $gpu.Name $gpu.Driver $gpu.VramGB)
+    Write-Host (T 'row.target' $plan.Summary)
+    Write-Host (T 'row.preset' $preset.Label $cfg['resolution'])
+    Write-Host (T 'row.memory' $(if ($stream) { "$stream MB" } else { T 'sb.engine_default' }) $sb.Why $(if ($envs['LARP_KEPT_MIPS_MB']) { $envs['LARP_KEPT_MIPS_MB'] } else { T 'row.default' }) $(if ($envs['LARP_OWNERLESS_VIEWS']) { $envs['LARP_OWNERLESS_VIEWS'] } else { T 'row.default' }))
+    Write-Host (T 'row.game' $gameDir)
+    Write-Host (T 'row.cpu' $Cpu.Name $Cpu.Cores $Cpu.Threads $Cpu.RamGB $priority $(if ($workers) { $workers } else { T 'cpu.engine_defaults' }))
+    if (Get-CpuClassText $Cpu) { Write-Host (T 'row.cpu_class' (Get-CpuClassText $Cpu) $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { T 'cpu.engine_defaults' }) $(if ($envs['LARP_PLAY_WORKERS']) { T 'row.play_workers' $envs['LARP_PLAY_WORKERS'] } else { '' })) }
+    foreach ($n in $tune.Notes) { Write-Host (T 'row.cpu_note' $n) -ForegroundColor DarkGray }
+    Write-Host (T 'row.mode' $pm.Reason)
+    Write-Host (T 'row.settings' $(if ($writeGame) { $settingsFile + (T 'row.settings_ini') } else { T 'row.settings_env' }))
     $managed = if ($writeGame) { Get-ManagedWrites $cfg $game $settingsFile } else { @{ Write = [ordered]@{}; Kept = @() } }
     $modeW = if ($writeGame -and $cfg['game_settings_policy'] -ne 'never') { Get-ModeWrites $cfg $pm.Mode $settingsFile } else { @{ Write = [ordered]@{}; Kept = @(); Set = @{}; Clear = @() } }
     foreach ($k in $modeW.Write.Keys) { $managed.Write[$k] = $modeW.Write[$k] }
     $managed.Kept += $modeW.Kept
-    foreach ($k in $managed.Write.Keys) { Write-Host ("  write    : {0} = {1}" -f $k, $(if ($null -eq $managed.Write[$k]) { '(removed: back to original)' } else { $managed.Write[$k] })) }
-    foreach ($kv in $managed.Kept) { Write-Host ("  kept     : {0}  (changed in F10 / Game settings; launcher choice unchanged)" -f $kv) -ForegroundColor DarkGray }
-    Write-Host ("  Perf log : {0}" -f $(if ($session) { "$($cfg['perf_log'])  ->  $session" } else { 'off' }))
-    Write-Host '  In-game  : F10 = settings, F9 = overlay (shows FPS)'
+    foreach ($k in $managed.Write.Keys) { Write-Host (T 'row.write' $k $(if ($null -eq $managed.Write[$k]) { T 'row.write_removed' } else { $managed.Write[$k] })) }
+    foreach ($kv in $managed.Kept) { Write-Host (T 'row.kept' $kv) -ForegroundColor DarkGray }
+    Write-Host (T 'row.perf' $(if ($session) { "$($cfg['perf_log'])  ->  $session" } else { T 'row.off' }))
+    Write-Host (T 'row.ingame')
     Write-Host ''
     if ($DryRun) {
         foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Write-Host ("  {0}={1}" -f $k, $envs[$k]) } }
@@ -775,7 +805,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']
-        cpu_class = $Cpu.Class; p_cores = $Cpu.PCores; e_cores = $Cpu.ECores; larp_cores = $envs['LARP_CORES']; play_workers = $envs['LARP_PLAY_WORKERS']
+        cpu_class = $(Get-CpuClassText $Cpu); p_cores = $Cpu.PCores; e_cores = $Cpu.ECores; larp_cores = $envs['LARP_CORES']; play_workers = $envs['LARP_PLAY_WORKERS']
         background_cores = $envs['LARP_BACKGROUND_CORES']; present_queue = $cfg['present_queue']; card_times = $envs['LARP_CARD_TIMES']
         settings_written = @($managed.Write.Keys); settings_kept = $managed.Kept
         even_pacing = $cfg['even_pacing']; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
@@ -816,7 +846,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         [IO.File]::WriteAllText($launchFile, ($launch | ConvertTo-Json), $Utf8)
     }
     if ($rc -ne 0) {
-        Write-Host "LnwZaTH ended with code $rc. Bundling logs:" -ForegroundColor Yellow
+        Write-Host (T 'end.code' $rc) -ForegroundColor Yellow
         $crash = Join-Path $logsDir 'crash'
         New-Item -ItemType Directory -Path $crash -Force | Out-Null
         & $exe zip-logs | Out-Host
@@ -824,8 +854,8 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
             ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $crash -Force }
         if (Test-Path -LiteralPath $consoleLog) { Copy-Item -LiteralPath $consoleLog -Destination (Join-Path $crash ("{0}-console.log" -f $stamp)) }
         Remove-OldItems $crash 20
-        Write-Host "Crash bundle and console log: $crash" -ForegroundColor Yellow
-        Read-Host 'Press Enter to close' | Out-Null
+        Write-Host (T 'end.crash' $crash) -ForegroundColor Yellow
+        Read-Host (T 'press_enter') | Out-Null
     } elseif ($session) {
         Write-Host ''
         Invoke-Analyzer $session | Out-Host
@@ -855,12 +885,17 @@ function Show-Launcher($cfg, $gpu) {
         Ok = [System.Drawing.Color]::FromArgb(74, 222, 128); Bad = [System.Drawing.Color]::FromArgb(248, 113, 113)
         Warn = [System.Drawing.Color]::FromArgb(251, 191, 36); Status = [System.Drawing.Color]::FromArgb(10, 10, 13)
     }
+    # Thai: Leelawadee UI (Tahoma fallback) for every text font, so Thai vowels and tone marks are not clipped.
+    $uiFont = Get-LnwFontFamily
+    $semi = if ($uiFont -eq 'Segoe UI') { 'Segoe UI Semibold' } else { $uiFont }
+    $bold = if ($uiFont -eq 'Segoe UI') { [System.Drawing.FontStyle]::Regular } else { [System.Drawing.FontStyle]::Bold }
     $F = @{
-        Ui = New-Object System.Drawing.Font('Segoe UI', 9.75); Small = New-Object System.Drawing.Font('Segoe UI', 8.75)
-        Cap = New-Object System.Drawing.Font('Segoe UI Semibold', 8.25); Seg = New-Object System.Drawing.Font('Segoe UI Semibold', 10)
+        Ui = New-Object System.Drawing.Font($uiFont, 9.75); Small = New-Object System.Drawing.Font($uiFont, 8.75)
+        Cap = New-Object System.Drawing.Font($semi, 8.25, $bold); Seg = New-Object System.Drawing.Font($semi, 10, $bold)
         Logo = New-Object System.Drawing.Font('Segoe UI Black', 30, [System.Drawing.FontStyle]::Italic)
-        Tag = New-Object System.Drawing.Font('Segoe UI Semibold', 10); Play = New-Object System.Drawing.Font('Segoe UI Black', 20)
-        PlaySub = New-Object System.Drawing.Font('Segoe UI', 9.5)
+        Tag = New-Object System.Drawing.Font($semi, 10, $bold); Play = New-Object System.Drawing.Font($semi, 20, ([System.Drawing.FontStyle]::Bold))
+        PlaySub = New-Object System.Drawing.Font($uiFont, 9.5); Tiny = New-Object System.Drawing.Font($uiFont, 7.75)
+        Big = New-Object System.Drawing.Font($semi, 15, [System.Drawing.FontStyle]::Bold)
     }
     $P = { param($x, $y) New-Object System.Drawing.Point($x, $y) }
     $S = { param($w, $h) New-Object System.Drawing.Size($w, $h) }
@@ -886,20 +921,95 @@ function Show-Launcher($cfg, $gpu) {
     $logo.Text = 'LnwZaTH'; $logo.Font = $F.Logo; $logo.ForeColor = [System.Drawing.Color]::White; $logo.BackColor = [System.Drawing.Color]::Transparent
     $logo.AutoSize = $true; $logo.Location = & $P 22 14; $header.Controls.Add($logo)
     $tag = New-Object System.Windows.Forms.Label
-    $tag.Text = 'RX 9060 XT 16GB EDITION   |   UP TO 120 FPS WITH FRAME GEN'; $tag.Font = $F.Tag; $tag.ForeColor = $C.Accent2; $tag.BackColor = [System.Drawing.Color]::Transparent
+    $tag.Text = T 'hdr.tag'; $tag.Font = $F.Tag; $tag.ForeColor = $C.Accent2; $tag.BackColor = [System.Drawing.Color]::Transparent
     $tag.AutoSize = $true; $tag.Location = & $P 28 72; $header.Controls.Add($tag)
 
     $badge = New-Object System.Windows.Forms.Label
     $vram = if ($gpu.VramGB) { "$($gpu.VramGB) GB" } else { '? GB' }
     $hz = if ($gpu.RefreshHz) { "  |  $($gpu.RefreshHz) Hz" } else { '' }
     $ram = if ($Cpu.RamGB) { "  |  $($Cpu.RamGB) GB RAM" } else { '' }
-    $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n$($Cpu.Cores) cores / $($Cpu.Threads) threads$ram  |  driver $($gpu.Driver)"
+    $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n" + (T 'hdr.cores_threads' $Cpu.Cores $Cpu.Threads) + "$ram  |  " + (T 'hdr.driver' $gpu.Driver)
     $badge.Font = $F.Small; $badge.ForeColor = $C.Fg; $badge.BackColor = [System.Drawing.Color]::FromArgb(30, 30, 38)
-    $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $P 498 20; $badge.Size = & $S 380 68
+    $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $P 498 26; $badge.Size = & $S 380 66
     if ($gpu.IsAmd) { $badge.ForeColor = $C.Fg } else { $badge.ForeColor = $C.Warn }
     $header.Controls.Add($badge)
+    # Language: ไทย / English, in the header above the GPU/CPU badge; switches the window live.
+    $langBox = New-Object System.Windows.Forms.ComboBox
+    $langBox.DropDownStyle = 'DropDownList'; $langBox.FlatStyle = 'Flat'; $langBox.BackColor = $C.Field; $langBox.ForeColor = $C.Fg
+    $langBox.Font = $F.Small; $langBox.Location = & $P 364 76; $langBox.Size = & $S 120 26
+    [void]$langBox.Items.Add('English'); [void]$langBox.Items.Add([string]([char]0x0E44) + [char]0x0E17 + [char]0x0E22)
+    $langBox.SelectedIndex = if ((Get-LnwLanguage) -eq 'th') { 1 } else { 0 }
+    $header.Controls.Add($langBox); $langBox.BringToFront()
+# "Import game" window: pick an existing game folder, see the checklist, and use the folder only
+# when every required check passes. Returns the chosen folder, or $null.
+function Show-ImportGame($owner, [string]$current) {
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = T 'imp.title'; $dlg.ClientSize = & $S 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg; $dlg.ForeColor = $C.Fg
+    $dlg.Font = New-Object System.Drawing.Font((Get-LnwFontFamily), 9.5)
+    $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false; $dlg.ShowIcon = $false
+    $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
+    $head = New-Object System.Windows.Forms.Label; $head.Text = T 'imp.heading'; $head.Font = $F.Cap; $head.ForeColor = $C.Muted
+    $head.AutoSize = $false; $head.Size = & $S 720 22; $head.Location = & $P 20 14; $dlg.Controls.Add($head)
+    $lab = New-Object System.Windows.Forms.Label; $lab.Text = T 'imp.folder_label'; $lab.AutoSize = $true; $lab.Location = & $P 20 50; $dlg.Controls.Add($lab)
+    $path = New-Object System.Windows.Forms.TextBox; $path.ReadOnly = $true; $path.Location = & $P 100 46; $path.Size = & $S 450 26
+    $path.BackColor = $C.Field; $path.ForeColor = $C.Fg; $path.BorderStyle = 'FixedSingle'; $path.Text = $current; $dlg.Controls.Add($path)
+    $pick = New-FlatButton $dlg (T 'imp.pick') 560 45 180 28
+    $list = New-Object System.Windows.Forms.ListView
+    $list.View = 'Details'; $list.HeaderStyle = 'None'; $list.FullRowSelect = $true; $list.MultiSelect = $false
+    $list.Location = & $P 20 86; $list.Size = & $S 720 330; $list.BackColor = $C.Card; $list.ForeColor = $C.Fg; $list.BorderStyle = 'FixedSingle'
+    [void]$list.Columns.Add('', 40)
+    [void]$list.Columns.Add('', 660)
+    $dlg.Controls.Add($list)
+    $summary = New-Object System.Windows.Forms.Label; $summary.AutoSize = $false; $summary.Size = & $S 720 40; $summary.Location = & $P 20 424
+    $summary.Font = $F.Small; $dlg.Controls.Add($summary)
+    $use = New-FlatButton $dlg (T 'imp.use') 470 470 170 32; $use.Enabled = $false
+    $use.BackColor = $C.Accent; $use.FlatAppearance.BorderColor = $C.Accent
+    $close = New-FlatButton $dlg (T 'imp.close') 650 470 90 32
+    $script:importResult = $null
+    $runCheck = {
+        $list.Items.Clear()
+        if (-not $path.Text) { $summary.Text = T 'imp.none'; $summary.ForeColor = $C.Muted; $use.Enabled = $false; return }
+        $dlg.Cursor = 'WaitCursor'
+        $rows = Test-ImportGame $path.Text
+        $dlg.Cursor = 'Default'
+        foreach ($r in $rows) {
+            $mark = switch ($r.State) { 'pass' { [string][char]0x2714 } 'fail' { [string][char]0x2716 } 'warn' { [string][char]0x26A0 } default { [string][char]0x2022 } }
+            $it = New-Object System.Windows.Forms.ListViewItem($mark)
+            $req = if ($r.Required) { T 'imp.required' } else { '' }
+            [void]$it.SubItems.Add($r.Text + $req)
+            $it.ForeColor = switch ($r.State) { 'pass' { $C.Ok } 'fail' { $C.Bad } 'warn' { $C.Warn } default { $C.Fg } }
+            [void]$list.Items.Add($it)
+        }
+        $ok = Test-ImportPassed $rows
+        $use.Enabled = $ok
+        if ($ok) { $summary.Text = T 'imp.all_ok'; $summary.ForeColor = $C.Ok }
+        else { $summary.Text = T 'imp.some_fail' ([string][char]0x2716); $summary.ForeColor = $C.Bad }
+    }
+    $pick.Add_Click({
+            $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+            $fb.Description = T 'folder.desc' $GameExeName; $fb.ShowNewFolderButton = $false
+            if ($path.Text -and (Test-Path -LiteralPath $path.Text)) { $fb.SelectedPath = $path.Text }
+            if ($fb.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) { $path.Text = $fb.SelectedPath.TrimEnd('\'); & $runCheck }
+        })
+    $use.Add_Click({
+            # Check again right before saving: the folder may have changed since the last check.
+            if (Test-ImportPassed (Test-ImportGame $path.Text)) { $script:importResult = $path.Text; $dlg.DialogResult = 'OK'; $dlg.Close() }
+            else { & $runCheck }
+        })
+    $close.Add_Click({ $script:importResult = $null; $dlg.Close() })
+    & $runCheck
+    [void]$dlg.ShowDialog($owner)
+    return $script:importResult
+}
 
     # ---------------- helpers
+    # Every text set from the string table is registered here, so a language switch can redo it.
+    $script:LnwBindings = New-Object System.Collections.ArrayList
+    function Set-T($ctrl, [string]$prop, [string]$key) {
+        [void]$script:LnwBindings.Add(@{ C = $ctrl; P = $prop; K = $key; A = @() })
+        $ctrl.$prop = T $key
+        return $ctrl
+    }
     function New-Card([string]$title, $x, $y, $w, $h) {
         $card = New-Object System.Windows.Forms.Panel
         $card.Location = & $P $x $y; $card.Size = & $S $w $h; $card.BackColor = $C.Card
@@ -907,7 +1017,7 @@ function Show-Launcher($cfg, $gpu) {
                 $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
                 $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent)), 0, 0, 3, $s.Height) })
         $t = New-Object System.Windows.Forms.Label
-        $t.Text = $title; $t.Font = $F.Cap; $t.ForeColor = $C.Muted; $t.AutoSize = $true; $t.Location = & $P 16 12
+        $t.Text = T $title; $t.Tag = $title; [void](Set-T $t 'Text' $title); $t.Font = $F.Cap; $t.ForeColor = $C.Muted; $t.AutoSize = $true; $t.Location = & $P 16 12
         $card.Controls.Add($t); $cardHost.Controls.Add($card)
         return $card
     }
@@ -921,6 +1031,7 @@ function Show-Launcher($cfg, $gpu) {
     function New-Caption($parent, $text, $x, $y) {
         $l = New-Object System.Windows.Forms.Label; $l.Text = $text; $l.ForeColor = $C.Muted; $l.Font = $F.Small
         $l.AutoSize = $true; $l.Location = & $P $x $y; $parent.Controls.Add($l)
+        return $l
     }
     function New-Segments($parent, $x, $y, $w, $h, $labels) {
         $btns = @(); $bw = [math]::Floor(($w - ($labels.Count - 1) * 6) / $labels.Count)
@@ -948,56 +1059,68 @@ function Show-Launcher($cfg, $gpu) {
     # ---------------- pages (tabs) under the header
     function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $P 0 154; $pg.Size = & $S 900 534; $pg.BackColor = $C.Bg; $form.Controls.Add($pg); return $pg }
     $pageMain = New-Page; $pageGame = New-Page; $pageAdv = New-Page; $pageCpu = New-Page
-    $navBtns = New-Segments $form 24 120 600 28 @('Launcher', 'Game settings', 'Advanced (all keys)', 'CPU & verdict')
+    $navBtns = New-Segments $form 24 120 600 28 @((T 'tab.launcher'), (T 'tab.game'), (T 'tab.advanced'), (T 'tab.cpu'))
+    for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $navBtns[$i]; P = 'Text'; K = @('tab.launcher', 'tab.game', 'tab.advanced', 'tab.cpu')[$i] }) }
     foreach ($b in $navBtns) { $b.Font = $F.Small }
     $cardHost = $pageMain
 
     # ---------------- card: game folder (left top)
-    $cGame = New-Card 'GAME FOLDER' 24 2 420 150
+    $cGame = New-Card 'card.game_folder' 24 2 420 150
     $folder = New-Object System.Windows.Forms.TextBox
     $folder.Location = & $P 16 40; $folder.Size = & $S 290 28; $folder.ReadOnly = $true
     $folder.BackColor = $C.Field; $folder.ForeColor = $C.Fg; $folder.BorderStyle = 'FixedSingle'; $folder.Text = $cfg['game_dir']
     $cGame.Controls.Add($folder)
     $browse = New-Object System.Windows.Forms.Button
-    $browse.Text = 'Browse...'; $browse.FlatStyle = 'Flat'; $browse.BackColor = $C.Field; $browse.ForeColor = $C.Fg
+    [void](Set-T $browse 'Text' 'btn.browse'); $browse.FlatStyle = 'Flat'; $browse.BackColor = $C.Field; $browse.ForeColor = $C.Fg
     $browse.FlatAppearance.BorderColor = $C.Line; $browse.Location = & $P 314 39; $browse.Size = & $S 90 28; $browse.Cursor = 'Hand'
     $cGame.Controls.Add($browse)
     $gameStatus = New-Object System.Windows.Forms.Label
     $gameStatus.AutoSize = $true; $gameStatus.Location = & $P 16 76; $cGame.Controls.Add($gameStatus)
     $openLink = New-Object System.Windows.Forms.LinkLabel
-    $openLink.Text = 'Open folder'; $openLink.LinkColor = $C.Accent2; $openLink.ActiveLinkColor = $C.Accent; $openLink.AutoSize = $true
+    [void](Set-T $openLink 'Text' 'link.open_folder'); $openLink.LinkColor = $C.Accent2; $openLink.ActiveLinkColor = $C.Accent; $openLink.AutoSize = $true
     $openLink.Location = & $P 16 108; $cGame.Controls.Add($openLink)
     $fsrLabel = New-Object System.Windows.Forms.Label
     $fsrLabel.AutoSize = $true; $fsrLabel.Location = & $P 120 108; $fsrLabel.Font = $F.Small; $cGame.Controls.Add($fsrLabel)
+    $importBtn = Set-T (New-FlatButton $cGame '' 262 102 142 30) 'Text' 'btn.import'
 
     # ---------------- card: performance target (right top)
-    $cFps = New-Card 'MAX FPS' 456 2 420 150
+    $cFps = New-Card 'card.max_fps' 456 2 420 150
     $fpsLabels = @('30', '60', '90', '120', '144', [string][char]0x221E)
     $fpsBtns = New-Segments $cFps 16 36 388 36 $fpsLabels
-    $modeBtns = New-Segments $cFps 16 80 388 28 @('Frame Gen  (recommended)', 'Native  (experimental)')
+    $modeBtns = New-Segments $cFps 16 80 388 28 @((T 'mode.framegen'), (T 'mode.native'))
+    for ($i = 0; $i -lt 2; $i++) { [void]$script:LnwBindings.Add(@{ C = $modeBtns[$i]; P = 'Text'; K = @('mode.framegen', 'mode.native')[$i] }) }
     foreach ($b in $modeBtns) { $b.Font = $F.Small }
     $planLabel = New-Object System.Windows.Forms.Label
     $planLabel.AutoSize = $false; $planLabel.Size = & $S 388 22; $planLabel.Location = & $P 16 118; $planLabel.Font = $F.Small
     $cFps.Controls.Add($planLabel)
 
     # ---------------- card: graphics (left bottom)
-    $cGfx = New-Card 'GRAPHICS' 24 166 420 176
+    $cGfx = New-Card 'card.graphics' 24 166 420 176
     $keys = @($Presets.Keys)
-    New-Caption $cGfx 'Preset' 16 36
-    $presetBox = New-Combo $cGfx 16 54 388 @($keys | ForEach-Object { $Presets[$_].Label }) ([array]::IndexOf($keys, $cfg['preset']))
-    New-Caption $cGfx 'Resolution' 16 94
-    $resBox = New-Combo $cGfx 16 112 186 @('1080p', '1440p  (recommended)', '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
-    New-Caption $cGfx 'Frame Generation' 218 94
-    $fgBox = New-Combo $cGfx 218 112 186 @('Auto (from Max FPS)', 'Off', '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
+    [void](Set-T (New-Caption $cGfx '' 16 36) 'Text' 'lbl.preset')
+    $presetBox = New-Combo $cGfx 16 54 388 @($keys | ForEach-Object { T ('preset.' + $_) }) ([array]::IndexOf($keys, $cfg['preset']))
+    [void]$script:LnwBindings.Add(@{ C = $presetBox; P = 'Items'; K = @($keys | ForEach-Object { 'preset.' + $_ }) })
+    [void](Set-T (New-Caption $cGfx '' 16 94) 'Text' 'lbl.resolution')
+    $resBox = New-Combo $cGfx 16 112 186 @('1080p', (T 'res.recommended'), '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
+    [void]$script:LnwBindings.Add(@{ C = $resBox; P = 'Items'; K = @('1080p', 'res.recommended', '4K') })
+    [void](Set-T (New-Caption $cGfx '' 218 94) 'Text' 'lbl.frame_generation')
+    $fgBox = New-Combo $cGfx 218 112 186 @((T 'fg.auto'), (T 'fg.off'), '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
+    [void]$script:LnwBindings.Add(@{ C = $fgBox; P = 'Items'; K = @('fg.auto', 'fg.off', '2x', '3x', '4x') })
 
     # ---------------- card: quick toggles (right bottom)
-    $cTog = New-Card 'QUICK TOGGLES' 456 166 420 176
-    $tAnti = New-Toggle $cTog 'Anti-Lag 2  (when Frame Gen is off)' 16 38 ($cfg['antilag2'] -eq '1')
-    $tPace = New-Toggle $cTog 'Even frame pacing  (smoother Frame Gen)' 16 62 ($cfg['even_pacing'] -eq '1')
-    $tIntro = New-Toggle $cTog 'Skip intro movie' 16 86 ($cfg['skip_intro'] -eq '1')
-    $tBorder = New-Toggle $cTog 'Borderless fullscreen' 220 86 ($cfg['display_mode'] -eq 'borderless')
-    $tCache = New-Toggle $cTog 'Reset shader cache when the driver changes' 16 110 ($cfg['clear_cache_on_change'] -eq '1')
-    $tLift = New-Toggle $cTog 'Lift 30 FPS scenes  (experimental, Native only)' 16 134 ($cfg['lift_30fps'] -eq '1')
+    $cTog = New-Card 'card.quick' 456 166 420 176
+    $tAnti = New-Toggle $cTog '' 16 38 ($cfg['antilag2'] -eq '1')
+    [void](Set-T $tAnti 'Text' 'tog.antilag')
+    $tPace = New-Toggle $cTog '' 16 62 ($cfg['even_pacing'] -eq '1')
+    [void](Set-T $tPace 'Text' 'tog.pacing')
+    $tIntro = New-Toggle $cTog '' 16 86 ($cfg['skip_intro'] -eq '1')
+    [void](Set-T $tIntro 'Text' 'tog.intro')
+    $tBorder = New-Toggle $cTog '' 220 86 ($cfg['display_mode'] -eq 'borderless')
+    [void](Set-T $tBorder 'Text' 'tog.borderless')
+    $tCache = New-Toggle $cTog '' 16 110 ($cfg['clear_cache_on_change'] -eq '1')
+    [void](Set-T $tCache 'Text' 'tog.cache')
+    $tLift = New-Toggle $cTog '' 16 134 ($cfg['lift_30fps'] -eq '1')
+    [void](Set-T $tLift 'Text' 'tog.lift')
     $tLift.ForeColor = $C.Warn
 
     # ---------------- play button
@@ -1012,46 +1135,49 @@ function Show-Launcher($cfg, $gpu) {
         $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($s.ClientRectangle, $c1, $c2, 0.0)
         $g.FillRectangle($br, $s.ClientRectangle); $br.Dispose()
         $sf = New-Object System.Drawing.StringFormat; $sf.Alignment = 'Center'
-        $g.DrawString(([string][char]0x25B6 + '  PLAY'), $F.Play, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 2, $s.Width, 40)), $sf)
+        $g.DrawString(([string][char]0x25B6 + '  ' + (T 'play.text')), $F.Play, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 2, $s.Width, 40)), $sf)
         $g.DrawString($script:playSub, $F.PlaySub, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 40, $s.Width, 22)), $sf)
     })
     $pageMain.Controls.Add($play); $form.AcceptButton = $play
 
     # ---------------- performance mode strip
     $modeBar = New-Object System.Windows.Forms.Panel
-    $modeBar.Location = & $P 24 428; $modeBar.Size = & $S 852 48; $modeBar.BackColor = $C.Card
+    $modeBar.Location = & $P 24 428; $modeBar.Size = & $S 852 54; $modeBar.BackColor = $C.Card
     $modeBar.Add_Paint({ param($s, $e)
             $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($modeBar)
-    $modeCap = New-Object System.Windows.Forms.Label; $modeCap.Text = 'PERFORMANCE MODE'; $modeCap.Font = $F.Cap; $modeCap.ForeColor = $C.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $P 16 17; $modeBar.Controls.Add($modeCap)
-    $pmBtns = New-Segments $modeBar 146 9 376 30 @('Auto', 'CPU-saver', 'Balanced', 'GPU-max')
+    $modeCap = New-Object System.Windows.Forms.Label; [void](Set-T $modeCap 'Text' 'strip.perf_mode'); $modeCap.Font = $F.Cap; $modeCap.ForeColor = $C.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $P 16 20; $modeBar.Controls.Add($modeCap)
+    $pmBtns = New-Segments $modeBar 160 12 330 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'))
+    for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $pmBtns[$i]; P = 'Text'; K = @('pm.auto', 'pm.cpu_saver', 'pm.balanced', 'pm.gpu_max')[$i] }) }
     foreach ($b in $pmBtns) { $b.Font = $F.Small }
-    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $P 530 4; $pmReason.Size = & $S 252 40
-    $pmReason.Font = New-Object System.Drawing.Font('Segoe UI', 7.75); $pmReason.ForeColor = $C.Muted; $modeBar.Controls.Add($pmReason)
-    $pmApply = New-Object System.Windows.Forms.Button; $pmApply.Text = 'Use FPS'; $pmApply.FlatStyle = 'Flat'; $pmApply.BackColor = $C.Field; $pmApply.ForeColor = $C.Fg
-    $pmApply.FlatAppearance.BorderColor = $C.Line; $pmApply.Location = & $P 786 9; $pmApply.Size = & $S 58 30; $pmApply.Font = $F.Small; $pmApply.Cursor = 'Hand'; $modeBar.Controls.Add($pmApply)
+    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $P 498 4; $pmReason.Size = & $S 284 46
+    $pmReason.Font = $F.Tiny; $pmReason.ForeColor = $C.Muted; $modeBar.Controls.Add($pmReason)
+    $pmApply = New-Object System.Windows.Forms.Button; [void](Set-T $pmApply 'Text' 'btn.use_fps'); $pmApply.FlatStyle = 'Flat'; $pmApply.BackColor = $C.Field; $pmApply.ForeColor = $C.Fg
+    $pmApply.FlatAppearance.BorderColor = $C.Line; $pmApply.Location = & $P 786 12; $pmApply.Size = & $S 58 30; $pmApply.Font = $F.Small; $pmApply.Cursor = 'Hand'; $modeBar.Controls.Add($pmApply)
     $script:pmIndex = [math]::Max(0, [array]::IndexOf($ModeNames, $cfg['perf_mode']))
 
     # ---------------- performance log strip
     $perfBar = New-Object System.Windows.Forms.Panel
-    $perfBar.Location = & $P 24 484; $perfBar.Size = & $S 852 46; $perfBar.BackColor = $C.Card
+    $perfBar.Location = & $P 24 488; $perfBar.Size = & $S 852 42; $perfBar.BackColor = $C.Card
     $perfBar.Add_Paint({ param($s, $e)
             $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent2)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($perfBar)
-    $tPerf = New-Toggle $perfBar 'Performance log' 16 13 ($cfg['perf_log'] -ne 'off')
-    $perfBox = New-Combo $perfBar 160 10 200 @('Light  (1 row/s)', 'Detailed  (+ GPU passes)') $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
+    $tPerf = Set-T (New-Toggle $perfBar '' 16 11 ($cfg['perf_log'] -ne 'off')) 'Text' 'tog.perf_log'
+    $perfBox = New-Combo $perfBar 160 7 200 @((T 'perf.light'), (T 'perf.detailed')) $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
+    [void]$script:LnwBindings.Add(@{ C = $perfBox; P = 'Items'; K = @('perf.light', 'perf.detailed') })
     $perfInfo = New-Object System.Windows.Forms.Label
-    $perfInfo.AutoSize = $true; $perfInfo.Location = & $P 372 15; $perfInfo.Font = $F.Small; $perfInfo.ForeColor = $C.Muted
-    $perfInfo.Text = 'logs\perf\  (last ' + $cfg['perf_log_keep'] + ')'; $perfBar.Controls.Add($perfInfo)
+    $perfInfo.AutoSize = $true; $perfInfo.Location = & $P 372 13; $perfInfo.Font = $F.Small; $perfInfo.ForeColor = $C.Muted
+    $perfInfo.Text = T 'perf.keep' $cfg['perf_log_keep']; $perfBar.Controls.Add($perfInfo)
+    [void]$script:LnwBindings.Add(@{ C = $perfInfo; P = 'Text'; K = 'perf.keep'; A = @($cfg['perf_log_keep']) })
     function New-FlatButton($parent, $text, $x, $y, $w, $h) {
         $b = New-Object System.Windows.Forms.Button
         $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $C.Field; $b.ForeColor = $C.Fg; $b.FlatAppearance.BorderColor = $C.Line
         $b.Location = & $P $x $y; $b.Size = & $S $w $h; $b.Cursor = 'Hand'; $parent.Controls.Add($b); return $b
     }
-    $openLogs = New-FlatButton $perfBar 'Open logs' 530 8 130 30
-    $analyzeBtn = New-FlatButton $perfBar 'Analyze last session' 668 8 170 30
+    $openLogs = Set-T (New-FlatButton $perfBar '' 530 6 130 30) 'Text' 'btn.open_logs'
+    $analyzeBtn = Set-T (New-FlatButton $perfBar '' 668 6 170 30) 'Text' 'btn.analyze'
 
     # ---------------- status bar
     $status = New-Object System.Windows.Forms.Panel
@@ -1061,7 +1187,7 @@ function Show-Launcher($cfg, $gpu) {
     $statusText.AutoSize = $false; $statusText.Location = & $P 24 14; $statusText.Size = & $S 640 40; $statusText.Font = $F.Small
     $statusText.ForeColor = $C.Muted; $status.Controls.Add($statusText)
     $hint = New-Object System.Windows.Forms.Label
-    $hint.Text = 'Saved to LnwZaTH.ini' + "`r`n" + 'F10 = settings   F9 = FPS overlay'; $hint.TextAlign = 'TopRight'
+    $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.TextAlign = 'TopRight'
     $hint.AutoSize = $false; $hint.Location = & $P 660 14; $hint.Size = & $S 216 40; $hint.Font = $F.Small; $hint.ForeColor = $C.Muted
     $status.Controls.Add($hint)
 
@@ -1101,7 +1227,7 @@ function Show-Launcher($cfg, $gpu) {
         if ($hasOrig -and $orig -and $orig.Contains($key)) { $row.Original = $orig[$key].Value }
         $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $S 806 30; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $C.Card
         $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.Size = & $S 330 26; $name.Location = & $P 10 3; $name.TextAlign = 'MiddleLeft'
-        $name.Text = if ($meta) { '{0}   [{1}]' -f $meta.Label, $key } else { $key }; $name.ForeColor = $C.Fg; $pn.Controls.Add($name)
+        $name.Text = if ($meta) { '{0}   [{1}]' -f (Get-CatalogLabel $key $meta.Label), $key } else { $key }; $name.ForeColor = $C.Fg; $pn.Controls.Add($name)
         $cb = New-Object System.Windows.Forms.ComboBox
         $cb.FlatStyle = 'Flat'; $cb.BackColor = $C.Field; $cb.ForeColor = $C.Fg; $cb.Location = & $P 345 3; $cb.Size = & $S 200 26
         $items = New-Object System.Collections.Generic.List[string]; $items.Add($NotSet); $items.Add('default')
@@ -1112,10 +1238,11 @@ function Show-Launcher($cfg, $gpu) {
         $pn.Controls.Add($cb)
         $o = New-Object System.Windows.Forms.Label; $o.AutoSize = $false; $o.Size = & $S 150 26; $o.Location = & $P 553 3; $o.TextAlign = 'MiddleLeft'
         $o.Font = $F.Small; $o.ForeColor = $C.Muted
-        $o.Text = if (-not $hasOrig) { 'original: (this file)' } elseif ($null -eq $row.Original) { 'original: (not set)' } else { 'original: ' + $row.Original }
+        $o.Text = if (-not $hasOrig) { T 'ed.orig_this' } elseif ($null -eq $row.Original) { T 'ed.orig_none' } else { T 'ed.orig' (Get-ValueLabel $row.Original) }
         $pn.Controls.Add($o)
-        $rb = New-FlatButton $pn 'Reset' 708 3 64 24; $rb.Font = $F.Small; $rb.Enabled = $hasOrig; $rb.Tag = $row
-        $tip.SetToolTip($rb, 'Reset this setting to its original value (Save writes it)')
+        $rb = Set-T (New-FlatButton $pn '' 708 3 64 24) 'Text' 'ed.reset'; $rb.Font = $F.Small; $rb.Enabled = $hasOrig; $rb.Tag = $row
+        $tip.SetToolTip($rb, (T 'ed.reset_tip'))
+        [void]$script:LnwBindings.Add(@{ C = $rb; P = 'Tip'; K = 'ed.reset_tip'; Tip = $tip })
         $mk = New-Object System.Windows.Forms.Label; $mk.AutoSize = $false; $mk.Size = & $S 22 26; $mk.Location = & $P 778 3; $mk.ForeColor = $C.Accent2; $mk.TextAlign = 'MiddleCenter'; $pn.Controls.Add($mk)
         $row.Control = $cb; $row.Name = $name; $row.Mark = $mk; $row.Panel = $pn
         $row.Search = ($key + ' ' + $(if ($meta) { $meta.Label } else { '' })).ToLowerInvariant()
@@ -1125,7 +1252,7 @@ function Show-Launcher($cfg, $gpu) {
         $cb.Add_TextChanged({ param($s) Update-RowMark $s.Tag })
         $rb.Add_Click({ param($s) Set-RowValue $s.Tag $s.Tag.Original; Update-RowMark $s.Tag })
         if ($meta) {
-            $about = $meta.About; if ($meta.Env) { $about += "`r`n(An environment variable $($meta.Env) would override this and lock the F10 row; the launcher does not set it.)" }
+            $about = $meta.About; if ($meta.Env) { $about += "`r`n" + (T 'ed.env_note' $meta.Env) }
             $tip.SetToolTip($name, $about); $tip.SetToolTip($cb, $about)
         }
         $ed.Flow.Controls.Add($pn); $ed.Rows.Add($row)
@@ -1139,17 +1266,17 @@ function Show-Launcher($cfg, $gpu) {
         if ($null -eq $orig) { $orig = [ordered]@{} }
         $ed.Flow.SuspendLayout(); $ed.Flow.Controls.Clear(); $ed.Rows.Clear()
         if ($ed.Advanced) {
-            Add-GroupHeader $ed 'KEYS IN settings.ini THAT LnwZaTH HAS NO CATALOG ENTRY FOR  (free text)'
+            Add-GroupHeader $ed (T 'ed.adv_unknown')
             $n = 0
             foreach ($k in @($cur.Keys) + @($orig.Keys | Where-Object { -not $cur.Contains($_) })) {
                 if ($Catalog.Contains($k)) { continue }
                 Add-SettingRow $ed $k $cur $orig $hasOrig; $n++
             }
-            if ($n -eq 0) { Add-GroupHeader $ed '(none: every key in the file is on the Game settings tab)' }
-            Add-GroupHeader $ed 'EVERY KNOWN KEY, AS TEXT  (any value the engine accepts)'
+            if ($n -eq 0) { Add-GroupHeader $ed (T 'ed.adv_none') }
+            Add-GroupHeader $ed (T 'ed.adv_all')
             foreach ($k in $Catalog.Keys) { Add-SettingRow $ed $k $cur $orig $hasOrig $true }
         } else {
-            $groups = [ordered]@{ picture = 'PICTURE  (read by the engine; also in F10)'; untested = 'QUALITY, RAY TRACING AND DETAIL  (engine page "Untested": effect not verified)'; layer = 'ENGINE (LAYER) OPTIONS  (read at start)' }
+            $groups = [ordered]@{ picture = (T 'ed.grp_picture'); untested = (T 'ed.grp_untested'); layer = (T 'ed.grp_layer') }
             foreach ($g in $groups.Keys) {
                 Add-GroupHeader $ed $groups[$g]
                 foreach ($k in $Catalog.Keys) { if ($Catalog[$k].Section -eq $g) { Add-SettingRow $ed $k $cur $orig $hasOrig } }
@@ -1158,9 +1285,9 @@ function Show-Launcher($cfg, $gpu) {
         $ed.Flow.ResumeLayout()
         $bdir = Get-BackupDir $ed.File
         $nb = if (Test-Path -LiteralPath $bdir) { @(Get-ChildItem -LiteralPath $bdir -Filter 'settings-*.ini' -File).Count } else { 0 }
-        $state = if ($doc.Exists) { '' } else { '  (not created yet: the game writes it at its first start; saving here creates it)' }
+        $state = if ($doc.Exists) { '' } else { T 'ed.state_missing' }
         $ed.Path.Text = $ed.File + $state
-        $ed.Info.Text = ('{0} keys in the file  |  original copy: {1}  |  backups: {2}  |  Save writes only the rows marked {3}' -f $cur.Count, $(if ($hasOrig) { 'yes' } else { 'not needed yet' }), $nb, [char]0x25CF)
+        $ed.Info.Text = T 'ed.info' $cur.Count $(if ($hasOrig) { T 'ed.yes' } else { T 'ed.not_needed' }) $nb ([char]0x25CF)
         $ed.Loaded = $true
         Set-EditorFilter $ed
     }
@@ -1170,23 +1297,25 @@ function Show-Launcher($cfg, $gpu) {
     }
     function Save-Editor($ed) {
         $values = Get-PendingChanges $ed
-        if ($values.Count -eq 0) { $ed.Info.Text = 'Nothing to save: no row is changed.'; return }
+        if ($values.Count -eq 0) { $ed.Info.Text = T 'ed.nothing'; return }
         $done = Update-GameSettings $ed.File $values $Catalog ([int]$cfg['settings_backup_keep'])
         foreach ($e in @($edGame, $edAdv)) { if ($e.Loaded) { Import-Editor $e } }
-        $ed.Info.Text = ('Saved {0} change(s) to settings.ini (backup taken first): {1}' -f $done.Count, ($done -join ', '))
+        $ed.Info.Text = T 'ed.saved' $done.Count ($done -join ', ')
     }
     function New-Editor($page, [bool]$advanced) {
         $ed = @{ Advanced = $advanced; Rows = (New-Object System.Collections.ArrayList); Loaded = $false; File = '' }
         $ed.Path = New-Object System.Windows.Forms.Label; $ed.Path.AutoSize = $false; $ed.Path.Size = & $S 852 18; $ed.Path.Location = & $P 24 2
         $ed.Path.Font = $F.Small; $ed.Path.ForeColor = $C.Muted; $page.Controls.Add($ed.Path)
         $x = 24
-        $buttons = @(@('Save changes', 120), @('Undo last change', 130), @('Restore original (all)', 160), @('Reload', 70), @('Open folder', 96))
+        $buttons = @(@((T 'ed.save'), 132), @((T 'ed.undo'), 130), @((T 'ed.restore'), 160), @((T 'ed.reload'), 84), @((T 'ed.open_folder'), 100))
+        $edKeys = @('ed.save', 'ed.undo', 'ed.restore', 'ed.reload', 'ed.open_folder')
         $ed.Buttons = @()
-        foreach ($b in $buttons) { $btn = New-FlatButton $page $b[0] $x 22 $b[1] 28; $btn.Tag = $ed; $ed.Buttons += $btn; $x += $b[1] + 6 }
+        $i = 0
+        foreach ($b in $buttons) { $btn = Set-T (New-FlatButton $page '' $x 22 $b[1] 28) 'Text' $edKeys[$i]; $btn.Tag = $ed; $ed.Buttons += $btn; $x += $b[1] + 6; $i++ }
         $ed.Buttons[0].BackColor = $C.Accent; $ed.Buttons[0].FlatAppearance.BorderColor = $C.Accent
         $ed.Filter = New-Object System.Windows.Forms.TextBox; $ed.Filter.Location = & $P 640 25; $ed.Filter.Size = & $S 236 24
         $ed.Filter.BackColor = $C.Field; $ed.Filter.ForeColor = $C.Fg; $ed.Filter.BorderStyle = 'FixedSingle'; $ed.Filter.Tag = $ed; $page.Controls.Add($ed.Filter)
-        $tip.SetToolTip($ed.Filter, 'Filter by key or name')
+        $tip.SetToolTip($ed.Filter, (T 'ed.filter_tip')); [void]$script:LnwBindings.Add(@{ C = $ed.Filter; P = 'Tip'; K = 'ed.filter_tip'; Tip = $tip })
         $ed.Flow = New-Object System.Windows.Forms.FlowLayoutPanel
         $ed.Flow.Location = & $P 24 56; $ed.Flow.Size = & $S 852 426; $ed.Flow.FlowDirection = 'TopDown'; $ed.Flow.WrapContents = $false
         $ed.Flow.AutoScroll = $true; $ed.Flow.BackColor = $C.Card; $page.Controls.Add($ed.Flow)
@@ -1197,50 +1326,50 @@ function Show-Launcher($cfg, $gpu) {
                 $msg = Undo-LastSettingsChange $s.Tag.File
                 foreach ($e in @($edGame, $edAdv)) { if ($e.Loaded) { Import-Editor $e } }; $s.Tag.Info.Text = $msg })
         $ed.Buttons[2].Add_Click({ param($s)
-                $ok = [System.Windows.Forms.MessageBox]::Show($form, "Put settings.ini back exactly as it was before LnwZaTH first changed it?`r`n(The current file is backed up first, so Undo can bring it back.)", 'Restore original', 'YesNo', 'Question')
+                $ok = [System.Windows.Forms.MessageBox]::Show($form, (T 'ed.restore_ask'), (T 'ed.restore_title'), 'YesNo', 'Question')
                 if ($ok -ne 'Yes') { return }
                 $msg = Restore-OriginalSettings $s.Tag.File ([int]$cfg['settings_backup_keep'])
                 foreach ($e in @($edGame, $edAdv)) { if ($e.Loaded) { Import-Editor $e } }; $s.Tag.Info.Text = $msg })
         $ed.Buttons[3].Add_Click({ param($s) Import-Editor $s.Tag })
         $ed.Buttons[4].Add_Click({ param($s)
                 $d = Split-Path -Parent $s.Tag.File
-                if (Test-Path -LiteralPath $d) { Start-Process explorer.exe -ArgumentList ('"' + $d + '"') } else { $s.Tag.Info.Text = 'The folder does not exist yet: start the game once.' } })
+                if (Test-Path -LiteralPath $d) { Start-Process explorer.exe -ArgumentList ('"' + $d + '"') } else { $s.Tag.Info.Text = T 'ed.no_folder' } })
         $ed.Filter.Add_TextChanged({ param($s) Set-EditorFilter $s.Tag })
         return $ed
     }
     $edGame = New-Editor $pageGame $false
     $edAdv = New-Editor $pageAdv $true
+
     # Advanced: add any key.
     $edAdv.Info.Size = & $S 470 20
     $newKey = New-Object System.Windows.Forms.TextBox; $newKey.Location = & $P 500 482; $newKey.Size = & $S 150 22; $newKey.BackColor = $C.Field; $newKey.ForeColor = $C.Fg; $newKey.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newKey)
     $newVal = New-Object System.Windows.Forms.TextBox; $newVal.Location = & $P 656 482; $newVal.Size = & $S 110 22; $newVal.BackColor = $C.Field; $newVal.ForeColor = $C.Fg; $newVal.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newVal)
-    $tip.SetToolTip($newKey, 'New key'); $tip.SetToolTip($newVal, 'Value')
-    $addBtn = New-FlatButton $pageAdv 'Add key' 772 480 104 26
+    $tip.SetToolTip($newKey, (T 'ed.new_key')); $tip.SetToolTip($newVal, (T 'ed.value'))
+    [void]$script:LnwBindings.Add(@{ C = $newKey; P = 'Tip'; K = 'ed.new_key'; Tip = $tip }); [void]$script:LnwBindings.Add(@{ C = $newVal; P = 'Tip'; K = 'ed.value'; Tip = $tip })
+    $addBtn = Set-T (New-FlatButton $pageAdv '' 772 480 104 26) 'Text' 'ed.add'
     $addBtn.Add_Click({
             $k = $newKey.Text.Trim(); $v = $newVal.Text.Trim()
-            if ($k -notmatch '^[A-Za-z0-9_.\-]+$' -or $v -eq '' -or $v -match '[;#]') { $edAdv.Info.Text = 'Key: letters, digits, _ . - ; value: not empty, no ; or #.'; return }
+            if ($k -notmatch '^[A-Za-z0-9_.\-]+$' -or $v -eq '' -or $v -match '[;#]') { $edAdv.Info.Text = T 'ed.bad_key'; return }
             $done = Update-GameSettings $edAdv.File ([ordered]@{ $k = $v }) $Catalog ([int]$cfg['settings_backup_keep'])
             $newKey.Text = ''; $newVal.Text = ''
             foreach ($e in @($edGame, $edAdv)) { if ($e.Loaded) { Import-Editor $e } }
-            $edAdv.Info.Text = "Added: $k = $v" })
+            $edAdv.Info.Text = T 'ed.added' $k $v })
 
     # ================= CPU & verdict page
     $cardHost = $pageCpu
-    $cPc = New-Card 'THIS PC' 24 2 420 150
+    $cPc = New-Card 'cpu.this_pc' 24 2 420 150
     $cpuName = New-Object System.Windows.Forms.Label; $cpuName.Text = $Cpu.Name; $cpuName.Font = $F.Seg; $cpuName.AutoSize = $false; $cpuName.Size = & $S 390 22; $cpuName.Location = & $P 16 36; $cPc.Controls.Add($cpuName)
     $cpuMore = New-Object System.Windows.Forms.Label; $cpuMore.AutoSize = $false; $cpuMore.Size = & $S 390 80; $cpuMore.Location = & $P 16 62; $cpuMore.ForeColor = $C.Fg
     $cpuMore.Font = $F.Small
     $autoTune = Get-CpuTune @{ cpu_cores = 'auto'; play_workers = 'auto' } $Cpu
-    $autoText = @(); foreach ($k in $autoTune.Env.Keys) { $autoText += "$k=$($autoTune.Env[$k])" }
-    $cpuMore.Text = ("{0} cores / {1} threads   |   {2} GB RAM`r`nClass: {7}`r`nAuto sets: {8}`r`nGPU: {3}  ({4} GB)`r`nShader-compile worker cap here: {5}  (AMD 8, RAM {6})" -f $Cpu.Cores, $Cpu.Threads, $Cpu.RamGB, $gpu.Name, $gpu.VramGB, [math]::Min($(if ($gpu.IsAmd) { 8 } else { 32 }), (Get-RamWorkerCap $Cpu.RamGB)), (Get-RamWorkerCap $Cpu.RamGB), $(if ($Cpu.Class) { $Cpu.Class } else { 'unknown' }), $(if ($autoText.Count) { $autoText -join ', ' } else { 'engine defaults' }))
     $cPc.Controls.Add($cpuMore)
-    $cVer = New-Card 'LAST SESSION VERDICT' 456 2 420 150
-    $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = New-Object System.Drawing.Font('Segoe UI Black', 15); $verBig.AutoSize = $false; $verBig.Size = & $S 390 30; $verBig.Location = & $P 16 32; $cVer.Controls.Add($verBig)
+    $cVer = New-Card 'cpu.last_verdict' 456 2 420 150
+    $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = $F.Big; $verBig.AutoSize = $false; $verBig.Size = & $S 390 30; $verBig.Location = & $P 16 32; $cVer.Controls.Add($verBig)
     $verInfo = New-Object System.Windows.Forms.Label; $verInfo.AutoSize = $false; $verInfo.Size = & $S 390 20; $verInfo.Location = & $P 16 64; $verInfo.Font = $F.Small; $verInfo.ForeColor = $C.Muted; $cVer.Controls.Add($verInfo)
     $verBars = @()
-    $barNames = @('At FPS cap', 'GPU bound', 'CPU / draws')
+    $barNames = @('cpu.bar_cap', 'cpu.bar_gpu', 'cpu.bar_cpu')
     for ($i = 0; $i -lt 3; $i++) {
-        $l = New-Object System.Windows.Forms.Label; $l.Text = $barNames[$i]; $l.Font = $F.Small; $l.ForeColor = $C.Muted; $l.AutoSize = $false; $l.Size = & $S 86 16; $l.Location = & $P 16 (88 + $i * 18); $cVer.Controls.Add($l)
+        $l = Set-T (New-Object System.Windows.Forms.Label) 'Text' $barNames[$i]; $l.Font = $F.Small; $l.ForeColor = $C.Muted; $l.AutoSize = $false; $l.Size = & $S 86 16; $l.Location = & $P 16 (88 + $i * 18); $cVer.Controls.Add($l)
         $bg = New-Object System.Windows.Forms.Panel; $bg.BackColor = $C.Field; $bg.Location = & $P 104 (91 + $i * 18); $bg.Size = & $S 250 10; $cVer.Controls.Add($bg)
         $fg = New-Object System.Windows.Forms.Panel; $fg.Location = & $P 0 0; $fg.Size = & $S 0 10; $fg.BackColor = @($C.Ok, $C.Accent2, $C.Warn)[$i]; $bg.Controls.Add($fg)
         $pc = New-Object System.Windows.Forms.Label; $pc.Font = $F.Small; $pc.ForeColor = $C.Fg; $pc.AutoSize = $false; $pc.Size = & $S 44 16; $pc.Location = & $P 360 (88 + $i * 18); $cVer.Controls.Add($pc)
@@ -1249,36 +1378,42 @@ function Show-Launcher($cfg, $gpu) {
     $showVerdict = {
         $v = Get-LastVerdict
         if (-not $v) {
-            $verBig.Text = 'No analysed session yet'; $verBig.ForeColor = $C.Muted; $verInfo.Text = 'Play once with Performance log on.'
-            $hint.Text = 'Saved to LnwZaTH.ini' + "`r`n" + 'F10 = settings   F9 = FPS overlay'; $hint.ForeColor = $C.Muted
+            $verBig.Text = T 'cpu.no_session'; $verBig.ForeColor = $C.Muted; $verInfo.Text = T 'cpu.play_once'
+            $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.ForeColor = $C.Muted
             return
         }
         $col = switch ($v.verdict) { 'cpu' { $C.Warn } 'gpu' { $C.Accent2 } 'cap' { $C.Ok } default { $C.Fg } }
-        $verBig.Text = $v.verdict_text.ToUpperInvariant(); $verBig.ForeColor = $col
-        $verInfo.Text = ('{0}: real {1} FPS (cap {2}), shown {3}, 1% low {4}, {5} draws/frame' -f $v.session, $v.real_fps, $v.cap, $v.shown_fps, $v.low_1pct_fps, $v.draws_avg)
+        $vt = if ($v.verdict -in @('cpu', 'gpu', 'cap')) { T ('verdict.' + $v.verdict) } else { T 'verdict.mixed' }
+        $verBig.Text = $vt.ToUpperInvariant(); $verBig.ForeColor = $col
+        $verInfo.Text = T 'cpu.ver_info' $v.session $v.real_fps $v.cap $v.shown_fps $v.low_1pct_fps $v.draws_avg
         $vals = @([double]$v.cap_pct, [double]$v.gpu_pct, [double]$v.cpu_pct)
         for ($i = 0; $i -lt 3; $i++) { $verBars[$i][0].Width = [int](250 * $vals[$i] / 100); $verBars[$i][1].Text = ('{0:0}%' -f $vals[$i]) }
-        $hint.Text = 'Last session: ' + $v.verdict_text + "`r`n" + ('{0} real / {1} shown FPS' -f $v.real_fps, $v.shown_fps); $hint.ForeColor = $col
+        $hint.Text = (T 'hint.last' $vt) + "`r`n" + (T 'hint.fps' $v.real_fps $v.shown_fps); $hint.ForeColor = $col
     }
-    $verBtn = New-FlatButton $cVer 'Analyze' 330 32 76 26; $verBtn.Font = $F.Small
+    $verBtn = Set-T (New-FlatButton $cVer '' 330 32 76 26) 'Text' 'btn.analyze_small'; $verBtn.Font = $F.Small
     $verBtn.Add_Click({ $analyzeBtn.PerformClick() })
 
-    $cOpt = New-Card 'CPU OPTIONS   (engine settings that exist; nothing else is changed)' 24 166 852 362
-    function New-OptRow($y, $caption, $items, $index, $note) {
-        New-Caption $cOpt $caption 16 $y
-        $cb = New-Combo $cOpt 16 ($y + 18) 300 $items $index
-        $n = New-Object System.Windows.Forms.Label; $n.Text = $note; $n.Font = $F.Small; $n.ForeColor = $C.Muted; $n.AutoSize = $false; $n.Size = & $S 510 34; $n.Location = & $P 328 ($y + 14); $cOpt.Controls.Add($n)
+    $cOpt = New-Card 'cpu.options' 24 166 852 362
+    # $caption and $note are string-table keys; $itemKeys: a key for a translated item, or the literal text.
+    function New-OptRow($y, $caption, $itemKeys, $index, $note) {
+        [void](Set-T (New-Caption $cOpt '' 16 $y) 'Text' $caption)
+        $cb = New-Combo $cOpt 16 ($y + 18) 300 @($itemKeys | ForEach-Object { T $_ }) $index
+        [void]$script:LnwBindings.Add(@{ C = $cb; P = 'Items'; K = $itemKeys })
+        $n = Set-T (New-Object System.Windows.Forms.Label) 'Text' $note; $n.Font = $F.Small; $n.ForeColor = $C.Muted; $n.AutoSize = $false; $n.Size = & $S 510 34; $n.Location = & $P 328 ($y + 14); $cOpt.Controls.Add($n)
         return $cb
     }
     $wList = @('auto', '2', '4', '6', '8'); $pList = @('normal', 'abovenormal', 'high'); $kList = $CoreModes; $dList = @('auto', '4', '6', '8', '12'); $yList = $PlayWorkerChoices
-    $optWorkers = New-OptRow 34 'Shader-compile workers  (LARP_PRELOAD_THREADS)' @('Auto  (engine default)', '2', '4', '6', '8') ([array]::IndexOf($wList, $cfg['compile_workers'])) 'Auto = 75% of threads, capped at 8 on AMD (driver compiler crashes) and by RAM. A number is clamped to those caps here. Each worker uses ~0.5 GB RAM while compiling.'
-    $optPlay = New-OptRow 80 'Compile workers in play  (LARP_PLAY_WORKERS)' @('Auto  (4 on 6-core CPUs, else all)', 'All  (engine default)', '2', '3', '4', '6') ([array]::IndexOf($yList, $cfg['play_workers'])) 'Fewer workers once the game is in play, so they take less time from the frame threads on 6-core CPUs. The menu hold keeps all of them. Untested guess.'
-    $optCores = New-OptRow 126 'Game thread placement  (LARP_CORES)  -  A/B test these' @('Auto  (free on hybrid Intel, else engine default)', 'fast - best cores (X3D CCD / P-cores)', 'free - no binding', 'P/E - fast + compile/storage workers on E-cores', 'ccd - first CCD on multi-CCD CPUs', 'title - one core per console CPU') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'free beat fast by 52% on a 245KF (larp #4253). fast binds nothing when the P-cores have < 14 threads. P/E is ours: untested.'
-    $optPrio = New-OptRow 172 'Game process priority  (Windows)' @('Normal  (recommended)', 'Above normal', 'High') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'The engine sets its own thread priorities (frame threads up, compile workers down). A higher class lifts all of them; High can starve audio, Discord or OBS.'
-    $optDs = New-OptRow 218 'DirectStorage decompression workers  (LARP_DSTORAGE_WORKERS)' @('Auto  (engine default)', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'Auto = logical processors, capped by RAM. Fewer leaves more CPU to the game while streaming; more loads faster.'
-    $optFast = New-Toggle $cOpt 'Faster first shader compile  (LARP_PIPELINE_HOLD_PRIORITY=normal: workers at normal priority while held at the menu, ~3%)' 16 270 ($cfg['fast_first_compile'] -eq '1')
-    $optCard = New-Toggle $cOpt 'Profile GPU passes  (LARP_CARD_TIMES=1: per-pass GPU times in console.log; small cost, for testing)' 16 296 ($cfg['card_times'] -eq '1')
-    $optPq = New-Toggle $cOpt 'Present on its own queue  (LARP_PRESENT_QUEUE=1, experimental: fewer present spikes on NVIDIA; AMD unmeasured)' 16 322 ($cfg['present_queue'] -eq '1')
+    $optWorkers = New-OptRow 34 'opt.workers' @('opt.workers_auto', '2', '4', '6', '8') ([array]::IndexOf($wList, $cfg['compile_workers'])) 'opt.workers_note'
+    $optPlay = New-OptRow 80 'opt.play' @('opt.play_auto', 'opt.play_all', '2', '3', '4', '6') ([array]::IndexOf($yList, $cfg['play_workers'])) 'opt.play_note'
+    $optCores = New-OptRow 126 'opt.cores' @('opt.cores_auto', 'opt.cores_fast', 'opt.cores_free', 'opt.cores_pe', 'opt.cores_ccd', 'opt.cores_title') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'opt.cores_note'
+    $optPrio = New-OptRow 172 'opt.prio' @('opt.prio_normal', 'opt.prio_above', 'opt.prio_high') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'opt.prio_note'
+    $optDs = New-OptRow 218 'opt.ds' @('opt.ds_auto', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'opt.ds_note'
+    $optFast = New-Toggle $cOpt '' 16 270 ($cfg['fast_first_compile'] -eq '1')
+    [void](Set-T $optFast 'Text' 'opt.fast_first')
+    $optCard = New-Toggle $cOpt '' 16 296 ($cfg['card_times'] -eq '1')
+    [void](Set-T $optCard 'Text' 'opt.card_times')
+    $optPq = New-Toggle $cOpt '' 16 322 ($cfg['present_queue'] -eq '1')
+    [void](Set-T $optPq 'Text' 'opt.present_queue')
 
     # ================= navigation
     $script:pageIndex = 0
@@ -1295,7 +1430,7 @@ function Show-Launcher($cfg, $gpu) {
     $form.Add_FormClosing({ param($s, $e)
             $pending = 0; foreach ($ed in @($edGame, $edAdv)) { if ($ed.Loaded) { $pending += (Get-PendingChanges $ed).Count } }
             if ($pending -eq 0) { return }
-            $a = [System.Windows.Forms.MessageBox]::Show($form, "$pending setting(s) changed in the editor are not saved. Save them to settings.ini now?", 'LnwZaTH', 'YesNoCancel', 'Question')
+            $a = [System.Windows.Forms.MessageBox]::Show($form, (T 'ed.close_ask' $pending), 'LnwZaTH', 'YesNoCancel', 'Question')
             if ($a -eq 'Cancel') { $e.Cancel = $true; $script:launch = $false; return }
             if ($a -eq 'Yes') { foreach ($ed in @($edGame, $edAdv)) { if ($ed.Loaded -and (Get-PendingChanges $ed).Count) { Save-Editor $ed } } }
         })
@@ -1308,12 +1443,12 @@ function Show-Launcher($cfg, $gpu) {
     $script:playSub = ''
     $refresh = {
         $ok = Test-GameDir $folder.Text
-        if ($ok) { $gameStatus.Text = [string][char]0x2714 + "  $GameExeName found"; $gameStatus.ForeColor = $C.Ok }
-        elseif ($folder.Text) { $gameStatus.Text = [string][char]0x2716 + "  $GameExeName not found here"; $gameStatus.ForeColor = $C.Bad }
-        else { $gameStatus.Text = "Choose the folder that contains $GameExeName"; $gameStatus.ForeColor = $C.Muted }
+        if ($ok) { $gameStatus.Text = [string][char]0x2714 + '  ' + (T 'game.found' $GameExeName); $gameStatus.ForeColor = $C.Ok }
+        elseif ($folder.Text) { $gameStatus.Text = [string][char]0x2716 + '  ' + (T 'game.not_found' $GameExeName); $gameStatus.ForeColor = $C.Bad }
+        else { $gameStatus.Text = T 'game.choose' $GameExeName; $gameStatus.ForeColor = $C.Muted }
         $openLink.Enabled = [bool]$folder.Text
         $fsrOk = Test-FsrDlls
-        $fsrLabel.Text = if ($fsrOk) { 'FSR runtime: ready' } else { 'FSR runtime: missing in bin\fsr\' }
+        $fsrLabel.Text = if ($fsrOk) { T 'fsr.ready' } else { T 'fsr.missing' }
         $fsrLabel.ForeColor = if ($fsrOk) { $C.Ok } else { $C.Warn }
         Set-Segment $fpsBtns $script:fpsIndex
         Set-Segment $modeBtns $script:modeIndex
@@ -1326,21 +1461,59 @@ function Show-Launcher($cfg, $gpu) {
         $tip.SetToolTip($pmReason, $pmr.Reason)
         $pmApply.Enabled = [bool]$pmr.SuggestFps -and $FpsChoices[$script:fpsIndex] -ne $pmr.SuggestFps
         $pmApply.Tag = $pmr.SuggestFps
-        $tip.SetToolTip($pmApply, $(if ($pmr.SuggestFps) { "Set Max FPS to $($pmr.SuggestFps) (Frame Gen mode), from the last session" } else { 'No session to suggest from yet' }))
+        $tip.SetToolTip($pmApply, $(if ($pmr.SuggestFps) { T 'tip.use_fps' $pmr.SuggestFps } else { T 'tip.use_fps_none' }))
         $planLabel.Text = [string][char]0x2192 + '  ' + $plan.Summary
         $planLabel.ForeColor = if ($plan.Experimental) { $C.Warn } else { $C.Ok }
         $tLift.Enabled = ($mode -eq 'native')
         $presetShort = $Presets[$keys[$presetBox.SelectedIndex]].Short
-        $target = if ($FpsChoices[$script:fpsIndex] -eq 'unlimited') { 'Unlimited FPS' } else { "$($FpsChoices[$script:fpsIndex]) FPS" }
+        $target = if ($FpsChoices[$script:fpsIndex] -eq 'unlimited') { T 'play.unlimited' } else { "$($FpsChoices[$script:fpsIndex]) FPS" }
         $script:playSub = '{0}  |  {1}  |  {2}' -f $target, $Resolutions[$resBox.SelectedIndex], $presetShort
         $exe = Find-Exe
         $play.Enabled = $ok -and [bool]$exe
-        $statusText.Text = if (-not $exe) { 'LnwZaTH.exe not found in bin\  -  run build-LnwZaTH.cmd first.' }
-        elseif (-not $ok) { 'Pick the game folder to enable PLAY.' }
-        else { 'Ready.  ' + $plan.Summary + "`r`nGame: " + $folder.Text }
+        $statusText.Text = if (-not $exe) { T 'status.no_exe' }
+        elseif (-not $ok) { T 'status.pick_folder' }
+        else { (T 'status.ready' $plan.Summary) + "`r`n" + (T 'status.game' $folder.Text) }
         $statusText.ForeColor = if ($play.Enabled) { $C.Fg } else { $C.Warn }
         $play.Invalidate()
     }
+    $setBadge = {
+        $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n" + (T 'hdr.cores_threads' $Cpu.Cores $Cpu.Threads) + "$ram  |  " + (T 'hdr.driver' $gpu.Driver)
+    }
+    $setCpuMore = {
+        $autoText = @(); foreach ($k in $autoTune.Env.Keys) { $autoText += "$k=$($autoTune.Env[$k])" }
+        $cpuMore.Text = T 'cpu.more' $Cpu.Cores $Cpu.Threads $Cpu.RamGB $(if (Get-CpuClassText $Cpu) { Get-CpuClassText $Cpu } else { T 'cpu.unknown' }) $(if ($autoText.Count) { $autoText -join ', ' } else { T 'cpu.engine_defaults' }) $gpu.Name $gpu.VramGB ([math]::Min($(if ($gpu.IsAmd) { 8 } else { 32 }), (Get-RamWorkerCap $Cpu.RamGB))) (Get-RamWorkerCap $Cpu.RamGB)
+    }
+    & $setCpuMore
+    $applyLanguage = {
+        foreach ($b in $script:LnwBindings) {
+            if ($b.P -eq 'Items') {
+                $sel = $b.C.SelectedIndex
+                $b.C.Items.Clear()
+                foreach ($k in $b.K) { [void]$b.C.Items.Add((T $k)) }
+                if ($sel -ge 0 -and $sel -lt $b.C.Items.Count) { $b.C.SelectedIndex = $sel }
+            } elseif ($b.P -eq 'Tip') {
+                $b.Tip.SetToolTip($b.C, (T $b.K))
+            } else {
+                $b.C.($b.P) = if ($b.A -and $b.A.Count) { T $b.K @($b.A) } else { T $b.K }
+            }
+        }
+        & $setBadge
+        & $setCpuMore
+        & $refresh
+        & $showVerdict
+        foreach ($ed in @($edGame, $edAdv)) { if ($ed -and $ed.Loaded) { Import-Editor $ed } }
+        $form.Invalidate($true)
+    }
+    $script:langBusy = $false
+    $langBox.Add_SelectedIndexChanged({
+            if ($script:langBusy) { return }
+            $want = if ($langBox.SelectedIndex -eq 1) { 'th' } else { 'en' }
+            if ($want -eq (Get-LnwLanguage)) { return }
+            [void](Set-LnwLanguage $want)
+            $cfg['language'] = $want
+            try { Save-Ini $cfg } catch { }
+            & $applyLanguage
+        })
     foreach ($b in $fpsBtns) { $b.Add_Click({ param($s) $script:fpsIndex = [int]$s.Tag; & $refresh }) }
     foreach ($b in $modeBtns) { $b.Add_Click({ param($s) $script:modeIndex = [int]$s.Tag; & $refresh }) }
     foreach ($cb in @($presetBox, $resBox, $fgBox)) { $cb.Add_SelectedIndexChanged({ & $refresh }) }
@@ -1356,15 +1529,19 @@ function Show-Launcher($cfg, $gpu) {
             $text = (Invoke-Analyzer (Get-LastSession)) -join "`r`n"
             $form.Cursor = 'Default'
             $dlg = New-Object System.Windows.Forms.Form
-            $dlg.Text = 'LnwZaTH - last session'; $dlg.ClientSize = & $S 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg
+            $dlg.Text = T 'an.dialog_title'; $dlg.ClientSize = & $S 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg
             $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
             $box = New-Object System.Windows.Forms.TextBox
             $box.Multiline = $true; $box.ReadOnly = $true; $box.ScrollBars = 'Vertical'; $box.Dock = 'Fill'; $box.WordWrap = $true
-            $box.BackColor = $C.Card; $box.ForeColor = $C.Fg; $box.BorderStyle = 'None'; $box.Font = New-Object System.Drawing.Font('Consolas', 10)
+            $box.BackColor = $C.Card; $box.ForeColor = $C.Fg; $box.BorderStyle = 'None'; $box.Font = New-Object System.Drawing.Font($(if ((Get-LnwLanguage) -eq 'th') { Get-LnwFontFamily } else { 'Consolas' }), 10)
             $box.Text = $text; $dlg.Controls.Add($box); $box.Select(0, 0)
             [void]$dlg.ShowDialog($form)
             & $showVerdict })
     $browse.Add_Click({ $sel = Select-GameFolder $folder.Text; if ($sel) { $folder.Text = $sel; & $refresh; & $folderChanged } })
+    $importBtn.Add_Click({
+            $sel = Show-ImportGame $form $folder.Text
+            if ($sel) { $folder.Text = $sel; & $refresh; & $folderChanged }
+        })
     $openLink.Add_LinkClicked({ if (Test-Path -LiteralPath $folder.Text) { Start-Process explorer.exe -ArgumentList ('"' + $folder.Text + '"') } })
     $script:launch = $false
     $play.Add_Click({ $script:launch = $true; $form.Close() })
@@ -1403,6 +1580,9 @@ function Show-Launcher($cfg, $gpu) {
 # ================================================================ main
 $firstRun = -not (Test-Path -LiteralPath $IniPath)
 $cfg = Read-Ini
+if ($Language) { $cfg['language'] = $Language }
+[void](Set-LnwLanguage $cfg['language'])
+$cfg['language'] = Get-LnwLanguage
 $gpu = Get-RadeonInfo
 $Cpu = Get-CpuInfo
 if ($firstRun -and $gpu.VramGB -gt 0 -and $gpu.VramGB -lt 12) { $cfg['preset'] = 'lowvram-8gb' }
@@ -1423,8 +1603,8 @@ try {
     if ($NoGui) {
         if ($ChangeFolder -or -not (Test-GameDir $cfg['game_dir'])) {
             $sel = $null
-            try { $sel = Select-GameFolder $cfg['game_dir'] } catch { $sel = Read-Host "Full path of the folder with $GameExeName" }
-            if (-not (Test-GameDir $sel)) { throw "$GameExeName not found in '$sel'." }
+            try { $sel = Select-GameFolder $cfg['game_dir'] } catch { $sel = Read-Host (T 'folder.readhost' $GameExeName) }
+            if (-not (Test-GameDir $sel)) { throw (T 'folder.not_found_throw' $GameExeName $sel) }
             $cfg['game_dir'] = $sel
         }
         Save-Ini $cfg
@@ -1435,7 +1615,7 @@ try {
         exit 0
     }
 } catch {
-    Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
-    Read-Host 'Press Enter to close' | Out-Null
+    Write-Host (T 'err.prefix' $_.Exception.Message) -ForegroundColor Red
+    Read-Host (T 'press_enter') | Out-Null
     exit 1
 }

@@ -41,6 +41,20 @@ LnwZaTH.cmd -NoGui -DryRun                             & rem print settings.ini 
 LnwZaTH.cmd -NoGui -ClearCache                         & rem force a fresh shader cache
 ```
 
+## Language (ไทย / English)
+
+The dropdown in the header (between the edition tag and the GPU/CPU badge) switches the whole window between Thai and English right away (no restart). The choice is saved as `language=th` or `language=en` in `LnwZaTH.ini`; when it is empty, the launcher uses Thai if the Windows display language is Thai, else English. `-Language th|en` on the command line overrides it for one run. Console messages, dialogs, Auto-mode reasons and the analyzer report use the same language. Technical terms (FPS, FSR, VRAM, CPU, RT) stay in English. The text uses Leelawadee UI (Tahoma if it is missing). All texts are in `lang\th.psd1` and `lang\en.psd1`.
+
+## Import game (นำเข้าเกม)
+
+**Import game...** in the Game folder card checks a game folder you already have and shows a checklist (pass / fail / warning):
+
+- required: `game_scarlett_master.exe`, at least one `.rpf` archive, `data\ttdb\graphics\ttdb_graphics.ttpf` (34,411,776 bytes in a complete folder), and a readable folder;
+- title id from `MicrosoftGame.config`: 7952987A is supported; any other title id fails the check, and other ids found are listed;
+- information and warnings: free space on the game drive and the LnwZaTH drive, drive type (NVMe SSD / SSD / HDD / USB / network), non-ASCII characters in the path (for example Thai letters), long paths, a read-only folder, and OneDrive or other sync folders.
+
+**Use this folder** is enabled, and saves the folder as the game folder, only when every required check passes. Import game only checks a folder on your PC; it does not download anything.
+
 ## Max FPS: how 120 FPS is reached
 
 **What holds the game to 30-60 FPS:**

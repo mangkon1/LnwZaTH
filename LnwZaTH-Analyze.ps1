@@ -9,7 +9,17 @@
     .\LnwZaTH.cmd -Analyze                # same as the first, from the launcher
 #>
 [CmdletBinding()]
-param([string]$Session, [int]$SkipSeconds = 30)
+param([string]$Session, [int]$SkipSeconds = 30, [ValidateSet('', 'th', 'en')] [string]$Language = '')
+. (Join-Path $PSScriptRoot 'lang\LnwZaTH-Lang.ps1')
+# Language: -Language, else language= in LnwZaTH.ini, else Thai on a Thai Windows.
+$langWanted = $Language
+if (-not $langWanted) {
+    $iniFile = Join-Path $PSScriptRoot 'LnwZaTH.ini'
+    if (Test-Path -LiteralPath $iniFile) {
+        foreach ($line in (Get-Content -LiteralPath $iniFile -ErrorAction SilentlyContinue)) { if ($line -match '^\s*language\s*=\s*(th|en)\s*$') { $langWanted = $Matches[1] } }
+    }
+}
+[void](Set-LnwLanguage $langWanted)
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
@@ -20,7 +30,7 @@ if (-not $Session) {
         if ($d) { $Session = $d.FullName }
     }
 }
-if (-not $Session -or -not (Test-Path -LiteralPath $Session)) { return 'No performance session found (logs\perf\ is empty).' }
+if (-not $Session -or -not (Test-Path -LiteralPath $Session)) { return (T 'an.no_session') }
 
 $out = New-Object System.Collections.Generic.List[string]
 function Say([string]$t) { $out.Add($t) }
@@ -35,7 +45,7 @@ $launchFile = Join-Path $Session 'launch.json'
 $launch = if (Test-Path -LiteralPath $launchFile) { Get-Content -LiteralPath $launchFile -Raw | ConvertFrom-Json } else { $null }
 $sum = if (Test-Path -LiteralPath $sumFile) { Get-Content -LiteralPath $sumFile -Raw | ConvertFrom-Json } else { $null }
 if (-not (Test-Path -LiteralPath $csvFile)) {
-    return @("Session: $Session", 'perf.csv is missing: the game did not reach its first frame, or this LnwZaTH.exe was built without the performance log.')
+    return @((T 'an.session' $Session), (T 'an.no_csv'))
 }
 
 $rows = @(Import-Csv -LiteralPath $csvFile | ForEach-Object {
@@ -49,7 +59,7 @@ $all = $rows.Count
 # Gameplay seconds: past the start, with frames, not a load screen.
 $play = @($rows | Where-Object { $_.t -ge $SkipSeconds -and $_.frames -gt 0 -and $_.fps -ge 5 })
 if ($play.Count -lt 10) { $play = @($rows | Where-Object { $_.frames -gt 0 }) }
-if ($play.Count -eq 0) { return @("Session: $Session", 'No frames were recorded.') }
+if ($play.Count -eq 0) { return @((T 'an.session' $Session), (T 'an.no_frames')) }
 
 $cap = if ($launch -and $launch.frame_rate) { [double]$launch.frame_rate } elseif ($sum -and $sum.settings.frame_rate_applied) { [double]$sum.settings.frame_rate_applied } else { 30 }
 $mult = if ($launch -and $launch.multiplier) { [int]$launch.multiplier } else { 1 }
@@ -94,27 +104,27 @@ $n = [double]$play.Count
 $heavy = @($play | Where-Object { $_.draws -ge 10000 })
 
 $name = Split-Path -Leaf $Session
-Say "LnwZaTH session  $name"
+Say (T 'an.title' $name)
 Say ('=' * 64)
 if ($launch) {
-    Say ("Setup     : {0} | {1} | FSR {2} | max {3} ({4})" -f $launch.preset, $launch.resolution, $launch.upscaler_mode, $launch.max_fps, $launch.fps_mode)
-    Say ("Plan      : {0}" -f $launch.plan)
-    Say ("GPU       : {0}  driver {1}  {2} GB  monitor {3} Hz" -f $launch.gpu, $launch.driver, $launch.vram_gb, $launch.monitor_hz)
-    if ($null -ne $launch.exit_code -and [int]$launch.exit_code -ne 0) { Say ("Exit code : {0}  (crash bundle in logs\crash\)" -f $launch.exit_code) }
+    Say (T 'an.setup' $launch.preset, $launch.resolution, $launch.upscaler_mode, $launch.max_fps, $launch.fps_mode)
+    Say (T 'an.plan' $launch.plan)
+    Say (T 'an.gpu' $launch.gpu, $launch.driver, $launch.vram_gb, $launch.monitor_hz)
+    if ($null -ne $launch.exit_code -and [int]$launch.exit_code -ne 0) { Say (T 'an.exit' $launch.exit_code) }
 }
-Say ("Played    : {0} s analysed of {1} s recorded" -f $play.Count, $all)
-Say ("Real FPS  : avg {0}  median {1}  worst 5% {2}  1% low {3}   (cap {4})" -f (F $fpsAvg), (F $fpsMed), (F $fpsLow), (F $low1), $cap)
-Say ("Shown FPS : avg {0}   frame generation seen: {1}" -f (F $shownAvg), $(if ($fgSeen -gt 0) { "${fgSeen}x" } else { 'no' }))
-Say ("Frame     : {0} ms avg, p99 {1} ms; CPU preparing {2} ms, GPU wait {3} ms, GPU busy {4}%" -f (F $avgMs 2), (F $p99 2), (F $cpu 2), (F $gpu 2), (F $busy 0))
-Say ("Draws     : {0}/frame avg, peak {1}" -f (F $draws 0), (F $drawsPeak 0))
-Say ("VRAM      : peak {0} MB of {1} MB budget; {2} s over the stream target; trend {3} MB (last vs first quarter){4}" -f (F $vramPeak 0), (F $budget 0), $overSec, (F $vramCreep 0), $(if ($vramRising) { ', still climbing' } else { '' }))
-Say ("Hitches   : {0} ({1}/min), {2} while compiling shaders; {3} s with shaders compiling" -f $hitches, (F ($hitches / $minutes)), $compileHitches, $compSec)
-Say ("Limited by: at cap {0}%  GPU {1}%  CPU/draw calls {2}%" -f (F (100 * $capped / $n) 0), (F (100 * $gpuBound / $n) 0), (F (100 * $cpuBound / $n) 0))
+Say (T 'an.played' $play.Count, $all)
+Say (T 'an.real' (F $fpsAvg), (F $fpsMed), (F $fpsLow), (F $low1), $cap)
+Say (T 'an.shown' (F $shownAvg), $(if ($fgSeen -gt 0) { "${fgSeen}x" } else { T 'an.no' }))
+Say (T 'an.frame' (F $avgMs 2), (F $p99 2), (F $cpu 2), (F $gpu 2), (F $busy 0))
+Say (T 'an.draws' (F $draws 0), (F $drawsPeak 0))
+Say (T 'an.vram' (F $vramPeak 0), (F $budget 0), $overSec, (F $vramCreep 0), $(if ($vramRising) { T 'an.climbing' } else { '' }))
+Say (T 'an.hitches' $hitches, (F ($hitches / $minutes)), $compileHitches, $compSec)
+Say (T 'an.limited' (F (100 * $capped / $n) 0), (F (100 * $gpuBound / $n) 0), (F (100 * $cpuBound / $n) 0))
 if ($heavy.Count -gt 0) {
-    Say ("Heavy     : {0} s at >= 10k draws/frame averaged {1} real FPS (CPU preparing {2} ms)" -f $heavy.Count, (F (Avg ($heavy | ForEach-Object { $_.fps }))), (F (Avg ($heavy | ForEach-Object { $_.cpu })) 2))
+    Say (T 'an.heavy' $heavy.Count, (F (Avg ($heavy | ForEach-Object { $_.fps }))), (F (Avg ($heavy | ForEach-Object { $_.cpu })) 2))
 }
 Say ''
-Say 'Suggestions'
+Say (T 'an.suggestions')
 Say ('-' * 64)
 $tips = 0
 function Tip([string]$t) { $script:tips++; Say ("{0}. {1}" -f $script:tips, $t) }
@@ -125,68 +135,67 @@ $pi = [array]::IndexOf($ladder, $preset)
 $reached = $fpsMed / $cap
 
 if ($deviceRemoved -gt 0) {
-    Tip 'The GPU device was removed (driver reset/crash). Step the preset down one level, update Radeon Adrenalin, and remove any GPU overclock/undervolt. Crash bundle: logs\crash\.'
+    Tip (T 'tip.device_removed')
 }
 if ($mult -gt 1 -and $fgSeen -eq 0) {
-    if ($launch.frame_generator -eq 'fsr') { Tip 'Frame generation never ran. Check bin\fsr\amd_fidelityfx_loader_dx12.dll (FSR runtime), or set fg_engine=mvfg in LnwZaTH.ini (needs no DLL).' }
-    else { Tip 'Frame generation never ran. Look in console.log for "frame generation" messages; try fg_engine=fsr (2x) in LnwZaTH.ini.' }
+    if ($launch.frame_generator -eq 'fsr') { Tip (T 'tip.fg_fsr') }
+    else { Tip (T 'tip.fg_other') }
 }
 if ($reached -ge 0.95 -and $low1 -ge 0.75 * $cap -and ([double]::IsNaN($busy) -or $busy -lt 80)) {
     $more = @()
-    if ($pi -ge 0 -and $pi -lt 2) { $more += "preset $($ladder[$pi + 1])" }
-    elseif ($launch -and $launch.resolution -eq '1080p') { $more += 'resolution 1440p' }
-    if ($mult -gt 1 -and $cap -lt 60) { $more += "a higher real cap (Max FPS one step up, or frame_generation=2x for a 60 real cap)" }
-    if ($more.Count -gt 0) { Tip ("Headroom: the real cap held with the GPU {0}% busy. Try {1}." -f (F $busy 0), ($more -join ', or ')) }
-    else { Tip 'The real cap held with headroom. Settings look right; raise Max FPS only if your monitor can show it.' }
+    if ($pi -ge 0 -and $pi -lt 2) { $more += (T 'tip.preset' $ladder[$pi + 1]) }
+    elseif ($launch -and $launch.resolution -eq '1080p') { $more += (T 'tip.res' '1440p') }
+    if ($mult -gt 1 -and $cap -lt 60) { $more += (T 'tip.higher_cap') }
+    if ($more.Count -gt 0) { Tip (T 'tip.headroom_more' (F $busy 0), ($more -join (T 'list.or'))) }
+    else { Tip (T 'tip.headroom') }
 } elseif ($reached -lt 0.9) {
     $holds = 30; foreach ($b in @(30, 40, 60)) { if ($fpsLow -ge 0.95 * $b) { $holds = $b } }
     if ($cpuBound -ge $gpuBound) {
-        Tip ("CPU/draw-call bound ({0}% of seconds; {1} draws/frame, CPU preparing {2} of {3} ms). Lower upscaler quality or resolution will NOT help much here." -f (F (100 * $cpuBound / $n) 0), (F $draws 0), (F $cpu 1), (F $avgMs 1))
-        if ($launch -and $launch.fps_mode -eq 'native') { Tip 'Use Frame Gen mode instead of Native: the game cannot hold its native cap on the CPU side.' }
-        Tip ("Set a real cap that holds: about {0} FPS (worst 5% = {1}). Let frame generation multiply it (e.g. Max FPS {2} = {0} x {3})." -f $holds, (F $fpsLow), ($holds * [math]::Max(2, $mult)), [math]::Max(2, $mult))
-        Tip 'In F10 (Untested page), shorter object/LOD distances cut draws per frame; close background apps that use the CPU.'
-        if ($pi -ge 0 -and $pi -lt 2 -and $busy -lt 70) { Tip ("The GPU has spare time ({0}% busy): you can raise image quality (preset {1}) at almost no FPS cost." -f (F $busy 0), $ladder[$pi + 1]) }
+        Tip (T 'tip.cpu_bound' (F (100 * $cpuBound / $n) 0), (F $draws 0), (F $cpu 1), (F $avgMs 1))
+        if ($launch -and $launch.fps_mode -eq 'native') { Tip (T 'tip.use_framegen') }
+        Tip (T 'tip.real_cap' $holds, (F $fpsLow), (($holds * [math]::Max(2, $mult))), ([math]::Max(2, $mult)))
+        Tip (T 'tip.f10_lod')
+        if ($pi -ge 0 -and $pi -lt 2 -and $busy -lt 70) { Tip (T 'tip.gpu_spare' (F $busy 0), $ladder[$pi + 1]) }
     } else {
-        $down = if ($pi -gt 0) { "preset $($ladder[$pi - 1])" } elseif ($launch -and $launch.resolution -ne '1080p') { 'resolution 1080p' } else { 'a lower Max FPS' }
-        Tip ("GPU bound ({0}% of seconds, GPU {1}% busy). Try {2}; or keep quality and use a real cap of {3} with frame generation." -f (F (100 * $gpuBound / $n) 0), (F $busy 0), $down, $holds)
+        $down = if ($pi -gt 0) { T 'tip.preset' $ladder[$pi - 1] } elseif ($launch -and $launch.resolution -ne '1080p') { T 'tip.res' '1080p' } else { T 'tip.lower_max' }
+        Tip (T 'tip.gpu_bound' (F (100 * $gpuBound / $n) 0), (F $busy 0), $down, $holds)
     }
 }
 if ($mult -gt 1 -and $fpsAvg -lt 40) {
-    Tip ("Frame generation from {0} real FPS adds latency and artifacts; about 40+ real FPS feels best. Prefer a lower real cap that holds over a higher multiplier." -f (F $fpsAvg 0))
+    Tip (T 'tip.fg_low' (F $fpsAvg 0))
 }
 $vramAdvice = ''
-$lowerRes = if ($launch -and $launch.resolution -eq '4k') { 'resolution 1440p' } elseif ($launch -and $launch.resolution -eq '1440p') { 'resolution 1080p' } else { 'a lower preset' }
+$lowerRes = if ($launch -and $launch.resolution -eq '4k') { T 'tip.res' '1440p' } elseif ($launch -and $launch.resolution -eq '1440p') { T 'tip.res' '1080p' } else { T 'tip.lower_preset' }
 if ($vramRising) {
-    $vramAdvice = "VRAM kept climbing (+$(F ($vramCreep / 1024) 1) GB over the session, larp #3949): texture detail one level down in F10, or $lowerRes; restart the game after long sessions."
+    $vramAdvice = T 'tip.vram_rising' (F ($vramCreep / 1024) 1) $lowerRes
     Tip $vramAdvice
 } elseif ($vramNearFull) {
-    $vramAdvice = "VRAM near full (peak $(F ($vramPeak / 1024) 1) GB): texture detail one level down in F10, or $lowerRes."
+    $vramAdvice = T 'tip.vram_near_full' (F ($vramPeak / 1024) 1) $lowerRes
 }
 if ($budget -gt 0 -and ($overSec -gt 0.05 * $n -or $vramPeak -ge 0.95 * $budget)) {
-    Tip ("VRAM pressure (peak {0} of {1} MB, {2} s over the target). Set stream_budget=3000 in LnwZaTH.ini, or texture detail '1 level down' in F10, or a lower preset." -f (F $vramPeak 0), (F $budget 0), $overSec)
+    Tip (T 'tip.vram_pressure' (F $vramPeak 0), (F $budget 0), $overSec)
 } elseif ($budget -gt 0 -and $vramPeak -lt 0.7 * $budget -and $overSec -eq 0) {
-    Tip ("VRAM headroom: {0} GB free at peak. Higher texture streaming (stream_budget=5000 or 6000) or a higher preset fits." -f (F (($budget - $vramPeak) / 1024) 1))
+    Tip (T 'tip.vram_headroom' (F (($budget - $vramPeak) / 1024) 1))
 }
 if ($compileHitches -gt 0 -and $compileHitches -ge 0.5 * $hitches) {
-    Tip ("Most hitches ({0} of {1}) came while shaders compiled: normal on a first run or after a driver update. Play the same area again; keep clear_cache_on_change=1 so the cache is reset only on driver change." -f $compileHitches, $hitches)
+    Tip (T 'tip.compile_hitches' $compileHitches, $hitches)
 } elseif ($hitches / $minutes -gt 2) {
-    Tip ("Frequent hitches ({0}/min) not from shader compiles: keep Even frame pacing on, close overlays/recorders, and check heavy scenes (CPU preparing time)." -f (F ($hitches / $minutes)))
+    Tip (T 'tip.hitches' (F ($hitches / $minutes)))
 }
 if ($low1 -gt 0 -and $fpsAvg -gt 0 -and $low1 -lt 0.5 * $fpsAvg) {
-    Tip ("Uneven frames: 1% low {0} vs avg {1}. A lower real cap that holds gives smoother pacing than a higher one that is missed." -f (F $low1), (F $fpsAvg))
+    Tip (T 'tip.uneven' (F $low1), (F $fpsAvg))
 }
-if ($tips -eq 0) { Tip 'Nothing stands out. Current settings are a good balance.' }
+if ($tips -eq 0) { Tip (T 'tip.ok') }
 Say ''
-Say ("Files: {0}" -f $Session)
+Say (T 'an.files' $Session)
 
 # One-line verdict for the launcher (status bar and CPU tab).
 $shares = [ordered]@{ cap = (100 * $capped / $n); gpu = (100 * $gpuBound / $n); cpu = (100 * $cpuBound / $n) }
 $top = ($shares.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1)
 $verdict = if ($top.Value -lt 50) { 'mixed' } else { $top.Key }
-$verdictText = switch ($verdict) {
-    'cpu' { 'CPU / draw-call bound' } 'gpu' { 'GPU bound' } 'cap' { 'Holding the FPS cap' } default { 'Mixed CPU / GPU limits' }
-}
-for ($i = 0; $i -lt $out.Count; $i++) { if ($out[$i].StartsWith('Limited by')) { $out.Insert($i + 1, ("VERDICT   : {0}" -f $verdictText).ToUpperInvariant()); break } }
+$verdictText = T ('verdict.' + $verdict)
+$limitedPrefix = ((T 'an.limited' '0', '0', '0') -split '0')[0]
+for ($i = 0; $i -lt $out.Count; $i++) { if ($limitedPrefix -and $out[$i].StartsWith($limitedPrefix)) { $out.Insert($i + 1, (T 'verdict.prefix' $verdictText).ToUpperInvariant()); break } }
 $json = [ordered]@{
     schema = 'lnwzath-analysis-1'; session = $name; verdict = $verdict; verdict_text = $verdictText
     cap_pct = [math]::Round($shares.cap); gpu_pct = [math]::Round($shares.gpu); cpu_pct = [math]::Round($shares.cpu)

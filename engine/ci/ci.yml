@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main, lnwzath-rx9060xt]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: Hygiene & binary guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate locales JSON files
+        working-directory: engine
+        run: |
+          python3 - <<'PY'
+          import glob, json, sys
+          ok = True
+          for p in sorted(glob.glob('locales/*.json')):
+              try:
+                  json.load(open(p, encoding='utf-8'))
+              except Exception as e:
+                  print(f'::error file=engine/{p}::Invalid JSON: {e}')
+                  ok = False
+          sys.exit(0 if ok else 1)
+          PY
+
+      - name: Block committed binaries and archives
+        if: github.event_name == 'pull_request'
+        run: |
+          BAD=$(git diff --name-only --diff-filter=AM "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" \
+            | grep -iE '\.(exe|dll|pdb|so|dylib|sys|msi|cab|zip|7z|rar|iso|xvd)$' || true)
+          if [ -n "$BAD" ]; then echo "::error::Binaries/archives must not be committed:"; echo "$BAD"; exit 1; fi
+
+  windows-build-test:
+    name: Windows build & tests
+    needs: hygiene
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: engine
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: Unit tests
+        run: cargo test --workspace
+
+      - name: PSO blob scoping invariant
+        run: cargo test -p larp-gpu --lib legacy_windows_blobs_are_ignored_and_incomplete_identity_reuses_only_memory
+
+      - name: Build LnwZaTH.exe (release)
+        run: cargo build --release -p larp
+        env:
+          LARP_BUILD: lnwzath-${{ github.sha }}
+
+      - name: Upload LnwZaTH.exe artifact
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: LnwZaTH-${{ github.sha }}
+          path: |
+            engine/target/release/LnwZaTH.exe
+            engine/target/shader-replace/
+          retention-days: 7
+          if-no-files-found: error

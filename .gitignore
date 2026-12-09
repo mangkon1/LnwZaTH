@@ -1,0 +1,11 @@
+# Per-PC launcher state and runtime output (never commit).
+/LnwZaTH.ini
+/bin/
+/cache/
+/cache.prev/
+/data/
+/logs/
+/mods/
+/controls.ini
+*.log
+*.zip

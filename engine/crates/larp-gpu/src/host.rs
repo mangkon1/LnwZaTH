@@ -3191,6 +3191,9 @@ fn create() -> windows::core::Result<Host> {
                 "host device: wave lanes"
             );
             larp_shader::emit::set_host_max_wave(effective_wave);
+            // (the device's own widest wave: programs of `by_hash::NATIVE_WAVE64` keep it
+            // when LARP_HOST_MAX_WAVE=32 asks for waves of 32, #386)
+            larp_shader::emit::set_host_device_max_wave(o1.WaveLaneCountMax);
         }
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())

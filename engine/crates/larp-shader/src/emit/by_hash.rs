@@ -425,6 +425,60 @@ fn stripped_gone_of(h: u64) -> bool {
     STRIPPED_GONE.contains(&h)
 }
 
+/// Console wave64 compute programs translated with the device's own waves of 64
+/// (`WaveSize(64)`) on a device whose widest waves are 64 lanes even when
+/// `LARP_HOST_MAX_WAVE=32` makes every other program take the forms for 32 lanes
+/// ([`native_wave64`], `lower::with_native_wave64`). With no override such a device
+/// translates them that way already; this list changes nothing then, nor on NVIDIA.
+///
+/// - CS_GenerateShadowMasks_HairOnly (`0a5ecfee6b79e13b`, issue #386): one wave64 group of 64
+///   threads, an outer loop of up to 256 rounds with an inner one of 32, full of wave
+///   operations (`WaveActiveBallot`, `WaveReadLaneFirst`, `WaveReadLaneAt`). The two-host-waves
+///   form ([`Rule::WaveWide`]) makes each 64-lane operation an LDS store and two group
+///   barriers: 194 barriers, 172 inside the loop, and 30-85 ms a frame (up to 145 ms for the
+///   one dispatch) with faces close to the camera on an RX 9060 XT with
+///   `LARP_HOST_MAX_WAVE=32`. With `WaveSize(64)`: no barrier, 13k lines of DXIL instead of
+///   18.8k, passes the validator, and in game the drops were gone with no hang (the report's
+///   own local switch, warm and cold cache not stated).
+///
+/// `LARP_NATIVE_WAVE64=0` turns the list off; a comma-separated list of 16-hex-digit hashes
+/// adds programs to it.
+pub(super) const NATIVE_WAVE64: &[u64] = &[0x0a5e_cfee_6b79_e13b];
+
+/// `LARP_NATIVE_WAVE64`: whether the list is on, and the hashes it adds.
+fn native_wave64_switch() -> &'static (bool, Vec<u64>) {
+    static SWITCH: std::sync::OnceLock<(bool, Vec<u64>)> = std::sync::OnceLock::new();
+    SWITCH.get_or_init(|| parse_native_wave64(std::env::var("LARP_NATIVE_WAVE64").ok().as_deref()))
+}
+
+/// [`native_wave64_switch`] of the switch's text.
+fn parse_native_wave64(text: Option<&str>) -> (bool, Vec<u64>) {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return (true, Vec::new());
+    };
+    if matches!(text.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no") {
+        return (false, Vec::new());
+    }
+    let extra = text
+        .split([',', ';', ' '])
+        .map(|t| t.trim().trim_start_matches("0x").replace('_', ""))
+        .filter(|t| t.len() == 16)
+        .filter_map(|t| u64::from_str_radix(&t, 16).ok())
+        .collect();
+    (true, extra)
+}
+
+/// Whether the program of hash `h` is translated with the device's own waves of 64 here:
+/// listed ([`NATIVE_WAVE64`] or `LARP_NATIVE_WAVE64`), the list on, and this host translating
+/// for 32 lanes only by choice (`lower::host_wave32_by_choice`).
+pub(super) fn native_wave64(h: u64) -> bool {
+    if !super::lower::host_wave32_by_choice() {
+        return false;
+    }
+    let (on, extra) = native_wave64_switch();
+    *on && (NATIVE_WAVE64.contains(&h) || extra.contains(&h))
+}
+
 /// The hash `c` is known by, as a number (its 16 hex digits).
 pub(super) fn hash(c: &Container) -> u64 {
     let h = blake3::hash(c.raw);
@@ -508,8 +562,24 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         return NO_RULES;
     };
     let h = hash(&c);
-    let program = super::translated_program(&c).ok();
-    let r = rules(&c);
+    // A program translated with the device's own waves ([`native_wave64`]): its digest as on
+    // that device with no override, with a mark of its own, so a translation kept from before
+    // (the two-host-waves form) is never taken for it.
+    if native_wave64(h) {
+        let digest = super::lower::with_native_wave64(|| rules_for_program(&c, h));
+        let mut marked = blake3::Hasher::new();
+        marked.update(b"larp native wave64 (#386)");
+        marked.update(&digest);
+        return *marked.finalize().as_bytes();
+    }
+    rules_for_program(&c, h)
+}
+
+/// [`rules_for`] of a parsed container `c` of hash `h`, with the host's wave policy as it
+/// stands on this thread.
+fn rules_for_program(c: &Container, h: u64) -> [u8; 32] {
+    let program = super::translated_program(c).ok();
+    let r = rules(c);
     let may_retry_wave32 = super::lower::host_runs_wave64() && !super::host_uses_wave32();
     host_rules_digest(h, program.as_ref(), r, may_retry_wave32)
 }
@@ -779,6 +849,19 @@ impl Feed {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_wave64_switch_reads_off_and_extra_hashes() {
+        assert_eq!(super::parse_native_wave64(None), (true, vec![]));
+        assert_eq!(super::parse_native_wave64(Some(" ")), (true, vec![]));
+        assert_eq!(super::parse_native_wave64(Some("0")), (false, vec![]));
+        assert_eq!(super::parse_native_wave64(Some("Off")), (false, vec![]));
+        assert_eq!(
+            super::parse_native_wave64(Some("bc76c37f9fa3672b, 0x12b0_005a_30bc_18a9;bad")),
+            (true, vec![0xbc76_c37f_9fa3_672b, 0x12b0_005a_30bc_18a9])
+        );
+        assert!(super::NATIVE_WAVE64.contains(&0x0a5e_cfee_6b79_e13b));
+    }
+
     use super::*;
 
     /// Each program once per table: of a hash [`TABLE`], [`WHOLE`] or [`OWN_BARRIERS`] names

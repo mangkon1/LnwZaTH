@@ -125,7 +125,7 @@ use crate::{ShaderError, io, ir, resource, structure};
 pub use sampler::StaticSampler;
 pub use lower::{
     bvh_fences_enabled, coherent_views_enabled, heap_first_lane_enabled, host_float_bits, host_nvidia, host_uses_wave32,
-    set_host_amd, set_host_max_wave, set_host_nvidia,
+    set_host_amd, set_host_device_max_wave, set_host_max_wave, set_host_nvidia,
 };
 pub use rect::rect_list_gs;
 pub use shader::{
@@ -404,6 +404,18 @@ pub struct UserData {
 /// Translates the vertex, pixel, compute or mesh program of a console
 /// shader container.
 pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
+    // A program of [`by_hash::NATIVE_WAVE64`] on a device of 64-lane waves told to translate
+    // for 32 (`LARP_HOST_MAX_WAVE=32`): as that device translates it with no override.
+    if let Ok(c) = Container::parse(container)
+        && by_hash::native_wave64(by_hash::hash(&c))
+    {
+        return lower::with_native_wave64(|| translate_any(container));
+    }
+    translate_any(container)
+}
+
+/// [`translate`] with the host's wave policy as it stands on this thread.
+fn translate_any(container: &[u8]) -> Result<HostShader, ShaderError> {
     let first = translate_for_host(container);
     // A host whose widest waves are 64 lanes (AMD RDNA) runs waves of 32 too: a program
     // that does not translate for 64 lanes is translated once more with the forms for 32

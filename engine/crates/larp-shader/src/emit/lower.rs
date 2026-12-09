@@ -2283,6 +2283,9 @@ fn lane_constant_masks(st: &Structured) -> bool {
 /// [`set_host_max_wave`].
 static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The widest wave the device itself runs (`WaveLaneCountMax`), whatever `LARP_HOST_MAX_WAVE`
+/// made [`HOST_MAX_WAVE`] (0: not known); see [`set_host_device_max_wave`].
+static HOST_DEVICE_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
 /// enabling AMD-only workarounds (such as BVH builder atomic UAV fences)
@@ -2452,6 +2455,21 @@ pub fn set_host_max_wave(lanes: u32) {
     HOST_MAX_WAVE.store(lanes, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The device's own `WaveLaneCountMax`, before `LARP_HOST_MAX_WAVE`: 64 on AMD RDNA, which
+/// also runs waves of 32. Read by [`host_wave32_by_choice`].
+pub fn set_host_device_max_wave(lanes: u32) {
+    HOST_DEVICE_MAX_WAVE.store(lanes, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the host translates for waves of 32 only because it was asked to
+/// (`LARP_HOST_MAX_WAVE=32` on a device whose widest waves are 64 lanes): the programs of
+/// `by_hash::NATIVE_WAVE64` may then still be translated with the device's own waves
+/// ([`with_native_wave64`]).
+pub(super) fn host_wave32_by_choice() -> bool {
+    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
+        && HOST_DEVICE_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 64
+}
+
 thread_local! {
     /// See [`take_needs`].
     static NEEDS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -2567,6 +2585,8 @@ pub(super) fn with_measured_descriptors<R>(f: impl FnOnce() -> R) -> R {
 thread_local! {
     /// See [`with_lane_pairs`].
     static LANE_PAIRS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// See [`with_native_wave64`].
+    static NATIVE_WAVE64: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// See [`with_quad_mask`].
     static QUAD_MASK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -2593,6 +2613,21 @@ pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
     let was = LANE_PAIRS.replace(true);
     let r = f();
     LANE_PAIRS.set(was);
+    r
+}
+
+/// Runs `f` (one program's translation, or its cache key) as on a host whose widest waves are
+/// 64 lanes, on a host that translates for waves of 32 only because `LARP_HOST_MAX_WAVE=32`
+/// asked for it ([`host_wave32_by_choice`]): the program declares `WaveSize(64)` where it
+/// needs the console's wave, as it would on that device with no override, instead of the
+/// two-host-waves exchange (#386: CS_GenerateShadowMasks_HairOnly, 194 group barriers, 172 in
+/// its loop, 30-85 ms a frame with faces close on an RX 9060 XT). Its translation is then the
+/// one the device makes without the override, and so is its cache key ([`by_hash::rules_for`]
+/// adds a mark of its own besides).
+pub(super) fn with_native_wave64<R>(f: impl FnOnce() -> R) -> R {
+    let was = NATIVE_WAVE64.replace(true);
+    let r = f();
+    NATIVE_WAVE64.set(was);
     r
 }
 
@@ -2645,7 +2680,14 @@ pub fn host_uses_wave32() -> bool {
     if let Some(wave32) = TEST_HOST_WAVE32.get() {
         return wave32;
     }
-    FORCED_WAVE32.get() || HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
+    if FORCED_WAVE32.get() {
+        return true;
+    }
+    // (a program translated with the device's own waves: [`with_native_wave64`])
+    if NATIVE_WAVE64.get() {
+        return false;
+    }
+    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
 }
 
 thread_local! {
@@ -2657,7 +2699,7 @@ thread_local! {
 /// too: a program may then also be translated with the forms for 32 lanes
 /// ([`with_forced_wave32`]).
 pub(super) fn host_runs_wave64() -> bool {
-    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 64
+    NATIVE_WAVE64.get() || HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 64
 }
 
 /// Runs `f` (one program's translation) with the forms for a host of 32-lane waves, on a

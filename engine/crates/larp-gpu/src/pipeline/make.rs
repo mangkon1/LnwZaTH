@@ -2059,8 +2059,42 @@ fn worker_count() -> (usize, usize) {
             "host pipeline workers: AMD default capped at 8 (amdxc64 compiler crashes, larp #208; LARP_PRELOAD_THREADS wins)"
         );
     }
+    // LnwZaTH: `LARP_PLAY_WORKERS=<n>`: at most n workers once the hold at the menu ends
+    // (`leaves`), so that on a CPU of few cores (a 6-core 12-thread part) the workers left
+    // in play take fewer of the hardware threads the title's own share a core with. The
+    // hold keeps its count. Unset: as before.
+    if let Some(play) = play_workers(std::env::var("LARP_PLAY_WORKERS").ok().as_deref()) {
+        workers = workers.min(play);
+    }
     tracing::info!(workers, while_held, logical, ram_gib = ?ram_gib, "host pipeline workers: started");
     (workers, while_held)
+}
+
+/// `LARP_PLAY_WORKERS` ([`worker_count`]): a count of 1 to 32, else none.
+fn play_workers(text: Option<&str>) -> Option<usize> {
+    text.and_then(|t| t.trim().parse::<usize>().ok()).filter(|&n| n > 0).map(|n| n.min(32))
+}
+
+/// Set by the thread placement (`larp-hle`, `LARP_BACKGROUND_CORES`): called by a pipeline
+/// worker with whether the title is in play (true) or held at its menu (false), when that
+/// changed since the worker's last pipeline ([`place_worker`]).
+static ON_WORKER_PLACE: OnceLock<fn(bool)> = OnceLock::new();
+
+/// Sets what a pipeline worker calls when the title goes into play or back to its hold
+/// ([`ON_WORKER_PLACE`]).
+pub fn on_worker_place(place: fn(bool)) {
+    let _ = ON_WORKER_PLACE.set(place);
+}
+
+/// [`ON_WORKER_PLACE`] for the calling worker, if the title's state changed since its last
+/// call (`placed`): once per pipeline at most, one atomic load otherwise.
+fn place_worker(placed: &mut Option<bool>) {
+    let Some(place) = ON_WORKER_PLACE.get() else { return };
+    let in_play = !holding_input();
+    if *placed != Some(in_play) {
+        *placed = Some(in_play);
+        place(in_play);
+    }
 }
 
 /// Installed physical RAM in GiB (rounded down), or `None` if unavailable.
@@ -2425,6 +2459,7 @@ fn spawn_worker_slot(hold_role: Option<(usize, usize)>) -> bool {
             _ => (&spare.0, &spare.1),
         };
         let mut raised: Option<bool> = None;
+        let mut placed: Option<bool> = None;
         loop {
             if let Some((i, steady)) = hold_role
                 && leaves(i, steady, holding_input())
@@ -2435,6 +2470,7 @@ fn spawn_worker_slot(hold_role: Option<(usize, usize)>) -> bool {
             }
             let asked = Instant::now();
             let p = next(slot);
+            place_worker(&mut placed);
             // A draw asked for it before this worker took it: raised from the
             // start, and set back after it ([`after_made`]).
             if boost_on_pop(lock, mark, &p, || set_own_thread_priority(true)) {
@@ -3101,6 +3137,16 @@ fn flushed(queued: u64, waited: Duration, limit: Duration) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn play_workers_reads_a_positive_count() {
+        assert_eq!(super::play_workers(None), None);
+        assert_eq!(super::play_workers(Some("")), None);
+        assert_eq!(super::play_workers(Some("0")), None);
+        assert_eq!(super::play_workers(Some(" 4 ")), Some(4));
+        assert_eq!(super::play_workers(Some("99")), Some(32));
+        assert_eq!(super::play_workers(Some("x")), None);
+    }
+
     use super::*;
 
     #[test]

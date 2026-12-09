@@ -671,6 +671,8 @@ fn work(scheduler: &'static Scheduler) {
             continue;
         };
         drop(lanes);
+        // (LnwZaTH: efficient cores in play with LARP_BACKGROUND_CORES=efficient)
+        crate::modules::placement::background_job();
         stats::started(job.queued);
         let result = execute(&job.request, job.into.as_ref());
         // Release source staging budget before synchronous mip landing so another

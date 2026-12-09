@@ -56,6 +56,19 @@
 //!   traces.) A host that cannot give each console processor
 //!   a core of its own gets no placement.
 //! - `free`: nothing is bound and no mask is passed on.
+//!
+//! LnwZaTH: `LARP_BACKGROUND_CORES=efficient`, on a host with cores of two
+//! classes (Intel hybrid: P-cores and E-cores, the `EfficiencyClass` of
+//! `GetLogicalProcessorInformationEx`), puts the background work on the
+//! slower class while the title is in play: the pipeline workers (at each
+//! pipeline, when the title went into play or back to its menu hold since
+//! their last one) and the DirectStorage decompression workers (at each
+//! request, likewise). While the title is held at its menu they run on all
+//! of the process's processors, as before, so the first compile keeps every
+//! core. The title's and the frame threads keep `LARP_CORES`' placement (on
+//! such a host, `fast` binds them to the faster class). On a host whose cores
+//! are all of one class (an i5-12400F, any Ryzen) it binds nothing. Unset or
+//! any other value: nothing changes ([`background_thread`]).
 #![allow(non_snake_case)]
 // Title code calls this through its import table, passing pointers the real
 // API would trust.
@@ -274,6 +287,9 @@ fn parse_mode(value: Option<&std::ffi::OsStr>) -> Mode {
 /// bound to, and has the layer's frame threads bound as they start. Called
 /// once, before any title code runs.
 pub fn start() {
+    if efficient_cores().is_some() {
+        larp_gpu::pipeline::on_worker_place(background_thread);
+    }
     if bound_to().is_some() {
         larp_gpu::on_frame_thread(frame_thread);
         #[cfg(feature = "diagnostics")]
@@ -319,6 +335,77 @@ fn chosen() -> Option<usize> {
          libraries' threads) runs on all of the process's processors"
     );
     Some(wanted as usize)
+}
+
+/// `LARP_BACKGROUND_CORES` (the module's text): `efficient` (or `e`) asks for it.
+fn background_wanted(value: Option<&str>) -> bool {
+    matches!(value.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("efficient" | "e" | "ecores" | "e-cores"))
+}
+
+/// The processors of the host's slower core class(es) inside the process's, and the
+/// process's own, when `LARP_BACKGROUND_CORES=efficient` and the host has such cores
+/// (the module's text); `None` otherwise.
+fn efficient_cores() -> Option<(usize, usize)> {
+    static CORES: OnceLock<Option<(usize, usize)>> = OnceLock::new();
+    *CORES.get_or_init(|| {
+        if !background_wanted(std::env::var("LARP_BACKGROUND_CORES").ok().as_deref()) {
+            return None;
+        }
+        let process = host!("kernel32.dll", "GetCurrentProcess": extern "system" fn() -> *mut c_void)();
+        let get = host!("kernel32.dll", "GetProcessAffinityMask": extern "system" fn(*mut c_void, *mut usize, *mut usize) -> i32);
+        let (mut allowed, mut system) = (0usize, 0usize);
+        if get(process, &mut allowed, &mut system) == 0 {
+            return None;
+        }
+        let cores = classed_cores().ok()?;
+        let slow = slower_class_mask(&cores) & allowed as u64;
+        if slow == 0 || slow == allowed as u64 {
+            tracing::info!("thread placement: LARP_BACKGROUND_CORES=efficient, but the host has no slower core class; nothing is bound");
+            return None;
+        }
+        tracing::info!(
+            efficient = listed(slow),
+            "thread placement: pipeline and DirectStorage workers go on the host's efficient cores while the title is in play \
+             (all processors while it is held at its menu)"
+        );
+        Some((slow as usize, allowed))
+    })
+}
+
+/// The processors of every core below the fastest efficiency class (none where all are alike).
+fn slower_class_mask(cores: &[(u8, u64)]) -> u64 {
+    let Some(fastest) = cores.iter().map(|core| core.0).max() else {
+        return 0;
+    };
+    cores.iter().filter(|core| core.0 < fastest).fold(0, |all, core| all | core.1)
+}
+
+/// Binds the calling background thread (a pipeline worker, a DirectStorage worker) to the
+/// efficient cores while the title is in play (`in_play`), to all of the process's
+/// processors otherwise ([`efficient_cores`]).
+pub fn background_thread(in_play: bool) {
+    let Some((efficient, all)) = efficient_cores() else { return };
+    let set = host!("kernel32.dll", "SetThreadAffinityMask": extern "system" fn(*mut c_void, usize) -> usize);
+    let _ = set(current_thread(), if in_play { efficient } else { all });
+}
+
+thread_local! {
+    /// The state a DirectStorage worker was last placed for: 0 not yet, 1 held, 2 in play.
+    static BACKGROUND_PLACED: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// [`background_thread`] for a DirectStorage worker at a request, when the title went into
+/// play or back to its hold since its last one.
+pub fn background_job() {
+    if efficient_cores().is_none() {
+        return;
+    }
+    let in_play = !larp_gpu::pipeline::holding_input();
+    let now = if in_play { 2 } else { 1 };
+    if BACKGROUND_PLACED.get() != now {
+        BACKGROUND_PLACED.set(now);
+        background_thread(in_play);
+    }
 }
 
 /// Whose a bound thread is.
@@ -559,6 +646,20 @@ pub(crate) fn module() -> HleModule {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn background_cores_switch_and_slower_class() {
+        assert!(super::background_wanted(Some("efficient")));
+        assert!(super::background_wanted(Some(" E ")));
+        assert!(!super::background_wanted(Some("fast")));
+        assert!(!super::background_wanted(None));
+        // 12600K-like: six P-cores (class 1, two threads each), four E-cores (class 0).
+        let cores: Vec<(u8, u64)> = (0..6).map(|c| (1u8, 0b11u64 << (2 * c))).chain((12..16).map(|p| (0u8, 1u64 << p))).collect();
+        assert_eq!(super::slower_class_mask(&cores), 0xF000);
+        // 12400F-like: one class.
+        let alike: Vec<(u8, u64)> = (0..6).map(|c| (0u8, 0b11u64 << (2 * c))).collect();
+        assert_eq!(super::slower_class_mask(&alike), 0);
+    }
+
     use super::{CONSOLE_PROCESSORS, Mode, largest_cache_mask, parse_mode};
     use std::ffi::OsStr;
 

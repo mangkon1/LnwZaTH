@@ -8,7 +8,7 @@ This repository contains no game files.
 
 ![LnwZaTH launcher](assets/lnwzath-launcher-preview.png)
 
-*Launcher preview (faithful mockup of the `LnwZaTH.ps1` window, layout pixel-matched to the WinForms code).*
+*Launcher preview (mockup of the `LnwZaTH.ps1` window, layout matched to the WinForms code).*
 
 ## Quick start (Windows 11)
 
@@ -31,11 +31,13 @@ This repository contains no game files.
 ```bat
 LnwZaTH.cmd -NoGui
 LnwZaTH.cmd -NoGui -ChangeFolder
-LnwZaTH.cmd -NoGui -MaxFps 120                         & rem 60 real + FSR Frame Gen 2x
-LnwZaTH.cmd -NoGui -MaxFps 144 -FrameGen 3x            & rem 48 real x 3
-LnwZaTH.cmd -NoGui -MaxFps 120 -FpsMode native         & rem experimental true 120
+LnwZaTH.cmd -NoGui -MaxFps 120                         & rem 40 real x MVFG 3x
+LnwZaTH.cmd -NoGui -MaxFps 120 -FrameGen 2x            & rem 60 real x FSR FG 2x (if 60 real holds)
+LnwZaTH.cmd -NoGui -MaxFps 120 -FpsMode native         & rem experimental: game cap 120
 LnwZaTH.cmd -NoGui -Preset rx9060xt16-performance -Resolution 4k
-LnwZaTH.cmd -NoGui -DryRun                             & rem print the variables and command only
+LnwZaTH.cmd -NoGui -PerfLog detailed                   & rem perf log + per-pass GPU times
+LnwZaTH.cmd -Analyze                                   & rem analyze the last session
+LnwZaTH.cmd -NoGui -DryRun                             & rem print settings.ini values, variables and command
 LnwZaTH.cmd -NoGui -ClearCache                         & rem force a fresh shader cache
 ```
 
@@ -43,27 +45,55 @@ LnwZaTH.cmd -NoGui -ClearCache                         & rem force a fresh shade
 
 **What holds the game to 30-60 FPS:**
 
-1. **The game's own frame-rate cap.** The console settings value `video.frameRateLimit` (30 or 60) sets the game's frame interval *and* the smallest step of its game clock.
-2. **The emulated console frame clock** (`engine/crates/larp-gpu/src/frame.rs`). The game waits on the console's "frame origin / vblank / flip" events, and the engine ticks them at the interval the game requests: 1/60 s, or 1/30 s in some scenes.
+1. **The game's own frame-rate cap: `frame_rate` in `data\<title id>\settings.ini`** (also the F10 menu, *Frame-rate cap*). It is the title's `video.frameRateLimit` (field 0x660, `engine/crates/larp-game/src/settings.rs`): it sets the game's frame interval *and* the smallest step of its game clock. Left at `default`, the game keeps its own console value (30). This is the main cap.
+2. **The emulated console frame clock** (`engine/crates/larp-gpu/src/frame.rs`). The game always asks for a 60 Hz device clock; a `frame_rate` above 60 replaces it (`setting_rate`), while 30 Hz requests from some scenes are kept.
 3. **The display-mode list** given to the game has a single 60 Hz mode (`engine/crates/larp-gpu/src/dxgi.rs`).
+4. **The CPU.** Measured on an RX 9060 XT: about 25-32 real FPS in the city at 1080p-1440p, and 21-24 in scenes with 10-12k draws per frame, where the CPU time *preparing* each frame dominates. No GPU setting fixes that.
 
-The PC present path is **not** a cap. Frames are presented with sync interval 0 and tearing allowed, so VRR/FreeSync works.
+The PC present path is **not** a cap: sync interval 0 with tearing allowed, so VRR/FreeSync works.
 
-**Max FPS modes**
+**Settings go to `settings.ini`, so the F10 menu stays usable.** The engine lets a `LARP_*` variable win over `settings.ini` *and locks that row of the F10 menu*. The launcher therefore writes `frame_rate`, `resolution`, `upscaler`, `upscaler_mode`, `frame_generation`, `frame_generator` and `antilag2` into `data\<title id>\settings.ini` just before the game starts (a one-time backup is kept as `settings.ini.lnwzath-backup`). The title id is read from `MicrosoftGame.config` (or `title_id=` in `LnwZaTH.ini`). Only engine-only options stay as variables. Changes made in F10 last until the next launch, when the launcher writes its own choices again. Set `write_game_settings=0` for the old behaviour.
+
+**Max FPS modes (honest numbers: shown = real x N)**
 
 | Max FPS | Frame Gen mode (recommended) | Native mode (experimental) |
 |---|---|---|
-| 30 / 60 | game at 30 / 60, no frame generation | same |
-| 90 | 45 real x FSR FG 2x | game at 90 |
-| **120** | **60 real x FSR FG 2x** | game at 120 |
-| 144 | 48 real x FSR FG 3x | game at 144 |
-| Unlimited | 60 real x FSR FG 2x | game uncapped (1000) |
+| 30 | real cap 30, no frame generation | game cap 30 |
+| 60 | real cap 30 x FSR FG 2x | game cap 60 |
+| 90 | real cap 30 x MVFG 3x | game cap 90 |
+| **120** | **real cap 40 x MVFG 3x** (or `-FrameGen 2x`: 60 x FSR 2x) | game cap 120 |
+| 144 | real cap 40 x MVFG 4x (160, shown up to the monitor's 144) | game cap 144 |
+| Unlimited | real cap 60 x FSR FG 2x | game cap 240 |
 
-- **Frame Gen mode** keeps the game's simulation at its console rate (at most 60), so physics, animation and scripted scenes stay as designed. FSR frame generation multiplies the frames you see. It needs the FSR DLLs in `bin\fsr\`.
-- **Native mode** sets `LARP_FRAME_RATE` to the cap. The engine's frame clock follows it, and with `LARP_HIGH_REFRESH_MODES=1` the game is also offered 120 Hz and your monitor's refresh. Console games are tuned for 30/60, so physics, animation, cutscenes or scripts may run wrong above 60. That's why this mode is labelled experimental.
+- **FSR frame generation makes one frame between two (2x only).** 3x and 4x use the engine's own generator (MVFG), which runs on any card and needs no DLL. `fg_engine=fsr` in `LnwZaTH.ini` forces FSR (2x), `fg_engine=mvfg` forces MVFG.
+- **120 is frame-generated, not real.** It is reached as 40 real x 3 or 60 real x 2, and only where that real cap holds. With 30 real FPS in a busy scene, 3x shows 90.
+- **Native mode** writes the cap to `frame_rate` and sets `LARP_HIGH_REFRESH_MODES=1`, so the game is also offered 120 Hz and your monitor's refresh. Console games are tuned for 30/60, so physics, animation, cutscenes or scripts may run wrong above 60. That's why this mode is labelled experimental.
 - **Lift 30 FPS scenes** (`LARP_FRAME_RATE_ALL=1`, Native only, experimental) also lifts the scenes the game paces at 30.
-- **Real FPS is still limited by the GPU.** The 9060 XT must reach the base rate (e.g. 60 at 1440p with FSR Quality) for the target to hold. If it can't, choose FSR Balanced or Performance.
 - Use a FreeSync monitor with at least the target refresh rate. Above the monitor's refresh, extra frames tear or aren't shown.
+
+## Performance log and analyzer
+
+Turn on **Performance log** in the launcher (on by default, *Light*), play, then press **Analyze last session** (or run `LnwZaTH.cmd -Analyze`).
+
+```
+logs\perf\20261209_213000_rx9060xt16-quality\
+    launch.json     what was launched: preset, resolution, FSR mode, real cap, FG, GPU, driver, exit code
+    perf.csv        one row per second (see below)
+    summary.json    whole session: frame-time percentiles, 1% / 0.1% lows, hitches, VRAM peak, device removals
+    console.log     the engine's console output for this session
+    analysis.txt    the analyzer's report
+logs\crash\         crash bundles (zip-logs) and the console log of the run that crashed
+```
+
+`perf.csv` columns: `t_s, frames, fps, shown_fps, avg_ms, p99_ms, max_ms, hitches, cpu_ms` (CPU preparing), `gpu_wait_ms, gpu_busy_pct, vram_used_mb, vram_target_mb, vram_budget_mb, over_target_looks` (stream-budget hits), `pipelines_waiting` (shaders compiling), `draws, dropped_draws, fg_x`.
+
+Low overhead by design: the engine notes each frame's time in memory and writes one row a second from its own thread, buffered (flush every 5 s, summary every 30 s and on a device removal). No per-frame disk writes, the CSV is capped at 16 MB, and only the last `perf_log_keep` sessions (10) are kept. *Detailed* adds per-pass GPU times to `console.log` every 5 s (`LARP_CARD_TIMES=1`), which costs a little more.
+
+The analyzer (`LnwZaTH-Analyze.ps1`) skips the first 30 s and load screens, then reports:
+
+- real and shown FPS, 1% low, p99 frame time, draws per frame, VRAM peak, hitches;
+- **what limits the frame rate** each second: *at cap*, *GPU-bound* (GPU busy 90%+), or *CPU/draw-call-bound* (GPU idle while the CPU prepares the frame, typical at 10k+ draws);
+- suggestions: raise or lower the preset (FSR quality) or resolution, choose a real cap that actually holds and let frame generation multiply it, change `stream_budget` / texture detail on VRAM pressure, or warm the shader cache when hitches come from compiles.
 
 ## RX 9060 XT 16 GB tuning
 
@@ -76,9 +106,9 @@ The PC present path is **not** a cap. Frames are presented with sync interval 0 
 
 What the launcher does for you:
 
-- **FSR upscaler forced** (`LARP_UPSCALER=fsr`, `LARP_FSR_PATH=bin\fsr`). FSR 4 is picked automatically on RDNA 4.
+- **FSR upscaler** (`upscaler = fsr` in `settings.ini`, runtime from `bin\fsr` via `LARP_FSR_PATH`). FSR 4 is picked automatically on RDNA 4.
 - **1440p output by default.** The 9060 XT has 16 GB but a 128-bit / ~320 GB/s bus, so 4K output is bandwidth-bound.
-- **Anti-Lag 2 on when frame generation is off** (`LARP_ANTILAG2=1`). With FG on it uses FSR frame generation with even frame pacing (`LARP_EVEN_PACING=1`), and Anti-Lag 2 stays off.
+- **Anti-Lag 2 on when frame generation is off** (`antilag2 = on`). With FG on, even frame pacing (`LARP_EVEN_PACING=1`) is used and Anti-Lag 2 stays off.
 - **Shader-compile workers stay at the engine's AMD-safe default.** `LARP_PRELOAD_THREADS` is never forced, so the AMD cap of 8 workers (avoids `amdxc64.dll` crashes) stays in effect.
 - **Cache reset on driver or build change.** `cache\` moves to `cache.prev\` when the Radeon driver version or `LnwZaTH.exe` changes, so stale translated shaders are never fed to a new driver.
 - **High-performance GPU preference.** `LnwZaTH.exe` is registered as "High performance" (per-user Windows Graphics setting), so a Ryzen iGPU is never used.
@@ -93,11 +123,12 @@ use the newest AMD Software: Adrenalin Edition driver, and keep the game on an N
 ```
 LnwZaTH.cmd            double-click to play (window or -NoGui)
 LnwZaTH.ps1            the launcher
+LnwZaTH-Analyze.ps1    performance-session analyzer
 LnwZaTH.default.ini    default settings (your copy: LnwZaTH.ini, not committed)
 build-LnwZaTH.cmd      builds engine\ into bin\
 assets\                images
 engine\                all source code (Rust workspace, shaders, tools, docs)
-bin\ cache\ data\ logs\ mods\   created at runtime (ignored by git)
+bin\ cache\ data\ logs\ mods\   created at runtime (ignored by git); logs\perf\ and logs\crash\ inside logs\
 ```
 
 Engine variables and troubleshooting: `engine/docs/environment-variables.md`,

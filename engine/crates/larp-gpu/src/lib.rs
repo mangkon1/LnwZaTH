@@ -96,6 +96,8 @@ pub mod list;
 mod loopreport;
 pub mod object;
 pub mod overlay;
+/// LnwZaTH: the per-session performance log (`LARP_PERF_LOG_DIR`).
+mod perflog;
 mod output_mode;
 pub mod pipeline;
 mod primitive;

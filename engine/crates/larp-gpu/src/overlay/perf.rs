@@ -162,6 +162,17 @@ pub(crate) fn presented() {
     PRESENTS.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Swap chain presents so far (LnwZaTH's performance log reads the rate shown).
+pub(crate) fn presents() -> u64 {
+    PRESENTS.load(Ordering::Relaxed)
+}
+
+/// Frames shown for each of the title's while frame generation runs, 0 while it does not
+/// (LnwZaTH's performance log).
+pub(crate) fn shown_per_frame() -> u32 {
+    generation().0
+}
+
 /// The frame line's figures of its last second, as f32 bits (NaN before
 /// the first): the card's busy share in percent (NaN too while it is not
 /// known), and the megabytes of title memory a frame copied.

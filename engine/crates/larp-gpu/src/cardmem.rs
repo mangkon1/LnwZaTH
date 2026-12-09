@@ -176,6 +176,7 @@ fn look() -> (Option<Figures>, u64) {
     add(LOOKS, 1);
     if l.figures.is_some_and(|f| f.used > f.target()) {
         add(LOOKS_OVER, 1);
+        crate::perflog::OVER_TARGET.fetch_add(1, Relaxed);
     }
     (l.figures, l.heaps)
 }

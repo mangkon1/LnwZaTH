@@ -250,18 +250,21 @@ extern "system" fn modes(
     S_OK
 }
 
-/// LnwZaTH, experimental (`LARP_HIGH_REFRESH_MODES=1` together with a
-/// `LARP_FRAME_RATE` above 60): the console's mode list also offers 120 Hz
-/// and the host display's own refresh, after the 60 Hz mode the title has
-/// always been given first, so the title's own interval arithmetic is not
-/// told that only 60 Hz exists. Unset: one mode at 60 Hz, as before.
+/// LnwZaTH, experimental (`LARP_HIGH_REFRESH_MODES=1`; the launcher sets it
+/// only with a native cap above 60, which it writes to `settings.ini`'s
+/// `frame_rate` and not to `LARP_FRAME_RATE`, so the F10 menu stays free):
+/// the console's mode list also offers 120 Hz and the host display's own
+/// refresh, after the 60 Hz mode the title has always been given first, so
+/// the title's own interval arithmetic is not told that only 60 Hz exists.
+/// `LARP_FRAME_RATE` set to 60 or less turns it off. Unset: one mode at
+/// 60 Hz, as before.
 fn high_refresh_modes() -> Option<u32> {
     let on = std::env::var("LARP_HIGH_REFRESH_MODES").is_ok_and(|v| v.trim() == "1");
-    let fast = std::env::var("LARP_FRAME_RATE")
+    let slow = std::env::var("LARP_FRAME_RATE")
         .ok()
         .and_then(|r| r.trim().parse::<u32>().ok())
-        .is_some_and(|r| (61..=1000).contains(&r));
-    (on && fast).then(host_refresh)
+        .is_some_and(|r| r <= 60);
+    (on && !slow).then(host_refresh)
 }
 
 /// The host's active display refresh in Hz (60 if it cannot be read).

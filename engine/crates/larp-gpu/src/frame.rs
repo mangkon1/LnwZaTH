@@ -124,6 +124,12 @@ fn start_clock(interval: Duration) {
     *clock() = Some(Clock { start: Instant::now(), interval, first });
 }
 
+/// The frame-rate cap of the title's settings as last applied (`frame_rate`
+/// of the F10 menu or `settings.ini`), 0 before any: LnwZaTH's performance log.
+pub fn setting_rate_now() -> u32 {
+    SETTING_RATE.load(Ordering::Relaxed)
+}
+
 /// The title's settings applied a frame-rate cap of `rate` frames a second
 /// (`frame_rate`, field 0x660). The title keeps asking for a 60 Hz device
 /// clock whatever its cap, so a cap of 120 or 240 takes effect here: the

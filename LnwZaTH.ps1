@@ -20,6 +20,9 @@ param(
     [ValidateSet('auto', 'off', '2x', '3x', '4x')]
     [string]$FrameGen,
     [switch]$ClearCache,
+    [ValidateSet('off', 'light', 'detailed')]
+    [string]$PerfLog,
+    [switch]$Analyze,
     [switch]$DryRun
 )
 
@@ -40,8 +43,14 @@ $Presets = [ordered]@{
 $Resolutions = @('1080p', '1440p', '4k')
 $FpsChoices = @('30', '60', '90', '120', '144', 'unlimited')
 $FrameGens = @('auto', 'off', '2x', '3x', '4x')
-# The real (simulated) frame rate kept when frame generation reaches the target.
-$SafeBaseFps = 60
+$PerfModes = @('off', 'light', 'detailed')
+# frame_rate values the game's settings.ini accepts (any other value is ignored there).
+$FrameRateSteps = @(30, 40, 60, 90, 120, 144, 240)
+# Real (simulated) frame-rate caps used under frame generation.
+$BaseSteps = @(30, 40, 60)
+# Title id used for data\<id>\settings.ini when MicrosoftGame.config cannot be read.
+$DefaultTitleId = '7952987A'
+$ResolutionSizes = @{ '1080p' = '1920x1080'; '1440p' = '2560x1440'; '4k' = '3840x2160' }
 
 # ================================================================ ini
 $IniKeys = [ordered]@{
@@ -51,6 +60,8 @@ $IniKeys = [ordered]@{
     controls = 'auto'; display_mode = 'borderless'
     stream_budget = ''; card_budget = ''; pipeline_wait_ms = ''
     clear_cache_on_change = '1'; set_gpu_preference = '1'
+    fg_engine = 'auto'; write_game_settings = '1'; title_id = ''
+    perf_log = 'light'; perf_log_keep = '10'
 }
 
 function Read-Ini {
@@ -72,6 +83,10 @@ function Read-Ini {
     if ($map['fps_mode'] -notin @('framegen', 'native')) { $map['fps_mode'] = 'framegen' }
     if (-not $Presets.Contains($map['preset'])) { $map['preset'] = 'rx9060xt16-quality' }
     if ($map['resolution'] -notin $Resolutions) { $map['resolution'] = '1440p' }
+    if ($map['fg_engine'] -notin @('auto', 'fsr', 'mvfg')) { $map['fg_engine'] = 'auto' }
+    if ($map['perf_log'] -eq '1') { $map['perf_log'] = 'light' } elseif ($map['perf_log'] -eq '0') { $map['perf_log'] = 'off' }
+    if ($map['perf_log'] -notin $PerfModes) { $map['perf_log'] = 'light' }
+    if ($map['perf_log_keep'] -notmatch '^\d+$' -or [int]$map['perf_log_keep'] -lt 1) { $map['perf_log_keep'] = '10' }
     return $map
 }
 
@@ -83,40 +98,126 @@ function Save-Ini($cfg) {
 }
 
 # ================================================================ FPS plan
-# How a "max FPS" choice becomes engine settings.
-#  framegen (recommended): the game simulates at <= 60 FPS (its console rate) and
-#     FSR frame generation multiplies the shown frames: 120 = 60 real x 2.
-#  native (experimental): the game itself runs at the cap (LARP_FRAME_RATE);
-#     game logic was tuned for 30/60 on console, so physics/animation may misbehave.
-function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg) {
+# How a "max FPS" choice becomes game settings (written to data\<title>\settings.ini,
+# key frame_rate: the game's own frame-rate cap and game-clock step, 30 by default).
+#  framegen (recommended): the game runs at a real cap of 30/40/60 FPS and frame
+#     generation multiplies the shown frames. FSR frame generation makes ONE frame
+#     between two (2x only); 3x/4x use the engine's own generator (MVFG, any card).
+#     Real RX 9060 XT numbers: about 25-32 real FPS in the city at 1080p-1440p,
+#     21-24 in scenes of 10-12k draws/frame (CPU-bound), so 120 is reached as
+#     40 real x 3 or 60 real x 2 only where the real cap holds. Shown = real x N.
+#  native (experimental): the game itself runs at the cap. Game logic was tuned
+#     for 30/60 on console, so physics/animation may misbehave above 60.
+function Get-Base([double]$want) {
+    $b = $BaseSteps[0]; foreach ($x in $BaseSteps) { if ($x -le $want) { $b = $x } }; return $b
+}
+function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engine = 'auto') {
     $unl = ($maxFps -eq 'unlimited')
-    $max = if ($unl) { 1000 } else { [int]$maxFps }
-    $plan = @{ FrameRate = ''; FrameGen = 'off'; Multiplier = 1; HighModes = $false; Summary = ''; Experimental = $false }
+    $max = if ($unl) { 240 } else { [int]$maxFps }
+    $plan = @{ FrameRate = ''; FrameGen = 'off'; Generator = ''; Multiplier = 1; HighModes = $false; Summary = ''; Experimental = $false }
+    $pick = $null
+    $genFor = { param($m) if ($engine -eq 'fsr' -or ($engine -eq 'auto' -and $m -le 2)) { 'fsr' } else { 'mvfg' } }
+    $genName = { param($g) if ($g -eq 'fsr') { 'FSR FG' } else { 'MVFG' } }
     if ($mode -eq 'native') {
-        $plan.FrameRate = [string]$max
-        if ($fg -match '^\dx$') { $plan.FrameGen = $fg; $plan.Multiplier = [int]$fg.Substring(0, 1) }
-        $plan.HighModes = ($max -gt 60)
-        $plan.Experimental = ($max -gt 60)
-        $shown = if ($unl) { 'Unlimited' } else { "$max FPS" }
-        $plan.Summary = if ($plan.Multiplier -gt 1) { "Native $shown x FG $($plan.FrameGen)" } else { "Native $shown" }
+        $rate = $FrameRateSteps[0]; foreach ($x in $FrameRateSteps) { if ($x -le $max) { $rate = $x } }
+        $plan.FrameRate = [string]$rate
+        if ($fg -match '^\dx$') {
+            $m = [int]$fg.Substring(0, 1); $g = & $genFor $m; if ($g -eq 'fsr') { $m = 2 }
+            $plan.FrameGen = "${m}x"; $plan.Multiplier = $m; $plan.Generator = $g
+        }
+        $plan.HighModes = ($rate -gt 60)
+        $plan.Experimental = ($rate -gt 60)
+        $plan.Summary = "Native cap $rate FPS"
+        if ($plan.Multiplier -gt 1) { $plan.Summary += " x $(& $genName $plan.Generator) $($plan.FrameGen)" }
         if ($plan.Experimental) { $plan.Summary += '  (experimental)' }
         return $plan
     }
     # framegen mode
-    if ($fg -eq 'off' -or (-not $unl -and $max -le $SafeBaseFps -and $fg -eq 'auto')) {
-        $base = [math]::Min($max, $SafeBaseFps)
+    if ($fg -eq 'off') { $m = 1 }
+    elseif ($fg -match '^\dx$') { $m = [int]$fg.Substring(0, 1) }
+    else {
+        # auto: real cap the RX 9060 XT can mostly hold, times the generator.
+        $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(30, 3); '120' = @(40, 3); '144' = @(40, 4); 'unlimited' = @(60, 2) }
+        $pick = $auto[$maxFps]; $m = $pick[1]
+    }
+    if ($m -gt 1 -and (& $genFor $m) -eq 'fsr') { $m = 2 }
+    if ($m -le 1) {
+        $base = if ($unl) { 60 } else { Get-Base $max }
         $plan.FrameRate = [string]$base
-        $plan.Summary = "$base FPS  (no frame generation needed)"
+        $plan.Summary = "Real cap $base FPS  (no frame generation)"
         return $plan
     }
-    if ($fg -match '^\dx$') { $m = [int]$fg.Substring(0, 1) }
-    elseif ($unl) { $m = 2 }
-    else { $m = 2; while ($m -lt 4 -and [math]::Ceiling($max / $m) -gt $SafeBaseFps) { $m++ } }
-    $base = if ($unl) { $SafeBaseFps } else { [int][math]::Min($SafeBaseFps, [math]::Round($max / $m)) }
+    if ($pick -and $m -eq $pick[1]) { $base = $pick[0] }
+    elseif ($unl) { $base = 60 }
+    else { $base = Get-Base ($max / $m) }
     $plan.FrameRate = [string]$base
-    $plan.FrameGen = "${m}x"; $plan.Multiplier = $m
-    $plan.Summary = "{0} real FPS + FSR Frame Gen {1}x  =  {2} FPS" -f $base, $m, ($base * $m)
+    $plan.FrameGen = "${m}x"; $plan.Multiplier = $m; $plan.Generator = (& $genFor $m)
+    $plan.Summary = "Real cap {0} + {1} {2}x  =  up to {3} FPS" -f $base, (& $genName $plan.Generator), $m, ($base * $m)
     return $plan
+}
+
+# ================================================================ game settings.ini
+# The engine reads the game's graphics settings from data\<title id>\settings.ini
+# and the in-game F10 menu edits the same file. A LARP_* variable for the same
+# option wins over the file AND locks that row of the F10 menu, so the launcher
+# writes these options to the file instead (write_game_settings=1).
+function Get-TitleId($cfg) {
+    if ($cfg['title_id'] -match '^[0-9A-Fa-f]{1,8}$') { return ('{0:X8}' -f [Convert]::ToUInt32($cfg['title_id'], 16)) }
+    $manifest = Join-Path $cfg['game_dir'] 'MicrosoftGame.config'
+    if (Test-Path -LiteralPath $manifest) {
+        $m = [regex]::Match([IO.File]::ReadAllText($manifest), '<TitleId>\s*([0-9A-Fa-f]{1,8})\s*</TitleId>')
+        if ($m.Success) { return ('{0:X8}' -f [Convert]::ToUInt32($m.Groups[1].Value, 16)) }
+    }
+    return $DefaultTitleId
+}
+
+function Write-GameSettings([string]$file, $values) {
+    $dir = Split-Path -Parent $file
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+    $lines = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $file) {
+        $backup = $file + '.lnwzath-backup'
+        if (-not (Test-Path -LiteralPath $backup)) { Copy-Item -LiteralPath $file -Destination $backup }
+        foreach ($l in [IO.File]::ReadAllLines($file, $Utf8)) { $lines.Add($l) }
+    }
+    $missing = [ordered]@{}
+    foreach ($k in $values.Keys) {
+        $hit = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match ('^\s*' + [regex]::Escape($k) + '\s*=')) { $lines[$i] = "$k = $($values[$k])"; $hit = $true }
+        }
+        if (-not $hit) { $missing[$k] = $values[$k] }
+    }
+    if ($missing.Count -gt 0) {
+        $at = -1
+        for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i].Trim() -eq '[picture]') { $at = $i + 1; break } }
+        if ($at -lt 0) { $lines.Add('[picture]'); $at = $lines.Count }
+        foreach ($k in $missing.Keys) { $lines.Insert($at, "$k = $($missing[$k])"); $at++ }
+    }
+    [IO.File]::WriteAllText($file, (($lines -join "`r`n") + "`r`n"), $Utf8)
+}
+
+# ================================================================ perf logs
+# logs\perf\<yyyyMMdd_HHmmss>_<preset>\  launch.json, perf.csv, summary.json, console.log
+# logs\crash\                             crash bundles (zip-logs) + the console log of that run
+function Remove-OldItems([string]$dir, [int]$keep, [switch]$Folders) {
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    $items = if ($Folders) { Get-ChildItem -LiteralPath $dir -Directory } else { Get-ChildItem -LiteralPath $dir -File }
+    $items | Sort-Object Name -Descending | Select-Object -Skip $keep | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Get-LastSession {
+    $perf = Join-Path $Root 'logs\perf'
+    if (-not (Test-Path -LiteralPath $perf)) { return $null }
+    $d = Get-ChildItem -LiteralPath $perf -Directory | Sort-Object Name -Descending | Select-Object -First 1
+    if ($d) { return $d.FullName } else { return $null }
+}
+
+function Invoke-Analyzer([string]$session) {
+    $script = Join-Path $Root 'LnwZaTH-Analyze.ps1'
+    if (-not (Test-Path -LiteralPath $script)) { return @('LnwZaTH-Analyze.ps1 is missing next to the launcher.') }
+    if (-not $session) { return @('No performance session yet. Play once with "Performance log" on, then analyze.') }
+    try { return @(& $script -Session $session) } catch { return @('Analyzer error: ' + $_.Exception.Message) }
 }
 
 # ================================================================ checks
@@ -213,7 +314,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $gameDir = $cfg['game_dir']
     if (-not (Test-GameDir $gameDir)) { throw "$GameExeName not found in '$gameDir'. Use -ChangeFolder." }
     $preset = $Presets[$cfg['preset']]
-    $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation']
+    $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine']
 
     foreach ($d in 'cache', 'data', 'logs', 'mods') {
         $p = Join-Path $Root $d; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType Directory -Path $p | Out-Null }
@@ -222,26 +323,36 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Update-CacheStamp $cacheDir $exe $gpu.Driver ($cfg['clear_cache_on_change'] -eq '1') $forceClear
     if ($cfg['set_gpu_preference'] -eq '1') { Set-HighPerformanceGpu $exe }
 
-    Get-ChildItem Env: | Where-Object { $_.Name -like 'LARP_*' } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
+    Get-ChildItem Env: | Where-Object { $_.Name -like 'LARP_*' -or $_.Name -like 'LNWZATH_*' } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
     $bin = Split-Path -Parent $exe
+    $antilag = if ($plan.FrameGen -ne 'off') { 'off' } elseif ($gpu.IsAmd -and $cfg['antilag2'] -eq '1') { 'on' } else { 'off' }
+    # Game options (F10 menu rows): to settings.ini, so the menu stays usable in game.
+    $game = [ordered]@{
+        resolution = $ResolutionSizes[$cfg['resolution']]
+        frame_rate = $plan.FrameRate
+        upscaler = 'fsr'
+        upscaler_mode = $preset.Scale
+        frame_generation = $plan.FrameGen
+        antilag2 = $antilag
+    }
+    if ($plan.FrameGen -ne 'off') { $game['frame_generator'] = $plan.Generator }
+    $writeGame = ($cfg['write_game_settings'] -ne '0')
+    $settingsFile = Join-Path (Join-Path (Join-Path $Root 'data') (Get-TitleId $cfg)) 'settings.ini'
+    # Engine-only options (no F10 row, or read once at start): environment.
     $envs = [ordered]@{
         LARP_GAME_DIR         = $gameDir
         LARP_CACHE_DIR        = $cacheDir
         LARP_DATA_DIR         = (Join-Path $Root 'data')
         LARP_FSR_PATH         = (Join-Path $Root 'bin\fsr')
-        LARP_UPSCALER         = 'fsr'
-        LARP_UPSCALER_SCALE   = $preset.Scale
-        LARP_RESOLUTION       = $cfg['resolution']
         LARP_DISPLAY_MODE     = $cfg['display_mode']
         LARP_CONTROLS         = $cfg['controls']
-        LARP_FRAME_RATE       = $plan.FrameRate
-        LARP_FRAME_GENERATION = $plan.FrameGen
     }
-    if ($plan.FrameGen -ne 'off') {
-        $envs['LARP_FRAME_GENERATOR'] = 'fsr'
-        $envs['LARP_ANTILAG2'] = '0'   # the engine turns Anti-Lag 2 off under frame generation anyway
-    } else {
-        $envs['LARP_ANTILAG2'] = if ($gpu.IsAmd -and $cfg['antilag2'] -eq '1') { '1' } else { '0' }
+    if (-not $writeGame) {
+        # Legacy: the same choices as variables. They win over settings.ini and LOCK those F10 rows.
+        $envs['LARP_RESOLUTION'] = $cfg['resolution']; $envs['LARP_FRAME_RATE'] = $plan.FrameRate
+        $envs['LARP_UPSCALER'] = 'fsr'; $envs['LARP_UPSCALER_SCALE'] = $preset.Scale
+        $envs['LARP_FRAME_GENERATION'] = $plan.FrameGen; $envs['LARP_ANTILAG2'] = if ($antilag -eq 'on') { '1' } else { '0' }
+        if ($plan.FrameGen -ne 'off') { $envs['LARP_FRAME_GENERATOR'] = $plan.Generator }
     }
     if ($cfg['even_pacing'] -eq '1') { $envs['LARP_EVEN_PACING'] = '1' }
     if ($cfg['skip_intro'] -eq '1') { $envs['LARP_SKIP_INTRO'] = '1' }
@@ -255,11 +366,28 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($cfg['pipeline_wait_ms']) { $envs['LARP_PIPELINE_WAIT_MS'] = $cfg['pipeline_wait_ms'] }
     # LARP_PRELOAD_THREADS is deliberately NOT set: unset, the engine caps
     # shader-compile workers at 8 on AMD (amdxc64.dll crashes under heavy load).
+    $stream = if ($cfg['stream_budget']) { $cfg['stream_budget'] } else { $preset.Stream }
+
+    # Performance log (light: one CSV row a second from the engine; detailed: plus per-pass GPU times in console.log).
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $logsDir = Join-Path $Root 'logs'
+    $session = $null
+    $consoleLog = Join-Path $logsDir ("LnwZaTH-{0}.log" -f $stamp)
+    if ($cfg['perf_log'] -ne 'off') {
+        $session = Join-Path $logsDir ("perf\{0}_{1}" -f $stamp, $cfg['preset'])
+        $consoleLog = Join-Path $session 'console.log'
+        $envs['LARP_PERF_LOG_DIR'] = $session
+        if ($cfg['perf_log'] -eq 'detailed') { $envs['LARP_CARD_TIMES'] = '1' }
+    }
+    # Context for the engine's summary.json (read only by the performance log).
+    $envs['LNWZATH_PRESET'] = $cfg['preset']; $envs['LNWZATH_MAX_FPS'] = $cfg['max_fps']; $envs['LNWZATH_FPS_MODE'] = $cfg['fps_mode']
+    $envs['LNWZATH_FRAME_RATE'] = $plan.FrameRate; $envs['LNWZATH_FRAME_GENERATION'] = $plan.FrameGen; $envs['LNWZATH_FRAME_GENERATOR'] = $plan.Generator
+    $envs['LNWZATH_UPSCALER'] = 'fsr'; $envs['LNWZATH_UPSCALER_MODE'] = $preset.Scale; $envs['LNWZATH_RESOLUTION'] = $cfg['resolution']
+    $envs['LNWZATH_CONSOLE'] = $preset.Profile; $envs['LNWZATH_STREAM_BUDGET'] = $stream
     foreach ($k in @($cfg.Keys)) { if ($k -like 'env.LARP_*') { $envs[$k.Substring(4)] = $cfg[$k] } }
     foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Set-Item -LiteralPath ("Env:" + $k) -Value ([string]$envs[$k]) } }
 
     $runArgs = @('run', (Join-Path $gameDir $GameExeName), '--console', $preset.Profile, '--execute')
-    $stream = if ($cfg['stream_budget']) { $cfg['stream_budget'] } else { $preset.Stream }
     if ($stream) { $runArgs += @('--stream-budget', $stream) }
     if ($cfg['card_budget']) { $runArgs += @('--card-budget', $cfg['card_budget']) }
 
@@ -281,23 +409,57 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host ("  Target   : {0}" -f $plan.Summary)
     Write-Host ("  Preset   : {0}  |  {1}" -f $preset.Label, $cfg['resolution'])
     Write-Host ("  Game     : {0}" -f $gameDir)
+    Write-Host ("  Settings : {0}" -f $(if ($writeGame) { $settingsFile + '  (F10 menu stays editable)' } else { 'LARP_* variables (F10 rows locked)' }))
+    Write-Host ("  Perf log : {0}" -f $(if ($session) { "$($cfg['perf_log'])  ->  $session" } else { 'off' }))
     Write-Host '  In-game  : F10 = settings, F9 = overlay (shows FPS)'
     Write-Host ''
     if ($DryRun) {
+        if ($writeGame) { foreach ($k in $game.Keys) { Write-Host ("  settings.ini: {0} = {1}" -f $k, $game[$k]) } }
         foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Write-Host ("  {0}={1}" -f $k, $envs[$k]) } }
         Write-Host ("  & `"{0}`" {1}" -f $exe, ($runArgs -join ' '))
         return 0
     }
-    $log = Join-Path (Join-Path $Root 'logs') ('LnwZaTH-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+    if ($writeGame) { Write-GameSettings $settingsFile $game }
+    $keep = [int]$cfg['perf_log_keep']
+    if ($session) {
+        Remove-OldItems (Join-Path $logsDir 'perf') ($keep - 1) -Folders
+        New-Item -ItemType Directory -Path $session -Force | Out-Null
+    }
+    $launch = [ordered]@{
+        schema = 'lnwzath-launch-1'; started = (Get-Date).ToString('s'); exe = (Split-Path -Leaf $exe)
+        gpu = $gpu.Name; driver = $gpu.Driver; vram_gb = $gpu.VramGB; monitor_hz = $gpu.RefreshHz; windows_build = $build
+        preset = $cfg['preset']; resolution = $cfg['resolution']; max_fps = $cfg['max_fps']; fps_mode = $cfg['fps_mode']
+        frame_rate = $plan.FrameRate; frame_generation = $plan.FrameGen; frame_generator = $plan.Generator; multiplier = $plan.Multiplier
+        upscaler = 'fsr'; upscaler_mode = $preset.Scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
+        even_pacing = $cfg['even_pacing']; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
+        perf_log = $cfg['perf_log']; plan = $plan.Summary
+    }
+    $launchFile = if ($session) { Join-Path $session 'launch.json' } else { $null }
+    if ($launchFile) { [IO.File]::WriteAllText($launchFile, ($launch | ConvertTo-Json), $Utf8) }
+    $started = Get-Date
     Push-Location $Root
     try {
-        & $exe @runArgs 2>&1 | Tee-Object -LiteralPath $log | Out-Host
+        & $exe @runArgs 2>&1 | Tee-Object -LiteralPath $consoleLog | Out-Host
         $rc = $LASTEXITCODE
     } finally { Pop-Location }
+    if ($launchFile) {
+        $launch['ended'] = (Get-Date).ToString('s'); $launch['exit_code'] = $rc
+        [IO.File]::WriteAllText($launchFile, ($launch | ConvertTo-Json), $Utf8)
+    }
     if ($rc -ne 0) {
         Write-Host "LnwZaTH ended with code $rc. Bundling logs:" -ForegroundColor Yellow
+        $crash = Join-Path $logsDir 'crash'
+        New-Item -ItemType Directory -Path $crash -Force | Out-Null
         & $exe zip-logs | Out-Host
+        Get-ChildItem -LiteralPath $logsDir -Filter '*.zip' -File | Where-Object { $_.LastWriteTime -ge $started } |
+            ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $crash -Force }
+        if (Test-Path -LiteralPath $consoleLog) { Copy-Item -LiteralPath $consoleLog -Destination (Join-Path $crash ("{0}-console.log" -f $stamp)) }
+        Remove-OldItems $crash 20
+        Write-Host "Crash bundle and console log: $crash" -ForegroundColor Yellow
         Read-Host 'Press Enter to close' | Out-Null
+    } elseif ($session) {
+        Write-Host ''
+        Invoke-Analyzer $session | Out-Host
     }
     return $rc
 }
@@ -335,7 +497,7 @@ function Show-Launcher($cfg, $gpu) {
     $S = { param($w, $h) New-Object System.Drawing.Size($w, $h) }
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'LnwZaTH'; $form.ClientSize = & $S 900 660; $form.StartPosition = 'CenterScreen'
+    $form.Text = 'LnwZaTH'; $form.ClientSize = & $S 900 712; $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $C.Bg; $form.ForeColor = $C.Fg; $form.Font = $F.Ui
     $form.Add_HandleCreated({ try { [LnwDwm]::Dark($form.Handle) } catch { } })
 
@@ -355,7 +517,7 @@ function Show-Launcher($cfg, $gpu) {
     $logo.Text = 'LnwZaTH'; $logo.Font = $F.Logo; $logo.ForeColor = [System.Drawing.Color]::White; $logo.BackColor = [System.Drawing.Color]::Transparent
     $logo.AutoSize = $true; $logo.Location = & $P 22 14; $header.Controls.Add($logo)
     $tag = New-Object System.Windows.Forms.Label
-    $tag.Text = 'RX 9060 XT 16GB EDITION   |   UP TO 120+ FPS'; $tag.Font = $F.Tag; $tag.ForeColor = $C.Accent2; $tag.BackColor = [System.Drawing.Color]::Transparent
+    $tag.Text = 'RX 9060 XT 16GB EDITION   |   UP TO 120 FPS WITH FRAME GEN'; $tag.Font = $F.Tag; $tag.ForeColor = $C.Accent2; $tag.BackColor = [System.Drawing.Color]::Transparent
     $tag.AutoSize = $true; $tag.Location = & $P 28 72; $header.Controls.Add($tag)
 
     $badge = New-Object System.Windows.Forms.Label
@@ -448,7 +610,7 @@ function Show-Launcher($cfg, $gpu) {
     $presetBox = New-Combo $cGfx 16 54 388 @($keys | ForEach-Object { $Presets[$_].Label }) ([array]::IndexOf($keys, $cfg['preset']))
     New-Caption $cGfx 'Resolution' 16 94
     $resBox = New-Combo $cGfx 16 112 186 @('1080p', '1440p  (recommended)', '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
-    New-Caption $cGfx 'Frame Generation (FSR)' 218 94
+    New-Caption $cGfx 'Frame Generation' 218 94
     $fgBox = New-Combo $cGfx 218 112 186 @('Auto (from Max FPS)', 'Off', '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
 
     # ---------------- card: quick toggles (right bottom)
@@ -478,9 +640,29 @@ function Show-Launcher($cfg, $gpu) {
     })
     $form.Controls.Add($play); $form.AcceptButton = $play
 
+    # ---------------- performance log strip
+    $perfBar = New-Object System.Windows.Forms.Panel
+    $perfBar.Location = & $P 24 584; $perfBar.Size = & $S 852 46; $perfBar.BackColor = $C.Card
+    $perfBar.Add_Paint({ param($s, $e)
+            $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
+            $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent2)), 0, 0, 3, $s.Height) })
+    $form.Controls.Add($perfBar)
+    $tPerf = New-Toggle $perfBar 'Performance log' 16 13 ($cfg['perf_log'] -ne 'off')
+    $perfBox = New-Combo $perfBar 160 10 200 @('Light  (1 row/s)', 'Detailed  (+ GPU passes)') $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
+    $perfInfo = New-Object System.Windows.Forms.Label
+    $perfInfo.AutoSize = $true; $perfInfo.Location = & $P 372 15; $perfInfo.Font = $F.Small; $perfInfo.ForeColor = $C.Muted
+    $perfInfo.Text = 'logs\perf\  (last ' + $cfg['perf_log_keep'] + ')'; $perfBar.Controls.Add($perfInfo)
+    function New-FlatButton($parent, $text, $x, $y, $w, $h) {
+        $b = New-Object System.Windows.Forms.Button
+        $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $C.Field; $b.ForeColor = $C.Fg; $b.FlatAppearance.BorderColor = $C.Line
+        $b.Location = & $P $x $y; $b.Size = & $S $w $h; $b.Cursor = 'Hand'; $parent.Controls.Add($b); return $b
+    }
+    $openLogs = New-FlatButton $perfBar 'Open logs' 530 8 130 30
+    $analyzeBtn = New-FlatButton $perfBar 'Analyze last session' 668 8 170 30
+
     # ---------------- status bar
     $status = New-Object System.Windows.Forms.Panel
-    $status.Location = & $P 0 590; $status.Size = & $S 900 70; $status.BackColor = $C.Status
+    $status.Location = & $P 0 642; $status.Size = & $S 900 70; $status.BackColor = $C.Status
     $form.Controls.Add($status)
     $statusText = New-Object System.Windows.Forms.Label
     $statusText.AutoSize = $false; $statusText.Location = & $P 24 14; $statusText.Size = & $S 640 40; $statusText.Font = $F.Small
@@ -506,7 +688,8 @@ function Show-Launcher($cfg, $gpu) {
         Set-Segment $fpsBtns $script:fpsIndex
         Set-Segment $modeBtns $script:modeIndex
         $mode = if ($script:modeIndex -eq 1) { 'native' } else { 'framegen' }
-        $plan = Get-FpsPlan $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex]
+        $plan = Get-FpsPlan $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine']
+        $perfBox.Enabled = $tPerf.Checked
         $planLabel.Text = [string][char]0x2192 + '  ' + $plan.Summary
         $planLabel.ForeColor = if ($plan.Experimental) { $C.Warn } else { $C.Ok }
         $tLift.Enabled = ($mode -eq 'native')
@@ -524,6 +707,23 @@ function Show-Launcher($cfg, $gpu) {
     foreach ($b in $fpsBtns) { $b.Add_Click({ param($s) $script:fpsIndex = [int]$s.Tag; & $refresh }) }
     foreach ($b in $modeBtns) { $b.Add_Click({ param($s) $script:modeIndex = [int]$s.Tag; & $refresh }) }
     foreach ($cb in @($presetBox, $resBox, $fgBox)) { $cb.Add_SelectedIndexChanged({ & $refresh }) }
+    $tPerf.Add_CheckedChanged({ & $refresh })
+    $openLogs.Add_Click({
+            $d = Join-Path $Root 'logs\perf'; if (-not (Test-Path -LiteralPath $d)) { $d = Join-Path $Root 'logs' }
+            if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+            Start-Process explorer.exe -ArgumentList ('"' + $d + '"') })
+    $analyzeBtn.Add_Click({
+            $form.Cursor = 'WaitCursor'
+            $text = (Invoke-Analyzer (Get-LastSession)) -join "`r`n"
+            $form.Cursor = 'Default'
+            $dlg = New-Object System.Windows.Forms.Form
+            $dlg.Text = 'LnwZaTH - last session'; $dlg.ClientSize = & $S 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg
+            $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
+            $box = New-Object System.Windows.Forms.TextBox
+            $box.Multiline = $true; $box.ReadOnly = $true; $box.ScrollBars = 'Vertical'; $box.Dock = 'Fill'; $box.WordWrap = $true
+            $box.BackColor = $C.Card; $box.ForeColor = $C.Fg; $box.BorderStyle = 'None'; $box.Font = New-Object System.Drawing.Font('Consolas', 10)
+            $box.Text = $text; $dlg.Controls.Add($box); $box.Select(0, 0)
+            [void]$dlg.ShowDialog($form) })
     $browse.Add_Click({ $sel = Select-GameFolder $folder.Text; if ($sel) { $folder.Text = $sel; & $refresh } })
     $openLink.Add_LinkClicked({ if (Test-Path -LiteralPath $folder.Text) { Start-Process explorer.exe -ArgumentList ('"' + $folder.Text + '"') } })
     $script:launch = $false
@@ -544,6 +744,7 @@ function Show-Launcher($cfg, $gpu) {
     $cfg['display_mode'] = if ($tBorder.Checked) { 'borderless' } else { 'windowed' }
     $cfg['clear_cache_on_change'] = if ($tCache.Checked) { '1' } else { '0' }
     $cfg['lift_30fps'] = if ($tLift.Checked) { '1' } else { '0' }
+    $cfg['perf_log'] = if (-not $tPerf.Checked) { 'off' } elseif ($perfBox.SelectedIndex -eq 1) { 'detailed' } else { 'light' }
     Save-Ini $cfg
     return $script:launch
 }
@@ -559,8 +760,13 @@ if ($Resolution) { $cfg['resolution'] = $Resolution }
 if ($MaxFps) { $cfg['max_fps'] = $MaxFps }
 if ($FpsMode) { $cfg['fps_mode'] = $FpsMode }
 if ($FrameGen) { $cfg['frame_generation'] = $FrameGen }
+if ($PerfLog) { $cfg['perf_log'] = $PerfLog }
 
 try {
+    if ($Analyze) {
+        Invoke-Analyzer (Get-LastSession) | Out-Host
+        exit 0
+    }
     if ($NoGui) {
         if ($ChangeFolder -or -not (Test-GameDir $cfg['game_dir'])) {
             $sel = $null

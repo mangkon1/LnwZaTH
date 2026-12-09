@@ -14899,6 +14899,7 @@ impl Meter {
         self.line_frames += 1;
         self.plots.frame();
         crate::overlay::perf::frame();
+        crate::perflog::frame(now);
         crate::cardzones::frame();
         let elapsed = now.saturating_duration_since(self.since);
         if elapsed < std::time::Duration::from_secs(1) {
@@ -15013,6 +15014,7 @@ impl Meter {
             busy,
         );
         crate::overlay::perf::second(busy, copy_mb);
+        crate::perflog::second(cpu, gpu, draws, dropped, busy);
         crate::hostmem::second();
         crate::heapfeed::line(frames);
         copy_line(frames);
@@ -17731,6 +17733,10 @@ pub(crate) fn presented(result: windows::core::HRESULT) {
     crate::overlay::perf::presented();
     if result.0 == 0 {
         return;
+    }
+    // DXGI_ERROR_DEVICE_REMOVED, _DEVICE_HUNG, _DEVICE_RESET: noted in LnwZaTH's performance log.
+    if matches!(result.0 as u32, 0x887A_0005 | 0x887A_0006 | 0x887A_0007) {
+        crate::perflog::device_lost(result.0);
     }
     static SAID: Mutex<Vec<i32>> = Mutex::new(Vec::new());
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());

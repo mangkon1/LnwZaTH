@@ -111,24 +111,35 @@ The **Game settings** tab lists every option of `data\<title id>\settings.ini` t
 
 | Mode | What it changes |
 |---|---|
-| CPU-saver | Cuts draws and CPU work per frame: `object_detail_distance 0.75`, `grass_lod 0.5`, `shadow_grass_shadows low`, `shadow_long_shadows off`, `local_shadow_quality`, `reflection_quality` and `mirror_quality` medium, `vehicle_hd_count 2`. Also 4 compile workers and Above-normal priority, if those are left on auto/normal. |
+| CPU-saver | Cuts draws and CPU work per frame: `object_detail_distance 0.75`, `grass_lod 0.5`, `shadow_grass_shadows low`, `shadow_long_shadows off`, `local_shadow_quality`, `reflection_quality` and `mirror_quality` medium, `vehicle_hd_count 2`, `rt_dynamic_shadows off` (ray-traced moving shadows). Also 4 compile workers if left on auto. It no longer raises the process priority. |
 | Balanced | The game's own values. Keys a mode changed go back to the original file's values (unless F10 changed them since). |
 | GPU-max | Spends spare GPU time on picture: `texture_detail full`, `texture_distance_all 1.5`, ultra volumetrics and soft shadows, RT sun and local shadows high. For CPU-bound runs, where the CPU sets the FPS anyway. |
-| Auto | Reads the last analysed session. CPU-bound with GPU < 75% busy picks GPU-max; CPU-bound with a busy GPU picks CPU-saver; GPU-bound picks Balanced (and suggests a lower preset); holding the cap with GPU < 70% picks GPU-max. It also suggests a Max FPS (the real cap that held × frame generation, button **Use FPS**) and shows why. |
+| Auto | Reads the last analysed session. CPU-bound with GPU < 75% busy picks GPU-max; CPU-bound with a busy GPU picks CPU-saver; GPU-bound picks Balanced with `rt_dynamic_shadows off` (ray-traced moving shadows cost ~30% FPS while driving or in close-ups on RDNA4) and suggests a lower preset; holding the cap with GPU < 70% picks GPU-max. It also suggests a Max FPS (the real cap that held × frame generation, button **Use FPS**) and shows why. When the analyzer saw VRAM near the card's size, or climbing through the session (a known engine issue), the reason adds a texture-detail or resolution suggestion. |
 
 The mode keys are on the engine's *Untested* page: the game reads them, but their effect isn't verified. They're written with the same rules as the launcher choices (only on change, F10 changes kept, backups first).
 
 ## CPU
 
-The header shows the CPU, cores/threads and RAM. The **CPU & verdict** tab shows the last session's verdict (*CPU / draw-call bound*, *GPU bound*, *holding the cap*, *mixed*) with the share of seconds for each, and the CPU options. Only engine options that exist are offered:
+The header shows the CPU, cores/threads and RAM. The **CPU & verdict** tab shows the CPU class the launcher detected (P-cores and E-cores from Windows' efficiency classes, e.g. *6P + 4E hybrid (12600K / 13400F / 14400F class)* or *6 cores / 12 threads, all alike (i5-12400F class)*) and what **Auto** sets for it. It also shows the last session's verdict (*CPU / draw-call bound*, *GPU bound*, *holding the cap*, *mixed*) with the share of seconds for each, and the CPU options. Only engine options that exist are offered:
 
 | Option | Engine | Where |
 |---|---|---|
 | Shader-compile workers 2–8 | `LARP_PRELOAD_THREADS` | `engine/crates/larp-gpu/src/pipeline/make.rs` (worker count; the AMD cap of 8 applies only to the default, so the launcher clamps to 8 and to the engine's RAM cap) |
-| Game thread placement | `LARP_CORES` = fast / ccd / title / free | `engine/crates/larp-hle/src/modules/placement.rs` |
+| Game thread placement | `LARP_CORES` = fast / free / ccd / title; **P/E** = fast + `LARP_BACKGROUND_CORES=efficient` (compile and DirectStorage workers on E-cores once in play). Auto = free on hybrid Intel, else the engine default | `engine/crates/larp-hle/src/modules/placement.rs` |
+| Compile workers in play | `LARP_PLAY_WORKERS` (auto = 4 on 6-core / 12-thread CPUs) | `engine/crates/larp-gpu/src/pipeline/make.rs` |
+| Profile GPU passes | `LARP_CARD_TIMES=1` | per-pass GPU times in `console.log` |
+| Present on its own queue | `LARP_PRESENT_QUEUE=1` (experimental) | `engine/crates/larp-gpu/src/present_queue.rs` |
 | DirectStorage workers | `LARP_DSTORAGE_WORKERS` | `engine/crates/larp-hle/src/modules/dstorage.rs` |
 | Faster first compile | `LARP_PIPELINE_HOLD_PRIORITY=normal` | `engine/crates/larp-gpu/src/pipeline/make.rs` |
-| Process priority Normal / Above normal / High | Windows priority class, set by the launcher on `LnwZaTH.exe` once it starts | `LnwZaTH.ps1` |
+| Process priority Normal / Above normal / High | Windows priority class, set by the launcher on `LnwZaTH.exe` once it starts. Keep Normal: the engine sets its own thread priorities, and a higher class lifts the compile workers too | `LnwZaTH.ps1` |
+
+What is measured and what is not:
+
+- `free` vs `fast` on hybrid Intel: `free` was 52% faster on a Core Ultra 245KF in an upstream report. On 6 P-core parts (12600K, 13400F, 14400F) `fast` binds nothing anyway (the engine binds only when the P-cores have 14+ threads), so the two are the same there.
+- **P/E** mode and **Compile workers in play** are LnwZaTH's own and untested. Use the performance log to A/B test them (same place, same settings, a few minutes each).
+- Wave size: the engine runs wave64 on RDNA cards. Don't set `env.LARP_HOST_MAX_WAVE=32` (wave32 is slower on RDNA4). The launcher warns if it's set.
+
+**Unclean exit.** The launcher writes `cache\.lnwzath-running` while the game runs. If it's still there at the next start (power loss, or the game was killed), the launcher offers to move the shader cache aside to `cache.quarantine-<date>` (it keeps the last two) and removes leftover `*.tmp` files. The engine already writes its cache files whole (temporary file, then rename; blobs carry a length and hash), so keeping the cache is normally fine. `unclean_exit_check=0` turns the question off.
 
 ## RX 9060 XT 16 GB tuning
 
@@ -162,7 +173,7 @@ LnwZaTH-Analyze.ps1    performance-session analyzer
 LnwZaTH-Settings.ps1   settings.ini reader/writer, backups, restore
 LnwZaTH.settings-catalog.txt   every settings.ini option (generated)
 LnwZaTH.default.ini    default settings (your copy: LnwZaTH.ini, not committed)
-build-LnwZaTH.cmd      builds engine\ into bin\
+build-LnwZaTH.cmd      builds engine\ into bin\ (release profile: opt-level 3, fat LTO, 1 codegen unit; slower to build)
 assets\                images
 engine\                all source code (Rust workspace, shaders, tools, docs)
 bin\ cache\ data\ logs\ mods\   created at runtime (ignored by git); logs\perf\ and logs\crash\ inside logs\

@@ -40,7 +40,11 @@ $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
 # Performance modes. A setting cannot move the CPU's draw preparation to the GPU, so:
 #  cpu-saver : options that cut draws / CPU work per frame (draw distance, grass, shadow
-#              casters, reflections), compile workers 4 and Above-normal priority if left on auto.
+#              casters, reflections, ray-traced moving shadows), compile workers 4 if left on auto.
+#              The process priority is no longer raised: the engine sets its own thread priorities.
+#  gpu-light : (Auto only, when the last session was GPU-bound) the game's values except
+#              rt_dynamic_shadows=off (ray-traced moving shadows: ~30% FPS in close-ups/driving
+#              on RDNA4, larp-amd #522).
 #  balanced  : the game's own values (keys a mode changed go back to the original file's).
 #  gpu-max   : spend spare GPU time on picture (textures, volumetrics, soft and RT shadows);
 #              meant for CPU-bound runs, where the FPS is set by the CPU anyway.
@@ -48,7 +52,8 @@ $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # These keys are on the engine's "Untested" page: the title reads them, the effect is not verified.
 $ModeNames = @('auto', 'cpu-saver', 'balanced', 'gpu-max')
 $ModeSettings = @{
-    'cpu-saver' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2' }
+    'cpu-saver' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; rt_dynamic_shadows = 'off' }
+    'gpu-light' = [ordered]@{ rt_dynamic_shadows = 'off' }
     'gpu-max'   = [ordered]@{ texture_detail = 'full'; texture_distance_all = '1.5'; volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'; shadow_soft_shadows = 'ultra'; rt_directional_shadows = 'high'; rt_local_shadows = 'high' }
 }
 $ManagedKeys = @('resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'frame_generation', 'frame_generator', 'antilag2')
@@ -84,7 +89,10 @@ $IniKeys = [ordered]@{
     perf_log = 'light'; perf_log_keep = '10'
     game_settings_policy = 'changed'; settings_backup_keep = '20'
     perf_mode = 'auto'; compile_workers = 'auto'; cpu_priority = 'normal'; cpu_cores = 'auto'; dstorage_workers = 'auto'; fast_first_compile = '0'
+    play_workers = 'auto'; card_times = '0'; present_queue = '0'; unclean_exit_check = '1'
 }
+$CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
+$PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
 
 function Read-Ini {
     $map = [ordered]@{}
@@ -114,7 +122,9 @@ function Read-Ini {
     if ($map['compile_workers'] -notin @('auto', '2', '4', '6', '8')) { $map['compile_workers'] = 'auto' }
     if ($map['perf_mode'] -notin $ModeNames) { $map['perf_mode'] = 'auto' }
     if ($map['cpu_priority'] -notin @('normal', 'abovenormal', 'high')) { $map['cpu_priority'] = 'normal' }
-    if ($map['cpu_cores'] -notin @('auto', 'fast', 'ccd', 'title', 'free')) { $map['cpu_cores'] = 'auto' }
+    if ($map['cpu_cores'] -notin $CoreModes) { $map['cpu_cores'] = 'auto' }
+    if ($map['play_workers'] -notin $PlayWorkerChoices) { $map['play_workers'] = 'auto' }
+    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
     if ($map['dstorage_workers'] -notin @('auto', '4', '6', '8', '12')) { $map['dstorage_workers'] = 'auto' }
     return $map
 }
@@ -230,7 +240,7 @@ function Resolve-PerfMode([string]$mode) {
         $sugg = "target $($r.SuggestFps) FPS = $base real x $(if ($base -ge 60) { 2 } else { 3 }) FG"
     }
     switch ($mode) {
-        'cpu-saver' { $r.Reason = 'CPU-saver: shorter draw/LOD distance, fewer shadow casters and reflections, compile workers 4, Above-normal priority.' }
+        'cpu-saver' { $r.Reason = 'CPU-saver: shorter draw/LOD distance, fewer shadow casters and reflections, RT moving shadows off, compile workers 4.' }
         'balanced' { $r.Reason = "Balanced: the game's own values for the mode keys." }
         'gpu-max' { $r.Reason = 'GPU-max: spare GPU time goes to textures, volumetrics, soft and RT shadows. Best when CPU-bound.' }
     }
@@ -243,10 +253,12 @@ function Resolve-PerfMode([string]$mode) {
             if ($busy -lt 75) { $r.Mode = 'gpu-max'; $r.Reason = "Auto -> GPU-max: CPU-bound $($v.cpu_pct)% of the time, $why. The CPU sets the FPS; spend the idle GPU on picture. $sugg." }
             else { $r.Mode = 'cpu-saver'; $r.Reason = "Auto -> CPU-saver: CPU-bound $($v.cpu_pct)% and the GPU is busy too ($why). Cut draws. $sugg." }
         }
-        'gpu' { $r.Mode = 'balanced'; $r.Reason = "Auto -> Balanced: GPU-bound $($v.gpu_pct)% ($why). For more FPS pick a lower preset (FSR Balanced/Performance)." }
+        'gpu' { $r.Mode = 'gpu-light'; $r.Reason = "Auto -> Balanced, RT moving shadows off: GPU-bound $($v.gpu_pct)% ($why). For more FPS pick a lower preset (FSR Balanced/Performance)." }
         'cap' { if ($busy -lt 70) { $r.Mode = 'gpu-max'; $r.Reason = "Auto -> GPU-max: the FPS cap held ($why). Room for more picture." } else { $r.Mode = 'balanced'; $r.Reason = "Auto -> Balanced: the FPS cap held ($why)." } }
         default { $r.Mode = 'balanced'; $r.Reason = "Auto -> Balanced: mixed limits ($why). $sugg." }
     }
+    # VRAM (analyzer: near the 16 GB card's budget, or climbing through the session, larp #3949).
+    if ($v.vram_advice) { $r.Reason += ' ' + $v.vram_advice }
     return $r
 }
 
@@ -276,8 +288,47 @@ function Get-ModeWrites($cfg, [string]$mode, [string]$file) {
 }
 
 # ================================================================ CPU
+# Cores by efficiency class (GetLogicalProcessorInformationEx, RelationProcessorCore), as the
+# engine's placement reads them: the highest class are the P-cores, lower ones E-cores.
+$CpuTopology = @'
+using System;
+using System.Runtime.InteropServices;
+public static class LnwCpu {
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetLogicalProcessorInformationEx(int relation, IntPtr buffer, ref int length);
+    // { P-cores, P-threads, E-cores, E-threads, number of classes }, or null.
+    public static int[] Classes() {
+        int len = 0;
+        GetLogicalProcessorInformationEx(0, IntPtr.Zero, ref len);
+        if (len <= 0) return null;
+        IntPtr buf = Marshal.AllocHGlobal(len);
+        try {
+            if (!GetLogicalProcessorInformationEx(0, buf, ref len)) return null;
+            int top = 0, low = 255;
+            for (int at = 0; at < len; at += Marshal.ReadInt32(buf, at + 4)) {
+                int c = Marshal.ReadByte(buf, at + 9);
+                if (c > top) top = c;
+                if (c < low) low = c;
+            }
+            int[] r = new int[5];
+            for (int at = 0; at < len; at += Marshal.ReadInt32(buf, at + 4)) {
+                int c = Marshal.ReadByte(buf, at + 9);
+                int groups = Marshal.ReadInt16(buf, at + 30), threads = 0;
+                for (int g = 0; g < groups; g++) {
+                    ulong m = (ulong)Marshal.ReadInt64(buf, at + 32 + g * 16);
+                    while (m != 0) { threads += (int)(m & 1); m >>= 1; }
+                }
+                if (c == top) { r[0]++; r[1] += threads; } else { r[2]++; r[3] += threads; }
+            }
+            r[4] = (top == low) ? 1 : 2;
+            return r;
+        } finally { Marshal.FreeHGlobal(buf); }
+    }
+}
+'@
+
 function Get-CpuInfo {
-    $info = @{ Name = 'CPU'; Cores = 0; Threads = 0; RamGB = 0; Vendor = '' }
+    $info = @{ Name = 'CPU'; Cores = 0; Threads = 0; RamGB = 0; Vendor = ''; PCores = 0; PThreads = 0; ECores = 0; EThreads = 0; Hybrid = $false; Class = ''; ClassId = 'other' }
     try {
         $p = @(Get-CimInstance Win32_Processor)
         $info.Name = ($p[0].Name -replace '\s+', ' ').Trim(); $info.Vendor = $p[0].Manufacturer
@@ -286,7 +337,48 @@ function Get-CpuInfo {
     } catch { }
     try { $info.RamGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB) } catch { }
     if (-not $info.Threads) { $info.Threads = [Environment]::ProcessorCount }
+    try {
+        if (-not ('LnwCpu' -as [type])) { Add-Type -TypeDefinition $CpuTopology }
+        $t = [LnwCpu]::Classes()
+        if ($t) { $info.PCores = $t[0]; $info.PThreads = $t[1]; $info.ECores = $t[2]; $info.EThreads = $t[3]; $info.Hybrid = ($t[4] -gt 1 -and $t[2] -gt 0) }
+    } catch { }
+    $intel = ($info.Vendor -match 'Intel') -or ($info.Name -match 'Intel')
+    if ($info.Hybrid) {
+        $info.ClassId = if ($intel) { 'hybrid-intel' } else { 'hybrid' }
+        $like = if ($info.PCores -le 6) { '12600K / 13400F / 14400F class' } elseif ($info.PCores -le 8) { '12700F / 13700 class' } else { 'many P-cores' }
+        $info.Class = '{0}P + {1}E hybrid  ({2})' -f $info.PCores, $info.ECores, $like
+    } elseif ($info.Cores -gt 0 -and $info.Cores -le 6) {
+        $info.ClassId = 'six-core'
+        $info.Class = '{0} cores / {1} threads, all alike  (i5-12400F class)' -f $info.Cores, $info.Threads
+    } elseif ($info.Cores -gt 0) {
+        $info.Class = '{0} cores / {1} threads' -f $info.Cores, $info.Threads
+    }
     return $info
+}
+
+# CPU options the launcher sets for this CPU class ("auto" choices). Evidence:
+#  - LARP_CORES=free on hybrid Intel: free beat fast by 52% on a Core Ultra 245KF (larp #4253).
+#    With the engine's #4666 guard, fast binds nothing anyway when the P-cores have fewer than
+#    14 hardware threads (6 P-core parts), so free and fast only differ on 8+ P-core parts.
+#  - pe (our own): fast + LARP_BACKGROUND_CORES=efficient: shader-compile and DirectStorage
+#    workers on the E-cores once in play. Untested; offered for A/B against free / fast.
+#  - LARP_PLAY_WORKERS=4 on 6-core / 12-thread CPUs (12400F class): at most 4 compile workers
+#    once in play (the hold at the menu keeps all of them). A guess, not measured.
+function Get-CpuTune($cfg, $cpu) {
+    $r = @{ Env = [ordered]@{}; Notes = @() }
+    $cores = $cfg['cpu_cores']
+    if ($cores -eq 'auto') {
+        if ($cpu.ClassId -eq 'hybrid-intel') { $r.Env['LARP_CORES'] = 'free'; $r.Notes += 'Auto: LARP_CORES=free (hybrid Intel; free beat fast by 52% on a 245KF, larp #4253).' }
+    } elseif ($cores -eq 'pe') {
+        $r.Env['LARP_CORES'] = 'fast'; $r.Env['LARP_BACKGROUND_CORES'] = 'efficient'
+        if (-not $cpu.Hybrid) { $r.Notes += 'P/E mode: this CPU has no E-cores, so it is the same as fast.' }
+        elseif ($cpu.PThreads -lt 14) { $r.Notes += "P/E mode: game threads stay unbound ($($cpu.PThreads) P-core threads < 14, engine guard); compile and DirectStorage workers go to the E-cores in play." }
+    } else { $r.Env['LARP_CORES'] = $cores }
+    $pw = $cfg['play_workers']
+    if ($pw -eq 'auto') {
+        if ($cpu.ClassId -eq 'six-core' -and $cpu.Threads -le 12) { $r.Env['LARP_PLAY_WORKERS'] = '4'; $r.Notes += 'Auto: LARP_PLAY_WORKERS=4 (6-core class: fewer compile workers in play; a guess).' }
+    } elseif ($pw -ne 'off') { $r.Env['LARP_PLAY_WORKERS'] = $pw }
+    return $r
 }
 
 # The engine's own cap for its pipeline workers by installed memory (make.rs / environment-variables.md):
@@ -422,6 +514,40 @@ function Update-CacheStamp([string]$cacheDir, [string]$exe, [string]$driver, [bo
     [IO.File]::WriteAllText($stampFile, $stamp, $Utf8)
 }
 
+# ---------------- unclean exit
+# cache\.lnwzath-running is written before the game starts and removed when the launcher sees it
+# end (any exit code). Found at the next start: the PC lost power, or the game or launcher was
+# killed. The engine writes its cache files whole (temporary name, then rename; blobs carry a
+# length and hash; appended lists are cut back to their last whole record), so this is a second
+# line of defence: the user may move the cache aside (shaders compile again once).
+function Test-UncleanExit([string]$cacheDir) {
+    $m = Join-Path $cacheDir '.lnwzath-running'
+    if (-not (Test-Path -LiteralPath $m)) { return $null }
+    try { return [IO.File]::ReadAllText($m).Trim() } catch { return 'unknown' }
+}
+function Invoke-CacheQuarantine([string]$cacheDir) {
+    $name = 'cache.quarantine-' + (Get-Date -Format 'yyyyMMdd_HHmmss')
+    Rename-Item -LiteralPath $cacheDir -NewName $name
+    New-Item -ItemType Directory -Path $cacheDir | Out-Null
+    Get-ChildItem -LiteralPath $Root -Directory -Filter 'cache.quarantine-*' | Sort-Object Name -Descending | Select-Object -Skip 2 |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    return (Join-Path $Root $name)
+}
+# Temporary files a killed run left in the cache (engine names: <entry>.<pid>.tmp,
+# warm-manifest-v1.<pid>.tmp, .tmp-<pid>-<n>). Only while no LnwZaTH.exe runs.
+function Remove-StaleCacheTemps([string]$cacheDir, [string]$exe) {
+    if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue) { return 0 }
+    $old = @(Get-ChildItem -LiteralPath $cacheDir -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '*.tmp' -or $_.Name -like '.tmp-*' })
+    foreach ($f in $old) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+    return $old.Count
+}
+function Confirm-Quarantine([string]$since) {
+    $text = "The last game run did not end cleanly (started $since): the PC lost power, or the game was killed.`r`nMove the shader cache aside (cache.quarantine-*) and build it again? First load and first minutes stutter while shaders compile.`r`nNo = keep the cache (it is normally fine: the engine writes cache files whole)."
+    if ($NoGui) { return ((Read-Host ($text + "`r`nMove the cache aside? [y/N]")) -match '^(y|yes)$') }
+    Add-Type -AssemblyName System.Windows.Forms
+    return ([System.Windows.Forms.MessageBox]::Show($text, 'LnwZaTH', 'YesNo', 'Warning', 'Button2') -eq 'Yes')
+}
+
 # ================================================================ launch
 function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $exe = Find-Exe
@@ -435,6 +561,19 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         $p = Join-Path $Root $d; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType Directory -Path $p | Out-Null }
     }
     $cacheDir = Join-Path $Root 'cache'
+    $unclean = Test-UncleanExit $cacheDir
+    if ($unclean) {
+        if ($DryRun) { Write-Host "NOTE: the last run did not end cleanly (started $unclean); a real start offers to move the cache aside." -ForegroundColor Yellow }
+        elseif ($cfg['unclean_exit_check'] -eq '1' -and (Confirm-Quarantine $unclean)) {
+            $q = Invoke-CacheQuarantine $cacheDir
+            Write-Host "Shader cache moved to $q (delete it once the new cache works)." -ForegroundColor Yellow
+        }
+        if (-not $DryRun) { Remove-Item -LiteralPath (Join-Path $cacheDir '.lnwzath-running') -Force -ErrorAction SilentlyContinue }
+    }
+    if (-not $DryRun) {
+        $temps = Remove-StaleCacheTemps $cacheDir $exe
+        if ($temps -gt 0) { Write-Host "Removed $temps unfinished temporary file(s) from the cache." -ForegroundColor DarkGray }
+    }
     Update-CacheStamp $cacheDir $exe $gpu.Driver ($cfg['clear_cache_on_change'] -eq '1') $forceClear
     if ($cfg['set_gpu_preference'] -eq '1') { Set-HighPerformanceGpu $exe }
 
@@ -485,11 +624,15 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $pm = Resolve-PerfMode $cfg['perf_mode']
     $cpuCfg = @{ compile_workers = $cfg['compile_workers'] }
     if ($pm.Mode -eq 'cpu-saver' -and $cfg['compile_workers'] -eq 'auto') { $cpuCfg.compile_workers = '4' }
+    # Priority: Normal unless chosen. The engine raises its own frame threads and lowers its
+    # compile workers; a higher process class lifts all of them (workers included).
     $priority = $cfg['cpu_priority']
-    if ($pm.Mode -eq 'cpu-saver' -and $priority -eq 'normal') { $priority = 'abovenormal' }
     $workers = Get-CompileWorkers $cpuCfg $gpu $Cpu
     if ($workers) { $envs['LARP_PRELOAD_THREADS'] = $workers }
-    if ($cfg['cpu_cores'] -ne 'auto') { $envs['LARP_CORES'] = $cfg['cpu_cores'] }
+    $tune = Get-CpuTune $cfg $Cpu
+    foreach ($k in $tune.Env.Keys) { $envs[$k] = $tune.Env[$k] }
+    if ($cfg['present_queue'] -eq '1') { $envs['LARP_PRESENT_QUEUE'] = '1' }
+    if ($cfg['card_times'] -eq '1') { $envs['LARP_CARD_TIMES'] = '1' }
     if ($cfg['dstorage_workers'] -ne 'auto') { $envs['LARP_DSTORAGE_WORKERS'] = $cfg['dstorage_workers'] }
     if ($cfg['fast_first_compile'] -eq '1') { $envs['LARP_PIPELINE_HOLD_PRIORITY'] = 'normal' }
     $stream = if ($cfg['stream_budget']) { $cfg['stream_budget'] } else { $preset.Stream }
@@ -529,6 +672,15 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host "NOTE: target is above the monitor's $($gpu.RefreshHz) Hz; extra frames tear or are not shown (FreeSync helps)." -ForegroundColor Yellow
     }
 
+    if ($priority -ne 'normal') {
+        Write-Host "NOTE: process priority $priority. The engine sets its own thread priorities (frame threads up, compile workers down);" -ForegroundColor Yellow
+        Write-Host '      a higher class lifts every thread, compile workers too. Normal is recommended.' -ForegroundColor Yellow
+    }
+    $wave = [string]$envs['LARP_HOST_MAX_WAVE']
+    if ($wave.Trim() -eq '32') {
+        Write-Host 'WARNING: LARP_HOST_MAX_WAVE=32 (set in LnwZaTH.ini). Wave32 is slower on RDNA4 (larp-amd #933); remove it to run' -ForegroundColor Yellow
+        Write-Host '         wave64 unless a shader breaks. Very old builds turned characters black with wave64; current ones do not.' -ForegroundColor Yellow
+    }
     Write-Host ''
     Write-Host '  LnwZaTH' -ForegroundColor Red
     Write-Host ("  GPU      : {0}  (driver {1}, {2} GB)" -f $gpu.Name, $gpu.Driver, $gpu.VramGB)
@@ -536,6 +688,8 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host ("  Preset   : {0}  |  {1}" -f $preset.Label, $cfg['resolution'])
     Write-Host ("  Game     : {0}" -f $gameDir)
     Write-Host ("  CPU      : {0}  ({1}C/{2}T, {3} GB RAM)  priority {4}, compile workers {5}" -f $Cpu.Name, $Cpu.Cores, $Cpu.Threads, $Cpu.RamGB, $priority, $(if ($workers) { $workers } else { 'engine default' }))
+    if ($Cpu.Class) { Write-Host ("  CPU class: {0}  |  placement {1}{2}" -f $Cpu.Class, $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { 'engine default' }), $(if ($envs['LARP_PLAY_WORKERS']) { ", play workers $($envs['LARP_PLAY_WORKERS'])" } else { '' })) }
+    foreach ($n in $tune.Notes) { Write-Host ("  cpu      : {0}" -f $n) -ForegroundColor DarkGray }
     Write-Host ("  Mode     : {0}" -f $pm.Reason)
     Write-Host ("  Settings : {0}" -f $(if ($writeGame) { $settingsFile + '  (F10 menu stays editable)' } else { 'LARP_* variables (F10 rows locked)' }))
     $managed = if ($writeGame) { Get-ManagedWrites $cfg $game $settingsFile } else { @{ Write = [ordered]@{}; Kept = @() } }
@@ -575,6 +729,8 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']
+        cpu_class = $Cpu.Class; p_cores = $Cpu.PCores; e_cores = $Cpu.ECores; larp_cores = $envs['LARP_CORES']; play_workers = $envs['LARP_PLAY_WORKERS']
+        background_cores = $envs['LARP_BACKGROUND_CORES']; present_queue = $cfg['present_queue']; card_times = $envs['LARP_CARD_TIMES']
         settings_written = @($managed.Write.Keys); settings_kept = $managed.Kept
         even_pacing = $cfg['even_pacing']; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
         perf_log = $cfg['perf_log']; plan = $plan.Summary
@@ -598,11 +754,17 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
             }).AddArgument([IO.Path]::GetFileNameWithoutExtension($exe)).AddArgument($prioName).AddArgument($started.AddSeconds(-2))
         [void]$prio.BeginInvoke()
     }
+    $marker = Join-Path $cacheDir '.lnwzath-running'
+    [IO.File]::WriteAllText($marker, (Get-Date).ToString('s'), $Utf8)
     Push-Location $Root
     try {
         & $exe @runArgs 2>&1 | Tee-Object -LiteralPath $consoleLog | Out-Host
         $rc = $LASTEXITCODE
-    } finally { Pop-Location; if ($prio) { try { $prio.Stop(); $prio.Dispose() } catch { } } }
+    } finally {
+        Pop-Location; if ($prio) { try { $prio.Stop(); $prio.Dispose() } catch { } }
+        # The launcher saw the game end (whatever its exit code): not an unclean exit.
+        Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    }
     if ($launchFile) {
         $launch['ended'] = (Get-Date).ToString('s'); $launch['exit_code'] = $rc
         [IO.File]::WriteAllText($launchFile, ($launch | ConvertTo-Json), $Utf8)
@@ -1021,7 +1183,10 @@ function Show-Launcher($cfg, $gpu) {
     $cPc = New-Card 'THIS PC' 24 2 420 150
     $cpuName = New-Object System.Windows.Forms.Label; $cpuName.Text = $Cpu.Name; $cpuName.Font = $F.Seg; $cpuName.AutoSize = $false; $cpuName.Size = & $S 390 22; $cpuName.Location = & $P 16 36; $cPc.Controls.Add($cpuName)
     $cpuMore = New-Object System.Windows.Forms.Label; $cpuMore.AutoSize = $false; $cpuMore.Size = & $S 390 80; $cpuMore.Location = & $P 16 62; $cpuMore.ForeColor = $C.Fg
-    $cpuMore.Text = ("{0} cores / {1} threads   |   {2} GB RAM`r`nGPU: {3}  ({4} GB)`r`nShader-compile worker cap here: {5}  (AMD 8, RAM {6})" -f $Cpu.Cores, $Cpu.Threads, $Cpu.RamGB, $gpu.Name, $gpu.VramGB, [math]::Min($(if ($gpu.IsAmd) { 8 } else { 32 }), (Get-RamWorkerCap $Cpu.RamGB)), (Get-RamWorkerCap $Cpu.RamGB))
+    $cpuMore.Font = $F.Small
+    $autoTune = Get-CpuTune @{ cpu_cores = 'auto'; play_workers = 'auto' } $Cpu
+    $autoText = @(); foreach ($k in $autoTune.Env.Keys) { $autoText += "$k=$($autoTune.Env[$k])" }
+    $cpuMore.Text = ("{0} cores / {1} threads   |   {2} GB RAM`r`nClass: {7}`r`nAuto sets: {8}`r`nGPU: {3}  ({4} GB)`r`nShader-compile worker cap here: {5}  (AMD 8, RAM {6})" -f $Cpu.Cores, $Cpu.Threads, $Cpu.RamGB, $gpu.Name, $gpu.VramGB, [math]::Min($(if ($gpu.IsAmd) { 8 } else { 32 }), (Get-RamWorkerCap $Cpu.RamGB)), (Get-RamWorkerCap $Cpu.RamGB), $(if ($Cpu.Class) { $Cpu.Class } else { 'unknown' }), $(if ($autoText.Count) { $autoText -join ', ' } else { 'engine defaults' }))
     $cPc.Controls.Add($cpuMore)
     $cVer = New-Card 'LAST SESSION VERDICT' 456 2 420 150
     $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = New-Object System.Drawing.Font('Segoe UI Black', 15); $verBig.AutoSize = $false; $verBig.Size = & $S 390 30; $verBig.Location = & $P 16 32; $cVer.Controls.Add($verBig)
@@ -1052,19 +1217,22 @@ function Show-Launcher($cfg, $gpu) {
     $verBtn = New-FlatButton $cVer 'Analyze' 330 32 76 26; $verBtn.Font = $F.Small
     $verBtn.Add_Click({ $analyzeBtn.PerformClick() })
 
-    $cOpt = New-Card 'CPU OPTIONS   (engine settings that exist; nothing else is changed)' 24 166 852 296
+    $cOpt = New-Card 'CPU OPTIONS   (engine settings that exist; nothing else is changed)' 24 166 852 362
     function New-OptRow($y, $caption, $items, $index, $note) {
         New-Caption $cOpt $caption 16 $y
         $cb = New-Combo $cOpt 16 ($y + 18) 300 $items $index
-        $n = New-Object System.Windows.Forms.Label; $n.Text = $note; $n.Font = $F.Small; $n.ForeColor = $C.Muted; $n.AutoSize = $false; $n.Size = & $S 510 34; $n.Location = & $P 328 ($y + 16); $cOpt.Controls.Add($n)
+        $n = New-Object System.Windows.Forms.Label; $n.Text = $note; $n.Font = $F.Small; $n.ForeColor = $C.Muted; $n.AutoSize = $false; $n.Size = & $S 510 34; $n.Location = & $P 328 ($y + 14); $cOpt.Controls.Add($n)
         return $cb
     }
-    $wList = @('auto', '2', '4', '6', '8'); $pList = @('normal', 'abovenormal', 'high'); $kList = @('auto', 'fast', 'ccd', 'title', 'free'); $dList = @('auto', '4', '6', '8', '12')
-    $optWorkers = New-OptRow 36 'Shader-compile workers  (LARP_PRELOAD_THREADS)' @('Auto  (engine default)', '2', '4', '6', '8') ([array]::IndexOf($wList, $cfg['compile_workers'])) 'Auto = 75% of threads, capped at 8 on AMD (driver compiler crashes) and by RAM. A number is clamped to those caps here. Each worker uses ~0.5 GB RAM while compiling.'
-    $optPrio = New-OptRow 92 'Game process priority  (Windows)' @('Normal', 'Above normal', 'High') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'Set on LnwZaTH.exe after it starts. Above normal helps when apps run beside the game; High can starve audio, Discord or OBS.'
-    $optCores = New-OptRow 148 'Game thread placement  (LARP_CORES)' @('Auto  (engine default: fast)', 'fast - best cores (X3D CCD / P-cores)', 'ccd - first CCD on multi-CCD CPUs', 'title - one core per console CPU', 'free - no binding') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'fast binds game threads to the larger-cache CCD of an X3D part or the P-cores of a hybrid CPU; on CPUs whose cores are all alike nothing is bound.'
-    $optDs = New-OptRow 204 'DirectStorage decompression workers  (LARP_DSTORAGE_WORKERS)' @('Auto  (engine default)', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'Auto = logical processors, capped by RAM. Fewer leaves more CPU to the game while streaming; more loads faster.'
-    $optFast = New-Toggle $cOpt 'Faster first shader compile  (LARP_PIPELINE_HOLD_PRIORITY=normal: workers at normal priority while held at the menu, ~3%)' 16 262 ($cfg['fast_first_compile'] -eq '1')
+    $wList = @('auto', '2', '4', '6', '8'); $pList = @('normal', 'abovenormal', 'high'); $kList = $CoreModes; $dList = @('auto', '4', '6', '8', '12'); $yList = $PlayWorkerChoices
+    $optWorkers = New-OptRow 34 'Shader-compile workers  (LARP_PRELOAD_THREADS)' @('Auto  (engine default)', '2', '4', '6', '8') ([array]::IndexOf($wList, $cfg['compile_workers'])) 'Auto = 75% of threads, capped at 8 on AMD (driver compiler crashes) and by RAM. A number is clamped to those caps here. Each worker uses ~0.5 GB RAM while compiling.'
+    $optPlay = New-OptRow 80 'Compile workers in play  (LARP_PLAY_WORKERS)' @('Auto  (4 on 6-core CPUs, else all)', 'All  (engine default)', '2', '3', '4', '6') ([array]::IndexOf($yList, $cfg['play_workers'])) 'Fewer workers once the game is in play, so they take less time from the frame threads on 6-core CPUs. The menu hold keeps all of them. Untested guess.'
+    $optCores = New-OptRow 126 'Game thread placement  (LARP_CORES)  -  A/B test these' @('Auto  (free on hybrid Intel, else engine default)', 'fast - best cores (X3D CCD / P-cores)', 'free - no binding', 'P/E - fast + compile/storage workers on E-cores', 'ccd - first CCD on multi-CCD CPUs', 'title - one core per console CPU') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'free beat fast by 52% on a 245KF (larp #4253). fast binds nothing when the P-cores have < 14 threads. P/E is ours: untested.'
+    $optPrio = New-OptRow 172 'Game process priority  (Windows)' @('Normal  (recommended)', 'Above normal', 'High') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'The engine sets its own thread priorities (frame threads up, compile workers down). A higher class lifts all of them; High can starve audio, Discord or OBS.'
+    $optDs = New-OptRow 218 'DirectStorage decompression workers  (LARP_DSTORAGE_WORKERS)' @('Auto  (engine default)', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'Auto = logical processors, capped by RAM. Fewer leaves more CPU to the game while streaming; more loads faster.'
+    $optFast = New-Toggle $cOpt 'Faster first shader compile  (LARP_PIPELINE_HOLD_PRIORITY=normal: workers at normal priority while held at the menu, ~3%)' 16 270 ($cfg['fast_first_compile'] -eq '1')
+    $optCard = New-Toggle $cOpt 'Profile GPU passes  (LARP_CARD_TIMES=1: per-pass GPU times in console.log; small cost, for testing)' 16 296 ($cfg['card_times'] -eq '1')
+    $optPq = New-Toggle $cOpt 'Present on its own queue  (LARP_PRESENT_QUEUE=1, experimental: fewer present spikes on NVIDIA; AMD unmeasured)' 16 322 ($cfg['present_queue'] -eq '1')
 
     # ================= navigation
     $script:pageIndex = 0
@@ -1177,6 +1345,9 @@ function Show-Launcher($cfg, $gpu) {
     $cfg['compile_workers'] = $wList[$optWorkers.SelectedIndex]
     $cfg['cpu_priority'] = $pList[$optPrio.SelectedIndex]
     $cfg['cpu_cores'] = $kList[$optCores.SelectedIndex]
+    $cfg['play_workers'] = $yList[$optPlay.SelectedIndex]
+    $cfg['card_times'] = if ($optCard.Checked) { '1' } else { '0' }
+    $cfg['present_queue'] = if ($optPq.Checked) { '1' } else { '0' }
     $cfg['dstorage_workers'] = $dList[$optDs.SelectedIndex]
     $cfg['fast_first_compile'] = if ($optFast.Checked) { '1' } else { '0' }
     Save-Ini $cfg

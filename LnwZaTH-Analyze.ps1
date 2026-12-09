@@ -61,6 +61,19 @@ $cpu = Avg ($play | ForEach-Object { $_.cpu }); $gpu = Avg ($play | ForEach-Obje
 $draws = Avg ($play | ForEach-Object { $_.draws }); $drawsPeak = ($play | Measure-Object draws -Maximum).Maximum
 $vramPeak = ($play | Measure-Object vram -Maximum).Maximum; $budget = ($play | Measure-Object budget -Maximum).Maximum
 $overSec = @($play | Where-Object { $_.over -gt 0 }).Count
+# VRAM trend (larp #3949: usage that keeps climbing): median of the first and the last quarter
+# of the played seconds, and whether most 10%-steps in between went up.
+$vramRows = @($play | Where-Object { -not [double]::IsNaN($_.vram) -and $_.vram -gt 0 })
+$vramCreep = [double]::NaN; $vramRising = $false
+if ($vramRows.Count -ge 120) {
+    $q = [math]::Floor($vramRows.Count / 4)
+    $vramCreep = (Pct ($vramRows[($vramRows.Count - $q)..($vramRows.Count - 1)] | ForEach-Object { $_.vram }) 0.5) - (Pct ($vramRows[0..($q - 1)] | ForEach-Object { $_.vram }) 0.5)
+    $step = [math]::Floor($vramRows.Count / 10); $ups = 0
+    for ($i = 1; $i -lt 10; $i++) { if ($vramRows[$i * $step].vram -gt $vramRows[($i - 1) * $step].vram) { $ups++ } }
+    $vramRising = ($vramCreep -ge 1024 -and $ups -ge 7)
+}
+$cardMb = if ($launch -and $launch.vram_gb) { 1024.0 * [double]$launch.vram_gb } else { [double]::NaN }
+$vramNearFull = ($vramPeak -gt 0) -and (($budget -gt 0 -and $vramPeak -ge 0.92 * $budget) -or (-not [double]::IsNaN($cardMb) -and $vramPeak -ge $cardMb - 1536))
 $compSec = @($play | Where-Object { $_.compiling -gt 0 }).Count
 $hitches = ($play | Measure-Object hitches -Sum).Sum
 $fgSeen = ($rows | Measure-Object fg -Maximum).Maximum
@@ -94,7 +107,7 @@ Say ("Real FPS  : avg {0}  median {1}  worst 5% {2}  1% low {3}   (cap {4})" -f 
 Say ("Shown FPS : avg {0}   frame generation seen: {1}" -f (F $shownAvg), $(if ($fgSeen -gt 0) { "${fgSeen}x" } else { 'no' }))
 Say ("Frame     : {0} ms avg, p99 {1} ms; CPU preparing {2} ms, GPU wait {3} ms, GPU busy {4}%" -f (F $avgMs 2), (F $p99 2), (F $cpu 2), (F $gpu 2), (F $busy 0))
 Say ("Draws     : {0}/frame avg, peak {1}" -f (F $draws 0), (F $drawsPeak 0))
-Say ("VRAM      : peak {0} MB of {1} MB budget; {2} s over the stream target" -f (F $vramPeak 0), (F $budget 0), $overSec)
+Say ("VRAM      : peak {0} MB of {1} MB budget; {2} s over the stream target; trend {3} MB (last vs first quarter){4}" -f (F $vramPeak 0), (F $budget 0), $overSec, (F $vramCreep 0), $(if ($vramRising) { ', still climbing' } else { '' }))
 Say ("Hitches   : {0} ({1}/min), {2} while compiling shaders; {3} s with shaders compiling" -f $hitches, (F ($hitches / $minutes)), $compileHitches, $compSec)
 Say ("Limited by: at cap {0}%  GPU {1}%  CPU/draw calls {2}%" -f (F (100 * $capped / $n) 0), (F (100 * $gpuBound / $n) 0), (F (100 * $cpuBound / $n) 0))
 if ($heavy.Count -gt 0) {
@@ -141,6 +154,14 @@ if ($reached -ge 0.95 -and $low1 -ge 0.75 * $cap -and ([double]::IsNaN($busy) -o
 if ($mult -gt 1 -and $fpsAvg -lt 40) {
     Tip ("Frame generation from {0} real FPS adds latency and artifacts; about 40+ real FPS feels best. Prefer a lower real cap that holds over a higher multiplier." -f (F $fpsAvg 0))
 }
+$vramAdvice = ''
+$lowerRes = if ($launch -and $launch.resolution -eq '4k') { 'resolution 1440p' } elseif ($launch -and $launch.resolution -eq '1440p') { 'resolution 1080p' } else { 'a lower preset' }
+if ($vramRising) {
+    $vramAdvice = "VRAM kept climbing (+$(F ($vramCreep / 1024) 1) GB over the session, larp #3949): texture detail one level down in F10, or $lowerRes; restart the game after long sessions."
+    Tip $vramAdvice
+} elseif ($vramNearFull) {
+    $vramAdvice = "VRAM near full (peak $(F ($vramPeak / 1024) 1) GB): texture detail one level down in F10, stream_budget=3000, or $lowerRes."
+}
 if ($budget -gt 0 -and ($overSec -gt 0.05 * $n -or $vramPeak -ge 0.95 * $budget)) {
     Tip ("VRAM pressure (peak {0} of {1} MB, {2} s over the target). Set stream_budget=3000 in LnwZaTH.ini, or texture detail '1 level down' in F10, or a lower preset." -f (F $vramPeak 0), (F $budget 0), $overSec)
 } elseif ($budget -gt 0 -and $vramPeak -lt 0.7 * $budget -and $overSec -eq 0) {
@@ -172,6 +193,9 @@ $json = [ordered]@{
     real_fps = [math]::Round($fpsAvg, 1); shown_fps = [math]::Round($shownAvg, 1); low_1pct_fps = [math]::Round($low1, 1)
     cap = $cap; draws_avg = [math]::Round($draws); cpu_ms = [math]::Round($cpu, 2); gpu_busy_pct = $(if ([double]::IsNaN($busy)) { $null } else { [math]::Round($busy) })
     tips = $tips
+    vram_peak_mb = $(if ($vramPeak -gt 0) { [math]::Round($vramPeak) } else { $null }); vram_budget_mb = $(if ($budget -gt 0) { [math]::Round($budget) } else { $null })
+    vram_creep_mb = $(if ([double]::IsNaN($vramCreep)) { $null } else { [math]::Round($vramCreep) }); vram_rising = $vramRising; vram_near_full = [bool]$vramNearFull
+    vram_advice = $vramAdvice
 }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.json'), ($json | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) } catch { }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.txt'), (($out -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch { }

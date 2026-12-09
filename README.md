@@ -8,7 +8,7 @@ This repository contains no game files.
 
 ![LnwZaTH launcher](assets/lnwzath-launcher-preview.png)
 
-*Launcher preview (mockup of the `LnwZaTH.ps1` window, layout matched to the WinForms code).*
+*Launcher preview (mockup of the `LnwZaTH.ps1` window, layout matched to the WinForms code). Other tabs: [Game settings](assets/settings-preview.png), [Advanced (all keys)](assets/advanced-preview.png), [CPU & verdict](assets/cpu-preview.png).*
 
 ## Quick start (Windows 11)
 
@@ -52,7 +52,7 @@ LnwZaTH.cmd -NoGui -ClearCache                         & rem force a fresh shade
 
 The PC present path is **not** a cap: sync interval 0 with tearing allowed, so VRR/FreeSync works.
 
-**Settings go to `settings.ini`, so the F10 menu stays usable.** The engine lets a `LARP_*` variable win over `settings.ini` *and locks that row of the F10 menu*. The launcher therefore writes `frame_rate`, `resolution`, `upscaler`, `upscaler_mode`, `frame_generation`, `frame_generator` and `antilag2` into `data\<title id>\settings.ini` just before the game starts (a one-time backup is kept as `settings.ini.lnwzath-backup`). The title id is read from `MicrosoftGame.config` (or `title_id=` in `LnwZaTH.ini`). Only engine-only options stay as variables. Changes made in F10 last until the next launch, when the launcher writes its own choices again. Set `write_game_settings=0` for the old behaviour.
+**Settings go to `settings.ini`, so the F10 menu stays usable.** The engine lets a `LARP_*` variable win over `settings.ini` *and locks that row of the F10 menu*. The launcher therefore writes `frame_rate`, `resolution`, `upscaler`, `upscaler_mode`, `frame_generation`, `frame_generator` and `antilag2` into `data\<title id>\settings.ini` just before the game starts (a one-time backup is kept as `settings.ini.lnwzath-backup`). The title id is read from `MicrosoftGame.config` (or `title_id=` in `LnwZaTH.ini`). Only engine-only options stay as variables. PLAY writes an option only when you changed that choice in the launcher since its last write (`game_settings_policy=changed`), so a value you set in F10 or the **Game settings** tab is kept, and the console shows `kept : key = value`. `always` / `never` are the other policies. Set `write_game_settings=0` for the old env-variable behaviour (locks the F10 rows).
 
 **Max FPS modes (honest numbers: shown = real x N)**
 
@@ -95,6 +95,41 @@ The analyzer (`LnwZaTH-Analyze.ps1`) skips the first 30 s and load screens, then
 - **what limits the frame rate** each second: *at cap*, *GPU-bound* (GPU busy 90%+), or *CPU/draw-call-bound* (GPU idle while the CPU prepares the frame, typical at 10k+ draws);
 - suggestions: raise or lower the preset (FSR quality) or resolution, choose a real cap that actually holds and let frame generation multiply it, change `stream_budget` / texture detail on VRAM pressure, or warm the shader cache when hitches come from compiles.
 
+## Game settings editor (every key of settings.ini)
+
+The **Game settings** tab lists every option of `data\<title id>\settings.ini` that the engine knows, as friendly dropdowns with the engine's own values: frame-rate cap, resolution, upscaler and mode, frame generation and generator, texture detail, Anti-Lag 2, gamma, all quality levels, `rt_*` shadows, `bvh_quality`, LOD / texture distances, the `[layer]` options. The list is `LnwZaTH.settings-catalog.txt`, generated from `engine/crates/larp-game/src/settings.rs` by `engine/tools/lnwzath/gen_settings_catalog.py`. The **Advanced (all keys)** tab shows keys in the file that the catalog doesn't know, every known key as free text, and *Add key*.
+
+- **Nothing is lost on write.** Only the value part of a changed line is replaced. Comments, blank lines, order, spacing, inline comments, line endings and the file's encoding (UTF-8, UTF-8 BOM, UTF-16) stay as they were. A key that isn't in the file yet is added to its own section. The file is written beside the original and then moved over it.
+- **Original copy.** `settings.ini.original` is made once, before LnwZaTH's first write. An older `settings.ini.lnwzath-backup` is renamed to it. If there was no file, a marker is stored and *Restore original* removes the file so the game makes a fresh one.
+- **Backups.** `data\<title id>\lnwzath-backups\settings-<time>.ini` is copied before every write (PLAY, Save, Restore). The newest `settings_backup_keep` (20) are kept.
+- **Buttons.** *Save changes* writes only the rows marked ●. *Reset* (on each row) puts that row back to its value in the original copy, or removes it if the original didn't have it. *Undo last change* puts the newest backup back and drops it, so pressing it again goes further back. *Restore original (all)* puts the original copy back (the current file is backed up first, so Undo can bring it back). *Reload* and *Open folder* do what they say. Unsaved rows are offered for saving when the window closes or PLAY is pressed.
+- `(not set)` means the key isn't in the file. `default` means the game's own value.
+
+## Performance mode
+
+**Auto / CPU-saver / Balanced / GPU-max**, on the main tab (or `-PerfMode`, `perf_mode=`). Honest semantics: **no setting can move the CPU's draw preparation onto the GPU.**
+
+| Mode | What it changes |
+|---|---|
+| CPU-saver | Cuts draws and CPU work per frame: `object_detail_distance 0.75`, `grass_lod 0.5`, `shadow_grass_shadows low`, `shadow_long_shadows off`, `local_shadow_quality`, `reflection_quality` and `mirror_quality` medium, `vehicle_hd_count 2`. Also 4 compile workers and Above-normal priority, if those are left on auto/normal. |
+| Balanced | The game's own values. Keys a mode changed go back to the original file's values (unless F10 changed them since). |
+| GPU-max | Spends spare GPU time on picture: `texture_detail full`, `texture_distance_all 1.5`, ultra volumetrics and soft shadows, RT sun and local shadows high. For CPU-bound runs, where the CPU sets the FPS anyway. |
+| Auto | Reads the last analysed session. CPU-bound with GPU < 75% busy picks GPU-max; CPU-bound with a busy GPU picks CPU-saver; GPU-bound picks Balanced (and suggests a lower preset); holding the cap with GPU < 70% picks GPU-max. It also suggests a Max FPS (the real cap that held × frame generation, button **Use FPS**) and shows why. |
+
+The mode keys are on the engine's *Untested* page: the game reads them, but their effect isn't verified. They're written with the same rules as the launcher choices (only on change, F10 changes kept, backups first).
+
+## CPU
+
+The header shows the CPU, cores/threads and RAM. The **CPU & verdict** tab shows the last session's verdict (*CPU / draw-call bound*, *GPU bound*, *holding the cap*, *mixed*) with the share of seconds for each, and the CPU options. Only engine options that exist are offered:
+
+| Option | Engine | Where |
+|---|---|---|
+| Shader-compile workers 2–8 | `LARP_PRELOAD_THREADS` | `engine/crates/larp-gpu/src/pipeline/make.rs` (worker count; the AMD cap of 8 applies only to the default, so the launcher clamps to 8 and to the engine's RAM cap) |
+| Game thread placement | `LARP_CORES` = fast / ccd / title / free | `engine/crates/larp-hle/src/modules/placement.rs` |
+| DirectStorage workers | `LARP_DSTORAGE_WORKERS` | `engine/crates/larp-hle/src/modules/dstorage.rs` |
+| Faster first compile | `LARP_PIPELINE_HOLD_PRIORITY=normal` | `engine/crates/larp-gpu/src/pipeline/make.rs` |
+| Process priority Normal / Above normal / High | Windows priority class, set by the launcher on `LnwZaTH.exe` once it starts | `LnwZaTH.ps1` |
+
 ## RX 9060 XT 16 GB tuning
 
 | Preset | Console profile | FSR scale | Notes |
@@ -124,6 +159,8 @@ use the newest AMD Software: Adrenalin Edition driver, and keep the game on an N
 LnwZaTH.cmd            double-click to play (window or -NoGui)
 LnwZaTH.ps1            the launcher
 LnwZaTH-Analyze.ps1    performance-session analyzer
+LnwZaTH-Settings.ps1   settings.ini reader/writer, backups, restore
+LnwZaTH.settings-catalog.txt   every settings.ini option (generated)
 LnwZaTH.default.ini    default settings (your copy: LnwZaTH.ini, not committed)
 build-LnwZaTH.cmd      builds engine\ into bin\
 assets\                images

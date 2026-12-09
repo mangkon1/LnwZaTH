@@ -1,0 +1,110 @@
+; LnwZaTH settings catalog: the options of data\<title id>\settings.ini, generated from
+; engine/crates/larp-game/src/settings.rs (SETTINGS) and the [layer] keys of settings/file.rs.
+; section|key|label|values (comma separated; empty = free text)|env var that overrides it|about
+; Every key also accepts "default" (the game's own value). Keys not listed here are still editable (Advanced tab).
+picture|language|Language|en,de,fr,pl,tr,zh-CN,zh-TW,es,pt-BR,ru,it|LARP_LANGUAGE|Display language for the menu, performance overlay and advisor. Takes effect immediately.
+picture|resolution|Resolution|3840x2160,5120x1440,3440x1440,2560x1440,1920x1080,1664x936,1280x720|LARP_RESOLUTION|Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).
+picture|frame_rate|Frame-rate cap|30,40,60,90,120,144,240|LARP_FRAME_RATE|Frames a second the title aims for: the frame interval it asks for and the least step of its game clock.
+picture|upscaler|Upscaler|off,dlss,fsr,dittosr|LARP_UPSCALER|What upscales the picture: NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside larp.exe, or LARP_DITTOSR_PATH), in place of the title's own, which renders at two thirds of the output size (off).
+picture|upscaler_mode|Upscaler mode|native,ultra quality,quality,balanced,performance,ultra performance|LARP_UPSCALER_SCALE|Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.
+picture|upscaler_sharpening|Upscaler sharpening|off,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1|LARP_SHARPENING|Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. DittoSR sharpens by its own dittosr.ini (sharpness). The title's own sharpening never runs with an upscaler.
+picture|hud_placement|HUD placement|centered,screen edges|LARP_HUD_PLACEMENT|Experimental radar placement on native ultrawide output.
+picture|hud_scale|HUD scale|50%,75%,100%,125%,150%|LARP_HUD_SCALE|Experimental radar size, anchored at the bottom left.
+picture|exposure|Exposure (EV)|-2.0,-1.5,-1.0,-0.75,-0.5,-0.25,0.0,+0.25,+0.5,+0.75,+1.0,+1.5,+2.0|LARP_EXPOSURE|Live brightness offset in EV for the finished picture (-2.0 to +2.0 EV). Works immediately without restarting.
+picture|frame_generation|Frame generation|off,2x,3x,4x,5x,6x|LARP_FRAME_GENERATION|Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.
+picture|frame_generator|Frame generator|dlss,fsr,mvfg,ditto|LARP_FRAME_GENERATOR|What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.
+picture|reflex|NVIDIA Reflex|off,on,boost|LARP_REFLEX|The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.
+picture|antilag2|AMD Anti-Lag 2|off,on|LARP_ANTILAG2|The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. AMD cards. Off by itself while frame generation runs.
+picture|texture_detail|Texture detail|full,1 level down,2 levels down|LARP_TEXTURE_DETAIL|Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).
+picture|nvapi_cvv|NVAPI CPU-Visible VRAM (CVV)|off,on|LARP_CVV|Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.
+picture|first_person|First-person view|off,on|LARP_FIRST_PERSON|The view from the character's eyes, on foot and driving (the title has it, no control of its reaches it). F7 switches it too. Game build 1.0.2.1 only.
+picture|scaling_mode|Render scale (title's)|1/1,1/2,2/3,3/4,4/5,5/6,7/8,9/10,11/12,14/15,29/30||The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.
+picture|taa|Temporal anti-aliasing|0,1,2||The title's temporal anti-aliasing: 0 turns it off, above 0 on. Under DLSS, FSR and DittoSR the title already runs its FidelityFX path instead of its own TAA2 pass, so leave it at default (the title's own value).
+picture|motion_blur|Motion blur|off,on||The title's motion blur.
+picture|motion_blur_limit|Motion blur limit|4,8,12,16,24,32||Longest blur, the limit of the motion blur's length (the title's default is 16).
+picture|motion_blur_scale|Motion blur scale|0.25,0.5,0.75,1,1.5,2||Strength of the motion blur, a factor on its length (the title's default is 1).
+picture|gamma|Gamma|0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30||The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).
+picture|sync_interval|Sync interval|1,2,3,4||Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.
+untested|desired_fps|Desired frame rate|30,40,60||A frame rate the title keeps beside the cap; no reader of it was found.
+untested|directional_shadow_quality|Sun shadow quality|low,medium,high,ultra||Quality of the sun's shadows.
+untested|global_illumination_quality|Global illumination quality|low,medium,high,ultra||Quality of the global illumination.
+untested|graphics_quality_preset|Graphics quality preset|0,1,2,3||The title's graphics preset number; no reader of it was found.
+untested|lighting_quality|Lighting quality|low,medium,high,ultra||Quality of the lighting.
+untested|local_shadow_quality|Local shadow quality|low,medium,high,ultra||Quality of the shadows of local lights.
+untested|mirror_quality|Mirror quality|low,medium,high,ultra||Quality of mirror reflections.
+untested|particle_quality|Particle quality|low,medium,high,ultra||Quality of particles.
+untested|reflection_quality|Reflection quality|low,medium,high,ultra||Quality of reflections.
+untested|subsurface_scatter_quality|Subsurface scattering|low,medium,high,ultra||Quality of subsurface scattering (skin and the like).
+untested|tessellation|Tessellation|low,medium,high,ultra||Tessellation level.
+untested|texture_quality|Texture quality|low,medium,high,ultra||Texture quality; no reader of it was found.
+untested|volumetrics_quality|Volumetrics quality|low,medium,high,ultra||Quality of volumetric effects (fog, light shafts).
+untested|water_quality|Water quality|low,medium,high,ultra||Quality of water.
+untested|async_compute_enabled|Asynchronous compute|off,on||Lets the title run work on its asynchronous compute queue.
+untested|alpha_transmission|Light through thin surfaces|low,medium,high,ultra||Quality of light through thin surfaces (leaves, cloth).
+untested|bvh_quality|Ray-tracing structure quality|low,medium,high,ultra||Quality of the ray-tracing structures.
+untested|damage_models_enabled|Damage models|off,on||Damage models of vehicles and objects.
+untested|decal_quality|Decal quality|low,medium,high,ultra||Quality of decals.
+untested|decoration_texture_shift|Decoration texture shift|0,1,2,3||Resolution of decoration textures, as a power-of-two shift down.
+untested|deepsurface_quality|Deep surface quality|low,medium,high,ultra||Quality of deep surfaces (snow, mud, sand that deforms).
+untested|directional_screen_space_shadow_quality|Sun screen-space shadows|0,1,2,3||Quality of the sun's screen-space shadows.
+untested|fur_display_quality|Fur display quality|low,medium,high,ultra||Quality of fur.
+untested|grass_lod|Grass detail distance|0.25,0.5,0.75,1,1.5,2,4||Distance scale of grass detail.
+untested|hair_gpu_memory_budget|Hair memory budget|low,medium,high,ultra||Memory budget of hair on the card.
+untested|hair_simulation_quality|Hair simulation quality|low,medium,high,ultra||Quality of the hair simulation.
+untested|object_detail_distance|Object detail distance|0.25,0.5,0.75,1,1.5,2,4||Distance scale of object detail.
+untested|texture_distance_all|Texture distance, all|0.25,0.5,0.75,1,1.5,2,4||Texture detail distance scale, all textures.
+untested|texture_distance_high_mat|Texture distance, high mat.|0.0625,0.125,0.1875,0.25,0.375,0.5,1||Texture detail distance scale, high-detail materials.
+untested|texture_distance_medium_mat|Texture distance, medium mat.|0.125,0.25,0.375,0.5,0.75,1,2||Texture detail distance scale, medium-detail materials.
+untested|texture_distance_low_mat|Texture distance, low mat.|0.25,0.5,0.75,1,1.5,2,4||Texture detail distance scale, low-detail materials.
+untested|texture_distance_buildings|Texture distance, buildings|0.25,0.5,0.75,1,1.5,2,4||Texture detail distance scale, buildings.
+untested|texture_distance_objects|Texture distance, objects|0.25,0.5,0.75,1,1.5,2,4||Texture detail distance scale, objects.
+untested|texture_distance_hd_models|Texture distance, HD models|0.25,0.5,0.75,1,1.5,2,4||Texture detail distance scale, high-detail models.
+untested|texture_distance_lone_hd|Texture distance, lone HD|0.25,0.5,0.75,1,1.5,2,4||Texture detail distance scale, high-detail models without a parent.
+untested|texture_distance_distant|Texture distance, distant|0.5,1,1.5,2,3,4,8||Texture detail distance scale, distant models.
+untested|texture_distance_far_1|Texture distance, far 1|1,2,3,4,6,8,16||Texture detail distance scale, far models, level 1.
+untested|texture_distance_far_2|Texture distance, far 2|2,4,6,8,12,16,32||Texture detail distance scale, far models, level 2.
+untested|texture_distance_far_3|Texture distance, far 3|4,8,12,16,24,32,64||Texture detail distance scale, far models, level 3.
+untested|texture_distance_far_4|Texture distance, far 4|8,16,24,32,48,64,128||Texture detail distance scale, far models, level 4.
+untested|small_cull_threshold|Small object cull size|0,0.5,1,2,4||Size under which small objects are not drawn.
+untested|texture_upgrades_a_frame|Texture upgrades a frame|1,2,5,10,20,40||Texture detail upgrades the streamer makes a frame at most.
+untested|texture_streaming_quality|Texture streaming quality|low,medium,high,ultra||Quality of texture streaming.
+untested|lens_flares_screen_res_div_exponent|Lens flare resolution shift|0,1,2,3,4||Resolution of lens flares, as a power-of-two division of the screen.
+untested|people_texture_limit|People texture limit|low,medium,high,ultra||Highest texture quality of people.
+untested|people_props_texture_limit|People props texture limit|low,medium,high,ultra||Highest texture quality of people's props.
+untested|pom_quality|Parallax occlusion quality|low,medium,high,ultra||Quality of parallax occlusion mapping.
+untested|rt_directional_shadows|Ray-traced sun shadows|low,medium,high,ultra||Ray-traced shadows of the sun.
+untested|rt_local_shadows|Ray-traced local shadows|low,medium,high,ultra||Ray-traced shadows of local lights.
+untested|rt_lod_light_shadows|Ray-traced distant lights|off,on||Ray-traced shadows of distant lights.
+untested|rt_dynamic_shadows|Ray-traced moving shadows|off,on||Ray-traced shadows of moving objects.
+untested|shadow_alpha_shadow_quality|See-through shadow quality|low,medium,high,ultra||Quality of shadows of see-through surfaces.
+untested|shadow_alpha_tinted_shadows|Tinted see-through shadows|off,on||Tinted shadows of see-through surfaces.
+untested|shadow_grass_shadows|Grass shadows|low,medium,high,ultra||Quality of grass shadows.
+untested|shadow_long_shadows|Long shadows|off,on||Long shadows.
+untested|shadow_particle_shadows|Particle shadows|off,on||Shadows of particles.
+untested|shadow_soft_shadows|Soft shadows|low,medium,high,ultra||Soft shadows.
+untested|sharpen_intensity|Sharpening strength (adv.)|0,0.25,0.5,0.75,1,1.25,1.5,2||A second sharpening strength, of the advanced part; no reader of it was found.
+untested|ssro_sample_count|Screen-space samples|1,2,4,8||Samples of the screen-space reflection and occlusion.
+untested|transfer_queues_enabled|Transfer queues|off,on||Lets the title use its transfer queues.
+untested|tree_quality|Tree quality|low,medium,high,ultra||Quality of trees.
+untested|tree_tessellation_enabled|Tree tessellation|off,on||Tessellation of trees.
+untested|imposter_quality|Imposter quality|low,medium,high,ultra||Quality of imposters (flat stand-ins for distant objects).
+untested|vehicle_lod_bias|Vehicle detail bias|-1,-0.5,0,0.5,1||Detail bias of vehicles.
+untested|vehicle_texture_limit|Vehicle texture limit|low,medium,high,ultra||Highest texture quality of vehicles.
+untested|vehicle_hd_count|High-detail vehicles|0,1,2,3,4,6,8||Vehicles in high detail at once.
+untested|volumetrics_lighting_quality|Volumetric lighting quality|low,medium,high,ultra||Quality of the lighting of volumetric effects.
+untested|volumetrics_raymarch_resolution_unclamped|Volumetric full resolution|off,on||Ray marching of volumetric effects at an unclamped resolution.
+untested|water_lighting_quality|Water lighting quality|low,medium,high,ultra||Quality of the lighting of water.
+untested|water_reflection_res_x|Water reflection width|256,512,1024,2048||Width of the water reflection.
+untested|water_reflection_res_y|Water reflection height|128,256,512,1024||Height of the water reflection.
+untested|water_reflection_ssr|Water screen-space reflection|off,on||Screen-space reflections on water.
+untested|water_simulation_quality|Water simulation quality|low,medium,high,ultra||Quality of the water simulation.
+untested|water_surface_wave_sim_quality|Water wave simulation|low,medium,high,ultra||Quality of the water surface wave simulation.
+untested|water_tessellation_quality|Water tessellation|low,medium,high,ultra||Tessellation of water.
+untested|weapon_texture_limit|Weapon texture limit|low,medium,high,ultra||Highest texture quality of weapons.
+untested|world_height_shadow_quality|Height-map shadow quality|0,1,2,3||Quality of the world height-map shadows.
+untested|map_msaa|Map multisampling|off,on||Multisampling of the map.
+untested|vrs_enabled|Variable-rate shading|off,on||Variable-rate shading.
+untested|timecycle_quality|Time-of-day quality|low,medium,high,ultra||Quality of the time-of-day effects.
+untested|texture_level_bias|Texture level bias|-2,-1,-0.5,0,0.5,1||Texture level bias added by hand (below 0 sharper, above 0 blurrier).
+layer|pipeline_cache_dir|Pipeline cache folder||LARP_PIPELINE_CACHE_DIR|Where compiled pipelines are kept (a folder path); default = the cache folder.
+layer|keep_graphics_pipelines|Keep graphics pipelines in RAM|off,on|LARP_KEEP_GRAPHICS_PIPELINES|Only for PCs with 64 GB of RAM or more.

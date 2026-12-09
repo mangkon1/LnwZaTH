@@ -158,5 +158,21 @@ if ($tips -eq 0) { Tip 'Nothing stands out. Current settings are a good balance.
 Say ''
 Say ("Files: {0}" -f $Session)
 
+# One-line verdict for the launcher (status bar and CPU tab).
+$shares = [ordered]@{ cap = (100 * $capped / $n); gpu = (100 * $gpuBound / $n); cpu = (100 * $cpuBound / $n) }
+$top = ($shares.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1)
+$verdict = if ($top.Value -lt 50) { 'mixed' } else { $top.Key }
+$verdictText = switch ($verdict) {
+    'cpu' { 'CPU / draw-call bound' } 'gpu' { 'GPU bound' } 'cap' { 'Holding the FPS cap' } default { 'Mixed CPU / GPU limits' }
+}
+for ($i = 0; $i -lt $out.Count; $i++) { if ($out[$i].StartsWith('Limited by')) { $out.Insert($i + 1, ("VERDICT   : {0}" -f $verdictText).ToUpperInvariant()); break } }
+$json = [ordered]@{
+    schema = 'lnwzath-analysis-1'; session = $name; verdict = $verdict; verdict_text = $verdictText
+    cap_pct = [math]::Round($shares.cap); gpu_pct = [math]::Round($shares.gpu); cpu_pct = [math]::Round($shares.cpu)
+    real_fps = [math]::Round($fpsAvg, 1); shown_fps = [math]::Round($shownAvg, 1); low_1pct_fps = [math]::Round($low1, 1)
+    cap = $cap; draws_avg = [math]::Round($draws); cpu_ms = [math]::Round($cpu, 2); gpu_busy_pct = $(if ([double]::IsNaN($busy)) { $null } else { [math]::Round($busy) })
+    tips = $tips
+}
+try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.json'), ($json | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) } catch { }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.txt'), (($out -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch { }
 return $out.ToArray()

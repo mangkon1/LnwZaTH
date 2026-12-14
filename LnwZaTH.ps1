@@ -1318,12 +1318,66 @@ function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
     $as = Get-CpuAssist $c $cpu $gpu
     $ap = Get-AssistPlan $as $c['max_fps'] $c['fps_mode'] $c['frame_generation'] $c['fg_engine'] $rk
     if ($ap) { $plan = $ap }
-    $upsText = '{0} {1}' -f $(if ($ups -eq 'dlss') { 'DLSS' } else { 'FSR' }), (Get-Culture).TextInfo.ToTitleCase([string]$p.Scale)
-    $fps = if ($plan.Multiplier -gt 1) { T 'exp.fps_fg' $plan.FrameRate $plan.Multiplier ([int]$plan.FrameRate * [int]$plan.Multiplier) } else { T 'exp.fps' $plan.FrameRate }
+    $upsName = if ($ups -eq 'dlss') { 'DLSS' } else { 'FSR' }
+    # Picture quality in plain words: FSR "Performance" is the lightest picture, "Quality" the sharpest.
+    # Picture level 0..3: the upscaler mode, plus the console profile on NVIDIA (the balanced and
+    # quality presets both use DLSS Quality; quality runs the Series X profile with more detail).
+    $lvl = switch ([string]$p.Scale) { 'quality' { 2 } 'balanced' { 1 } default { 0 } }
+    if ($lvl -eq 2 -and $p.Profile -eq 'series-x') { $lvl = 3 }
+    $qualityWord = switch ($lvl) { 3 { T 'exp.q_sharp' } 2 { T 'exp.q_high' } 1 { T 'exp.q_good' } default { T 'exp.q_light' } }
+    $upsText = "$upsName " + [string]$p.Scale
+    $upsRank = $lvl
+    $total = [int]$plan.FrameRate * [math]::Max(1, [int]$plan.Multiplier)
+    $fps = if ($plan.Multiplier -gt 1) { T 'exp.fps_upto' $total } else { T 'exp.fps' $plan.FrameRate }
+    $fgText = if ($plan.Multiplier -gt 1) { T 'exp.fg_on' ([string]$plan.Multiplier) } else { T 'exp.fg_off' }
     $res = if ($c['resolution'] -eq '4k') { '4K' } else { $c['resolution'] }
     $dot = [string][char]0x00B7
-    $line2 = $fps; if ($as.Active) { $line2 = "$fps  $dot  " + (T 'exp.cpu_assist') }
-    return @{ Line1 = "$res  $dot  $upsText"; Line2 = $line2; Preset = $rk; Plan = $plan }
+    $line1 = "$fps  $dot  $fgText"; if ($as.Active) { $line1 = "$line1  $dot  " + (T 'exp.cpu_assist') }
+    $line2 = if ($qualityWord) { "$res  $dot  $qualityWord" } else { "$res  $dot  $upsText" }
+    return @{ Line1 = $line1; Line2 = $line2; Preset = $rk; Plan = $plan; TotalFps = $total; UpsRank = $upsRank; ResH = $(if ($res -eq '4K') { 2160 } else { [int]($res -replace '\D', '') }) }
+}
+
+# The cards to show: experiences whose effective settings are identical on this PC become one
+# card (Tag = its members, Exp = the one it applies). Returns groups in display order, each
+# @{ Exps = @(); Exp; Title; Desc; Rec; Locked; Reason }. Titles come from the real results:
+# the fastest card is "Smoothest", the sharpest picture "Best looking".
+function Get-ExperienceGroups($cfg, $gpu, $guard, $cpu) {
+    $rec = Get-RecommendedExperience $gpu $guard
+    $groups = New-Object System.Collections.ArrayList
+    foreach ($x in $Experiences) {
+        $sm = Get-ExperienceSummary $x $cfg $gpu $guard $cpu
+        # Merge on what the card shows: hidden preset / perf_mode differences alone do not
+        # make a different choice for the player.
+        $same = @($groups | Where-Object { $_.Vis -eq ('{0}|{1}' -f $sm.Line1, $sm.Line2) }) | Select-Object -First 1
+        if ($same) { $same.Exps = @($same.Exps) + $x; continue }
+        [void]$groups.Add(@{ Exps = @($x); Vis = ('{0}|{1}' -f $sm.Line1, $sm.Line2); Sum = $sm; Title = ('exp.' + $x); Desc = ('exp.' + $x + '_desc') })
+    }
+    $locked = [bool]($guard -and $guard.Preset -eq 'lowend')
+    if ($groups.Count -eq 1) {
+        $g0 = $groups[0]; $g0.Title = 'exp.for_pc'; $g0.Desc = 'exp.for_pc_desc'; $g0.Locked = $locked
+        if ($locked) { $g0.Reason = if ($guard.Level -eq 'unsupported') { 'exp.locked_unsupported' } else { 'exp.locked_weak' } }
+        elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $g0.Reason = 'exp.same_8gb' }
+        else { $g0.Reason = 'exp.same_all' }
+    } elseif ($groups.Count -gt 1) {
+        # Fastest = most FPS; sharpest = quality level, then output size. A merged card takes the
+        # name of what it is, a single card keeps its own name.
+        $fast = @($groups | Sort-Object @{ e = { $_.Sum.TotalFps }; Descending = $true }, @{ e = { $_.Sum.UpsRank } })[0]
+        $sharp = @($groups | Sort-Object @{ e = { $_.Sum.UpsRank }; Descending = $true }, @{ e = { $_.Sum.ResH }; Descending = $true }, @{ e = { -$_.Sum.TotalFps }; Descending = $true })[0]
+        $fpsDiffer = (@($groups | ForEach-Object { $_.Sum.TotalFps } | Select-Object -Unique).Count -gt 1)
+        $picDiffer = (@($groups | ForEach-Object { '{0}|{1}' -f $_.Sum.UpsRank, $_.Sum.ResH } | Select-Object -Unique).Count -gt 1)
+        foreach ($gr in $groups) {
+            if (@($gr.Exps).Count -lt 2) { continue }
+            if ($fpsDiffer -and $gr.Sum.TotalFps -eq $fast.Sum.TotalFps) { $gr.Title = 'exp.smooth'; $gr.Desc = 'exp.smooth_desc' }
+            elseif ($picDiffer -and $gr.Sum.UpsRank -eq $sharp.Sum.UpsRank -and $gr.Sum.ResH -eq $sharp.Sum.ResH) { $gr.Title = 'exp.quality'; $gr.Desc = 'exp.quality_desc' }
+            elseif ($fpsDiffer) { $gr.Title = 'exp.quality'; $gr.Desc = 'exp.quality_desc' }
+            else { $gr.Title = 'exp.balanced'; $gr.Desc = 'exp.balanced_desc' }
+        }
+    }
+    foreach ($gr in $groups) {
+        $gr.Rec = ($rec -in $gr.Exps)
+        $gr.Exp = if ($gr.Rec) { $rec } elseif ('balanced' -in $gr.Exps) { 'balanced' } else { $gr.Exps[0] }
+    }
+    return , @($groups)
 }
 
 # Advanced window: the round-6 launcher, kept whole behind one button. Its first tab is the manual
@@ -2016,30 +2070,49 @@ function Show-Launcher($cfg, $gpu) {
     for ($i = 0; $i -lt 3; $i++) {
         # A Button (not a Panel): it takes the keyboard (Tab, Enter, Space) and screen readers; Paint draws the card.
         $pn = New-Object System.Windows.Forms.Button; $pn.FlatStyle = 'Flat'; $pn.FlatAppearance.BorderSize = 0; $pn.UseVisualStyleBackColor = $false; $pn.Text = ''
-        $pn.Location = & $Pt (28 + $i * 274) 316; $pn.Size = & $Sz 256 140; $pn.Cursor = 'Hand'; $pn.Tag = $Experiences[$i]
+        $pn.Location = & $Pt (28 + $i * 274) 316; $pn.Size = & $Sz 256 140; $pn.Cursor = 'Hand'; $pn.Tag = $null
         $pn.BackColor = $Theme.Card
         $pn.Add_Paint({ param($ctl, $ev)
+                $gr = $ctl.Tag; if (-not $gr) { return }
                 $k = $script:UiK; $g = $ev.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
-                $exp = [string]$ctl.Tag; $on = ($cfg['experience'] -eq $exp); $hover = ($script:hoverCard -eq $exp)
+                $on = ($cfg['experience'] -in $gr.Exps); $hover = ($script:hoverCard -and $script:hoverCard -eq $gr)
                 $bg = if ($on) { $Theme.Sel } elseif ($hover) { $Theme.CardHi } else { $Theme.Card }
                 $br = New-Object System.Drawing.SolidBrush($bg); $g.FillRectangle($br, $ctl.ClientRectangle); $br.Dispose()
                 $pw = if ($on) { [single](2 * $k) } else { [single]1 }
                 $pen = New-Object System.Drawing.Pen($(if ($on) { $Theme.Accent } else { $Theme.Line }), $pw)
                 $g.DrawRectangle($pen, [int]($pw / 2), [int]($pw / 2), $ctl.Width - [int]$pw, $ctl.Height - [int]$pw); $pen.Dispose()
                 if ($ctl.Focused -and $ctl.ShowFocusCues) { $fp = New-Object System.Drawing.Pen($Theme.Accent2, [single]1); $fp.DashStyle = 'Dot'; $g.DrawRectangle($fp, [int](5 * $k), [int](5 * $k), $ctl.Width - [int](11 * $k), $ctl.Height - [int](11 * $k)); $fp.Dispose() }
+                $flags = [System.Windows.Forms.TextFormatFlags]'Left, WordBreak, NoPrefix, EndEllipsis'
+                if ($script:expGroups.Count -eq 1) {
+                    # One card for this PC: wide, centred text block, a check mark, the reason.
+                    $pillTxt = if ($gr.Locked) { T 'exp.locked' } else { T 'exp.recommended' }
+                    $pillSize = [System.Windows.Forms.TextRenderer]::MeasureText($pillTxt, $Fonts.Tiny)
+                    $pr = New-Object System.Drawing.Rectangle(($ctl.Width - $pillSize.Width - [int](28 * $k)), [int](12 * $k), ($pillSize.Width + [int](12 * $k)), ($pillSize.Height + [int](4 * $k)))
+                    $bx = [int](24 * $k); $by = [int](20 * $k); $bs = [int](26 * $k)
+                    $br = New-Object System.Drawing.SolidBrush($Theme.Accent); $g.FillEllipse($br, $bx, $by, $bs, $bs); $br.Dispose()
+                    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::White, [single](2.2 * $k))
+                    $g.DrawLines($pen, @((New-Object System.Drawing.Point(($bx + [int](7 * $k)), ($by + [int](13 * $k)))), (New-Object System.Drawing.Point(($bx + [int](11 * $k)), ($by + [int](17 * $k)))), (New-Object System.Drawing.Point(($bx + [int](19 * $k)), ($by + [int](9 * $k)))))); $pen.Dispose()
+                    $tx = [int](64 * $k); $tw = $ctl.Width - $tx - [int](24 * $k)
+                    [System.Windows.Forms.TextRenderer]::DrawText($g, (T $gr.Title), $Fonts.CardTitle, (New-Object System.Drawing.Rectangle($tx, [int](16 * $k), ($tw - $pillSize.Width - [int](20 * $k)), [int](30 * $k))), $Theme.Fg, $flags)
+                    $br = New-Object System.Drawing.SolidBrush($Theme.Accent); $g.FillRectangle($br, $pr); $br.Dispose()
+                    [System.Windows.Forms.TextRenderer]::DrawText($g, $pillTxt, $Fonts.Tiny, $pr, [System.Drawing.Color]::White, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, NoPrefix')
+                    if ($gr.Reason) { [System.Windows.Forms.TextRenderer]::DrawText($g, (T $gr.Reason $gpu.Name), $Fonts.Small, (New-Object System.Drawing.Rectangle($tx, [int](50 * $k), $tw, [int](36 * $k))), $Theme.Muted, $flags) }
+                    $sm = $script:expSummary[$gr.Exp]
+                    if ($sm) { [System.Windows.Forms.TextRenderer]::DrawText($g, "$($sm.Line1)    $dot    $($sm.Line2)", $Fonts.Seg, (New-Object System.Drawing.Rectangle($tx, [int](92 * $k), $tw, [int](26 * $k))), $Theme.Fg, $flags) }
+                    return
+                }
                 # radio mark
                 $r = [int](14 * $k); $rx = [int](16 * $k); $ry = [int](17 * $k)
                 $pen = New-Object System.Drawing.Pen($(if ($on) { $Theme.Accent } else { $Theme.Muted }), [single](1.5 * $k)); $g.DrawEllipse($pen, $rx, $ry, $r, $r); $pen.Dispose()
                 if ($on) { $br = New-Object System.Drawing.SolidBrush($Theme.Accent); $g.FillEllipse($br, $rx + [int](3.5 * $k), $ry + [int](3.5 * $k), $r - [int](7 * $k), $r - [int](7 * $k)); $br.Dispose() }
-                $flags = [System.Windows.Forms.TextFormatFlags]'Left, WordBreak, NoPrefix, EndEllipsis'
-                [System.Windows.Forms.TextRenderer]::DrawText($g, (T ('exp.' + $exp)), $Fonts.CardTitle, (New-Object System.Drawing.Rectangle([int](38 * $k), [int](10 * $k), [int](210 * $k), [int](28 * $k))), $Theme.Fg, $flags)
-                [System.Windows.Forms.TextRenderer]::DrawText($g, (T ('exp.' + $exp + '_desc')), $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](42 * $k), [int](226 * $k), [int](40 * $k))), $Theme.Muted, $flags)
-                $sm = $script:expSummary[$exp]
+                [System.Windows.Forms.TextRenderer]::DrawText($g, (T $gr.Title), $Fonts.CardTitle, (New-Object System.Drawing.Rectangle([int](38 * $k), [int](10 * $k), [int](210 * $k), [int](28 * $k))), $Theme.Fg, $flags)
+                [System.Windows.Forms.TextRenderer]::DrawText($g, (T $gr.Desc), $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](42 * $k), [int](226 * $k), [int](40 * $k))), $Theme.Muted, $flags)
+                $sm = $script:expSummary[$gr.Exp]
                 if ($sm) {
                     [System.Windows.Forms.TextRenderer]::DrawText($g, $sm.Line1, $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](86 * $k), [int](226 * $k), [int](20 * $k))), $(if ($on) { $Theme.Fg } else { $Theme.Muted }), $flags)
                     [System.Windows.Forms.TextRenderer]::DrawText($g, $sm.Line2, $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](106 * $k), [int](226 * $k), [int](20 * $k))), $(if ($on) { $Theme.Fg } else { $Theme.Muted }), $flags)
                 }
-                if ($exp -eq $script:recommended) {
+                if ($gr.Rec) {
                     $txt = T 'exp.recommended'
                     $pillSize = [System.Windows.Forms.TextRenderer]::MeasureText($txt, $Fonts.Tiny)
                     $pr = New-Object System.Drawing.Rectangle(($ctl.Width - $pillSize.Width - [int](22 * $k)), [int](8 * $k), ($pillSize.Width + [int](12 * $k)), ($pillSize.Height + [int](4 * $k)))
@@ -2047,10 +2120,11 @@ function Show-Launcher($cfg, $gpu) {
                     [System.Windows.Forms.TextRenderer]::DrawText($g, $txt, $Fonts.Tiny, $pr, [System.Drawing.Color]::White, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, NoPrefix')
                 }
             })
-        $pn.Add_MouseEnter({ param($ctl) $script:hoverCard = [string]$ctl.Tag; $ctl.Invalidate() })
-        $pn.Add_MouseLeave({ param($ctl) $script:hoverCard = ''; $ctl.Invalidate() })
+        $pn.Add_MouseEnter({ param($ctl) $script:hoverCard = $ctl.Tag; $ctl.Invalidate() })
+        $pn.Add_MouseLeave({ param($ctl) $script:hoverCard = $null; $ctl.Invalidate() })
         $pn.Add_Click({ param($ctl)
-                Set-Experience $cfg ([string]$ctl.Tag) $gpu $script:guard
+                $gr = $ctl.Tag; if (-not $gr) { return }
+                Set-Experience $cfg ([string]$gr.Exp) $gpu $script:guard
                 try { Save-Ini $cfg } catch { }
                 & $refreshMain })
         $form.Controls.Add($pn); $cards += $pn
@@ -2096,7 +2170,25 @@ function Show-Launcher($cfg, $gpu) {
         foreach ($x in $Experiences) { try { $script:expSummary[$x] = Get-ExperienceSummary $x $cfg $gpu $script:guard $Cpu } catch { } }
         $custom = ($cfg['experience'] -eq 'custom')
         $customNote.Text = if ($custom) { T 'main.custom_note' } else { '' }
-        foreach ($pn in $cards) { $pn.AccessibleName = T ('exp.' + [string]$pn.Tag); $pn.Invalidate() }
+        # Cards: only the ones that run differently on this PC; laid out evenly.
+        $script:expGroups = @(Get-ExperienceGroups $cfg $gpu $script:guard $Cpu)
+        $nG = $script:expGroups.Count
+        $cw = switch ($nG) { 1 { 804 } 2 { 394 } default { 256 } }
+        $gap = switch ($nG) { 2 { 16 } default { 18 } }
+        # A saved choice that merged into another card: keep it, shown as that card.
+        if ($cfg['experience'] -in $Experiences) { foreach ($gr in $script:expGroups) { if ($cfg['experience'] -in $gr.Exps -and $cfg['experience'] -ne $gr.Exp) { $cfg['experience'] = $gr.Exp } } }
+        if ($nG -eq 1 -and $cfg['experience'] -ne 'custom' -and $cfg['experience'] -ne $script:expGroups[0].Exp) { Set-Experience $cfg $script:expGroups[0].Exp $gpu $script:guard }
+        for ($i = 0; $i -lt 3; $i++) {
+            $pn = $cards[$i]
+            if ($i -lt $nG) {
+                $gr = $script:expGroups[$i]; $pn.Tag = $gr; $pn.Visible = $true
+                $pn.Location = & $Pt (28 + $i * ($cw + $gap)) 316; $pn.Size = & $Sz $cw 140
+                $pn.AccessibleName = T $gr.Title; $pn.Cursor = if ($nG -eq 1) { 'Default' } else { 'Hand' }
+            } else { $pn.Tag = $null; $pn.Visible = $false }
+            $pn.Invalidate()
+        }
+        $cap2Key = if ($nG -eq 1) { 'main.step_experience_one' } else { 'main.step_experience' }
+        if ($cap2.Text -ne (T $cap2Key)) { $cap2.Text = T $cap2Key }
         # Health: the one most important thing, in plain words, with a fix where there is one.
         $exe = Find-Exe
         $script:healthFix = 'pccheck'

@@ -68,3 +68,24 @@ backup / undo / restore all, all keys, CPU), without its own PLAY button.
   languages and its tabs, a manual change to 60 FPS turns the main window to Custom, a card click
   returns to automatic, import dialog and folder picker, PC check; no entry in `launcher-error.txt`.
   The game was not started; nothing ran as administrator; no system setting was changed.
+
+## Follow-up (pt36u): "why 3 modes when the specs are all the same?"
+
+On the weak notebook all three cards showed "1080p · FSR Performance · 30 FPS". `Get-ExperienceGroups`
+now compares what each choice really runs (summary lines) and merges identical ones into one card.
+One card is shown wide as "Recommended for your PC", with a reason line; a weak or unsupported PC
+adds "Fixed". Summary lines now start with the frame rate and frame generation, then size and picture
+level. The picture level also tells the NVIDIA balanced and quality presets apart (both DLSS Quality;
+quality uses the Series X profile).
+
+Checked with the harness (simulated hardware, English and Thai):
+
+| PC | Cards |
+|---|---|
+| Intel UHD notebook (unsupported) | 1: Recommended for your PC, Fixed |
+| RTX 4070 + i5-9400F (guard: weak, under 8 threads) | 1: Recommended for your PC, Fixed |
+| RTX 3060 Ti 8 GB, 60 Hz | 1: Recommended for your PC |
+| RTX 3060 Ti 8 GB, 90 Hz | 2: Best looking (Smoothest + Best looking merged, 60 FPS), Balanced (90 FPS) |
+| RTX 4070 12 GB + i5-12600K, 144 Hz, 1440p | 3 distinct: 120 / 90 / 60 FPS, Good / Sharp / Sharpest picture |
+| RTX 4070 12 GB, 60 Hz, 1080p | 3 distinct by picture: Good / Sharp / Sharpest |
+| RX 9060 XT 16 GB, 4K screen | 3 distinct: 1440p lighter / 1440p good / 4K sharpest |

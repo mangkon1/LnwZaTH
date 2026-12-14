@@ -495,4 +495,19 @@ Manual settings. Changing anything here switches the main screen to Custom.
 Pick an experience card on the main screen to go back to automatic.
 "@
     'tab.manual' = 'Manual tuning'
+    'main.step_experience_one' = '2   Your setting'
+    'exp.for_pc' = 'Recommended for your PC'
+    'exp.for_pc_desc' = 'The settings that suit this PC best.'
+    'exp.locked' = 'Fixed'
+    'exp.locked_unsupported' = 'Your graphics card ({0}) is below the specs. Settings are fixed to the safest option.'
+    'exp.locked_weak' = 'This PC is below the recommended specs. Settings are fixed to the safest option.'
+    'exp.same_8gb' = 'On this PC the other choices would run the same, so there is only one.'
+    'exp.same_all' = 'On this PC every choice would run the same, so there is only one.'
+    'exp.fps_upto' = 'Up to {0} FPS'
+    'exp.fg_on' = 'Frame Gen {0}x'
+    'exp.fg_off' = 'No Frame Gen'
+    'exp.q_sharp' = 'Sharpest picture'
+    'exp.q_high' = 'Sharp picture'
+    'exp.q_good' = 'Good picture'
+    'exp.q_light' = 'Lighter picture'
 }

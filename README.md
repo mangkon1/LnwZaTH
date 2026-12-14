@@ -74,6 +74,20 @@ the high-performance GPU for the game, a light performance log. The card is save
 `experience=smooth|balanced|quality` in `LnwZaTH.ini`. Command-line options still win
 for one run.
 
+**No duplicate cards.** The launcher works out what each of the three choices would
+really run on this PC. Choices that come out the same are shown as one card, so two
+cards never look alike:
+- a PC the hardware guard calls weak or unsupported shows one wide card,
+  **Recommended for your PC** (แนะนำสำหรับเครื่องคุณ), marked *Fixed*, with the reason
+  (the graphics card or the PC is below the specs, so the settings are fixed to the safest option);
+- an 8 GB card on a 60 Hz screen also gets one card, because all three choices run the same;
+- on an 8 GB card with a 90 Hz screen, Smoothest and Best looking both give 60 FPS, so they share one card (two cards in all).
+
+Each card's first line is the frame rate and frame generation ("Up to 120 FPS · Frame Gen 3x",
+"30 FPS · No Frame Gen"), the second the output size and picture (Lighter / Good / Sharp /
+Sharpest picture). A merged card is named after what it gives: the highest frame rate is
+Smoothest, the best picture Best looking.
+
 **Advanced / ขั้นสูง** opens the round-6 window with everything else: manual tuning (Max
 FPS, preset, resolution, frame generation, toggles, performance mode, performance log,
 analyzer, PC check), the game settings editor with backup / undo / restore all to

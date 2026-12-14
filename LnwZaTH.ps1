@@ -1287,7 +1287,9 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     # session), spare GPU time into picture for Best looking on 16 GB cards.
     $v.perf_mode = switch ($exp) { 'smooth' { 'cpu-saver' } 'quality' { if ($gpu.VramGB -ge 16) { 'gpu-max' } else { 'balanced' } } default { 'auto' } }
     if ($weak) { $v.perf_mode = 'cpu-saver' }
-    $v.cpu_assist = 'auto'
+    # CPU-limited (few threads, supported GPU): CPU assist on; at start it applies the CPU-side
+    # cuts (crowd/traffic density, ...) and keeps the GPU picture.
+    $v.cpu_assist = if ($guard -and $guard.CpuLimited) { 'on' } else { 'auto' }
     $v.even_pacing = '1'; $v.antilag2 = $(if ($gpu.IsAmd) { '1' } else { '0' })
     $v.display_mode = 'borderless'; $v.lift_30fps = '0'
     $v.clear_cache_on_change = '1'; $v.set_gpu_preference = '1'
@@ -2169,7 +2171,9 @@ function Show-Launcher($cfg, $gpu) {
         $script:expSummary = @{}
         foreach ($x in $Experiences) { try { $script:expSummary[$x] = Get-ExperienceSummary $x $cfg $gpu $script:guard $Cpu } catch { } }
         $custom = ($cfg['experience'] -eq 'custom')
-        $customNote.Text = if ($custom) { T 'main.custom_note' } else { '' }
+        if ($custom) { $customNote.Text = T 'main.custom_note'; $customNote.ForeColor = $Theme.Warn }
+        elseif ($script:guard.CpuLimited) { $customNote.Text = T 'main.cpu_limited'; $customNote.ForeColor = $Theme.Muted }
+        else { $customNote.Text = '' }
         # Cards: only the ones that run differently on this PC; laid out evenly.
         $script:expGroups = @(Get-ExperienceGroups $cfg $gpu $script:guard $Cpu)
         $nG = $script:expGroups.Count

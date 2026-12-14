@@ -510,4 +510,7 @@ Pick an experience card on the main screen to go back to automatic.
     'exp.q_high' = 'Sharp picture'
     'exp.q_good' = 'Good picture'
     'exp.q_light' = 'Lighter picture'
+    'main.cpu_limited' = 'CPU is the limit on this PC. LnwZaTH eases the CPU load automatically and keeps the picture quality.'
+    'guard.cpu_low' = 'CPU with {0} cores / {1} threads: below 4 cores.'
+    'guard.cpu_old' = 'Very old CPU ({0}).'
 }

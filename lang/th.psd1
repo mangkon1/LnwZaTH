@@ -510,4 +510,7 @@ GPU: {5}  ({6} GB)
     'exp.q_high' = 'ภาพคม'
     'exp.q_good' = 'ภาพสวย'
     'exp.q_light' = 'ภาพเบาลง'
+    'main.cpu_limited' = 'เครื่องนี้ CPU เป็นตัวจำกัด LnwZaTH จะลดภาระ CPU ให้อัตโนมัติ โดยคงคุณภาพภาพไว้'
+    'guard.cpu_low' = 'CPU {0} คอร์ / {1} เธรด น้อยกว่า 4 คอร์'
+    'guard.cpu_old' = 'CPU รุ่นเก่ามาก ({0})'
 }

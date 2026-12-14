@@ -74,6 +74,16 @@ the high-performance GPU for the game, a light performance log. The card is save
 `experience=smooth|balanced|quality` in `LnwZaTH.ini`. Command-line options still win
 for one run.
 
+**Weak PCs and CPU-limited PCs.** The safest locked settings (low-end preset, 1080p,
+30 FPS, one card) are used only when the graphics card is unsupported or very weak, RAM is
+under 12 GB, or the CPU is truly low (under 4 cores, no AVX2, or a very old generation:
+before Intel 4th gen Core, AMD before Ryzen). A supported, strong GPU with a CPU under
+8 threads, such as an i5-9400F (6 cores / 6 threads) with an RTX 4070 12 GB, is
+**CPU-limited**, not weak: the three cards keep the GPU-side picture and differ as usual,
+CPU assist is on (frame generation over the cap the CPU holds, CPU-side cuts such as crowd
+and traffic density), and the main window says "CPU is the limit on this PC. LnwZaTH eases
+the CPU load automatically and keeps the picture quality."
+
 **No duplicate cards.** The launcher works out what each of the three choices would
 really run on this PC. Choices that come out the same are shown as one card, so two
 cards never look alike:

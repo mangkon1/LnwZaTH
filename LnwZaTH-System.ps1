@@ -122,6 +122,15 @@ function Get-MemoryInfo {
 # What the launcher does on a weak PC: a level (ok / weak / unsupported), the messages
 # to show (string-table keys + args) and the preset it suggests. Never blocks: the
 # user may always try.
+# Intel 1st-3rd gen Core (iX-xxx / iX-2xxx / iX-3xxx), Core 2, Pentium/Celeron of that age, AMD before Ryzen.
+function Test-VeryOldCpu($cpu) {
+    $n = [string]$cpu.Name
+    if ($n -match 'Core\(TM\)2|Core 2 ') { return $true }
+    if ($n -match 'i[3579]-([2-3]\d{3}|\d{3})[A-Z]*\b') { return $true }
+    if ($n -match '(Pentium|Celeron)' -and $n -match '\b(G[12]\d{3}|[2-4]\d{3}|[A-Z]\d{3}|\d{3})\b') { return $true }
+    if ($n -match 'AMD' -and $n -match 'Phenom|Athlon|FX-|A[468]-\d|Opteron|Sempron') { return $true }
+    return $false
+}
 function Get-HardwareGuard($gpu, $cpu) {
     $g = @{ Level = 'ok'; Msgs = New-Object System.Collections.ArrayList; Preset = '' }
     $raise = { param($lvl) if ($lvl -eq 'unsupported' -or ($lvl -eq 'weak' -and $g.Level -eq 'ok')) { $g.Level = $lvl } }
@@ -132,9 +141,15 @@ function Get-HardwareGuard($gpu, $cpu) {
     }
     if ($cpu.RamGB -gt 0 -and $cpu.RamGB -lt 12) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.ram_low', $cpu.RamGB)) }
     elseif ($cpu.RamGB -gt 0 -and $cpu.RamGB -lt 16) { [void]$g.Msgs.Add(@('guard.ram_16', $cpu.RamGB)) }
-    if ($cpu.Threads -gt 0 -and $cpu.Threads -lt 8) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.cpu_weak', $cpu.Cores, $cpu.Threads)) }
+    # A CPU with few threads is not a weak PC: with a supported GPU it is "CPU-limited" (CPU assist,
+    # frame generation and CPU-side cuts, GPU picture kept). Only a truly low CPU counts as weak:
+    # under 4 cores, no AVX2, or a very old generation (before Intel 4th gen Core / AMD Ryzen).
+    if ($cpu.Cores -gt 0 -and $cpu.Cores -lt 4) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.cpu_low', $cpu.Cores, $cpu.Threads)) }
     if (-not (Test-Avx2)) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.no_avx2')) }
+    if (Test-VeryOldCpu $cpu) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.cpu_old', $cpu.Name)) }
     if ($g.Level -ne 'ok' -or ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 8)) { $g.Preset = 'lowend' }
+    $strongGpu = -not $gpu.Integrated -and $gpu.Tier -eq 'supported' -and -not ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 8)
+    $g.CpuLimited = [bool]($g.Preset -ne 'lowend' -and $strongGpu -and $cpu.Threads -gt 0 -and $cpu.Threads -lt 8)
     return $g
 }
 function Format-GuardText($guard) {

@@ -325,6 +325,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::FilmGrain
         | Target::LensFlares
         | Target::WeatherFix => switch_value(&text),
+        // A part (0 to 1.5) or a percentage ("50%"), as the F10 choices write it.
+        Target::CrowdDensity | Target::TrafficDensity => density_value(&text),
         // Nits, any number of the variable's range (`larp_gpu::hdr`).
         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
         Target::HdrPeakNits => nits_value(&text, 200.0, 10_000.0),
@@ -350,6 +352,16 @@ fn env(s: &Setting) -> Option<(String, f64)> {
 
 /// A switch's value as a variable gives it: `0`, `off`, `false`, `no` or
 /// `1`, `on`, `true`, `yes`, any case, the spaces around it left out.
+/// LnwZaTH: a density as a part (`0.5`) or a percentage (`50%`), 0 to 150 %.
+fn density_value(text: &str) -> Option<f64> {
+    let t = text.trim();
+    let v = match t.strip_suffix('%') {
+        Some(pct) => pct.trim().parse::<f64>().ok()? / 100.0,
+        None => t.parse::<f64>().ok()?,
+    };
+    (v.is_finite() && (0.0..=1.5).contains(&v)).then_some(v)
+}
+
 fn switch_value(text: &str) -> Option<f64> {
     match text.trim().to_ascii_lowercase().as_str() {
         "0" | "off" | "false" | "no" => Some(0.0),
@@ -396,6 +408,8 @@ fn ours(target: Target, value: Option<f64>) {
         Target::LensFlares => crate::screenfx::set(crate::screenfx::Effect::LensFlares, value == Some(0.0)),
         Target::Fov(view) => crate::fov::set(view, value.map(|v| v as f32)),
         Target::WeatherFix => crate::weather::set(value.map(|v| v >= 0.5)),
+        Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
+        Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::Language => {
             const LANG_TAGS: [&str; 11] =
                 ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR", "ru", "it"];
@@ -451,6 +465,8 @@ fn ours_status(target: Target) -> String {
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::NvapiCvv => larp_gpu::nvapi::status(),
         Target::WeatherFix => crate::weather::status(),
+        Target::CrowdDensity => crate::population::crowd_status(),
+        Target::TrafficDensity => crate::population::traffic_status(),
         Target::Language
         | Target::FirstPerson
         | Target::Vignette
@@ -1035,6 +1051,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::WeatherFix
+            | Target::CrowdDensity
+            | Target::TrafficDensity
             | Target::NvapiCvv
             | Target::FirstPerson
             | Target::Vignette
@@ -1090,6 +1108,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::WeatherFix
+            | Target::CrowdDensity
+            | Target::TrafficDensity
             | Target::NvapiCvv
             | Target::FirstPerson
             | Target::Vignette

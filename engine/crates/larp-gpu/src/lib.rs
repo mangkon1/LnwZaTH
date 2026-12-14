@@ -111,6 +111,8 @@ mod record_stats;
 pub mod reflex;
 pub mod regions;
 mod residency;
+// LnwZaTH: NVIDIA DXCache working-set trimmer (ported, GPL-3.0-or-later).
+mod drivercache;
 pub mod resource;
 pub mod root;
 pub mod rootsize;

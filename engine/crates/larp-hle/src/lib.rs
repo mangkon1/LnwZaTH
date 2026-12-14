@@ -41,6 +41,8 @@ pub mod runtime;
 pub mod mapmouse;
 pub mod settings;
 pub mod weather;
+// LnwZaTH: live crowd / traffic density (CPU assist).
+pub mod population;
 pub mod spatial_fallback;
 pub mod vehicle;
 

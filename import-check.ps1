@@ -18,11 +18,11 @@ function Get-PathDriveInfo([string]$path) {
     $r = @{ Root = ''; Letter = ''; Free = [double]::NaN; Media = 'unknown'; Bus = ''; Name = ''; Network = $false }
     try {
         $full = [IO.Path]::GetFullPath($path)
-        $root = [IO.Path]::GetPathRoot($full)
-        $r.Root = $root
-        if ($root -like '\\*') { $r.Network = $true; return $r }
-        $r.Letter = $root.Substring(0, 1).ToUpperInvariant()
-        try { $r.Free = [double](New-Object IO.DriveInfo($root)).AvailableFreeSpace } catch { }
+        $driveRoot = [IO.Path]::GetPathRoot($full)
+        $r.Root = $driveRoot
+        if ($driveRoot -like '\\*') { $r.Network = $true; return $r }
+        $r.Letter = $driveRoot.Substring(0, 1).ToUpperInvariant()
+        try { $r.Free = [double](New-Object IO.DriveInfo($driveRoot)).AvailableFreeSpace } catch { }
         try {
             $disk = Get-Partition -DriveLetter $r.Letter -ErrorAction Stop | Get-Disk -ErrorAction Stop
             $pd = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$disk.Number }) | Select-Object -First 1

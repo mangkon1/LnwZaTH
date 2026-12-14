@@ -117,7 +117,7 @@ $IniKeys = [ordered]@{
     perf_mode = 'auto'; compile_workers = 'auto'; cpu_priority = 'normal'; cpu_cores = 'auto'; dstorage_workers = 'auto'; fast_first_compile = '0'
     play_workers = 'auto'; card_times = '0'; present_queue = '0'; unclean_exit_check = '1'
     kept_mips_mb = '256'; ownerless_views = '1048576'; disk_check = '1'
-    language = ''; nv_heap_check = '1'
+    language = ''; nv_heap_check = '1'; experience = ''
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -1027,6 +1027,10 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
 }
 
 # ================================================================ GUI
+# Every window shares one theme ($Theme colours, $Fonts) and two layout helpers ($Pt, $Sz) that
+# scale 96-DPI coordinates to the screen's DPI. The names are unique on purpose: PowerShell
+# variable names are case-insensitive, so short names like $C / $F / $P / $S were shadowed by
+# locals and handler parameters ($c, $f, $p, param($s)) in round 6.
 $DarkTitleBar = @'
 using System;
 using System.Runtime.InteropServices;
@@ -1034,106 +1038,178 @@ public static class LnwDwm {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
     public static void Dark(IntPtr h) { int on = 1; DwmSetWindowAttribute(h, 20, ref on, 4); }
 }
+public static class LnwDpi {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
 '@
 
-function Show-Launcher($cfg, $gpu) {
+function Initialize-LnwUi {
+    if ($script:UiReady) { return }
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    try { Add-Type -TypeDefinition $DarkTitleBar -ErrorAction SilentlyContinue } catch { }
+    try { if (-not ('LnwDwm' -as [type])) { Add-Type -TypeDefinition $DarkTitleBar -ErrorAction Stop } } catch { }
+    # Crisp text at 125-150 % scaling: the process draws at the real DPI, and every coordinate
+    # goes through $Pt / $Sz (fonts are in points and scale by themselves).
+    try { [void][LnwDpi]::SetProcessDPIAware() } catch { }
     [System.Windows.Forms.Application]::EnableVisualStyles()
-    $C = @{
-        Bg = [System.Drawing.Color]::FromArgb(14, 14, 18); Card = [System.Drawing.Color]::FromArgb(26, 26, 33)
-        Field = [System.Drawing.Color]::FromArgb(36, 36, 46); Line = [System.Drawing.Color]::FromArgb(56, 56, 70)
-        Fg = [System.Drawing.Color]::FromArgb(240, 240, 245); Muted = [System.Drawing.Color]::FromArgb(150, 150, 165)
-        Accent = [System.Drawing.Color]::FromArgb(237, 28, 36); Accent2 = [System.Drawing.Color]::FromArgb(255, 122, 0)
+    $script:UiK = 1.0
+    try { $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $script:UiK = [math]::Max(1.0, $g.DpiX / 96.0); $g.Dispose() } catch { }
+    # Dark theme, one accent (red). Accent2 is the same hue, lighter, for links and highlights.
+    $script:Theme = @{
+        Bg = [System.Drawing.Color]::FromArgb(17, 18, 22); Card = [System.Drawing.Color]::FromArgb(27, 28, 34)
+        CardHi = [System.Drawing.Color]::FromArgb(34, 35, 43); Sel = [System.Drawing.Color]::FromArgb(48, 28, 33)
+        Field = [System.Drawing.Color]::FromArgb(38, 40, 48); Line = [System.Drawing.Color]::FromArgb(54, 56, 66)
+        Fg = [System.Drawing.Color]::FromArgb(236, 237, 242); Muted = [System.Drawing.Color]::FromArgb(150, 153, 166)
+        Accent = [System.Drawing.Color]::FromArgb(226, 48, 62); Accent2 = [System.Drawing.Color]::FromArgb(255, 112, 122)
         Ok = [System.Drawing.Color]::FromArgb(74, 222, 128); Bad = [System.Drawing.Color]::FromArgb(248, 113, 113)
-        Warn = [System.Drawing.Color]::FromArgb(251, 191, 36); Status = [System.Drawing.Color]::FromArgb(10, 10, 13)
+        Warn = [System.Drawing.Color]::FromArgb(251, 191, 36); Status = [System.Drawing.Color]::FromArgb(12, 13, 16)
+        Disabled = [System.Drawing.Color]::FromArgb(64, 66, 76)
     }
     # Thai: Leelawadee UI (Tahoma fallback) for every text font, so Thai vowels and tone marks are not clipped.
     $uiFont = Get-LnwFontFamily
     $semi = if ($uiFont -eq 'Segoe UI') { 'Segoe UI Semibold' } else { $uiFont }
     $bold = if ($uiFont -eq 'Segoe UI') { [System.Drawing.FontStyle]::Regular } else { [System.Drawing.FontStyle]::Bold }
-    $F = @{
+    $script:Fonts = @{
         Ui = New-Object System.Drawing.Font($uiFont, 9.75); Small = New-Object System.Drawing.Font($uiFont, 8.75)
         Cap = New-Object System.Drawing.Font($semi, 8.25, $bold); Seg = New-Object System.Drawing.Font($semi, 10, $bold)
-        Logo = New-Object System.Drawing.Font('Segoe UI Black', 30, [System.Drawing.FontStyle]::Italic)
-        Tag = New-Object System.Drawing.Font($semi, 10, $bold); Play = New-Object System.Drawing.Font($semi, 20, ([System.Drawing.FontStyle]::Bold))
-        PlaySub = New-Object System.Drawing.Font($uiFont, 9.5); Tiny = New-Object System.Drawing.Font($uiFont, 7.75)
+        Logo = New-Object System.Drawing.Font('Segoe UI Semibold', 20)
+        Tag = New-Object System.Drawing.Font($semi, 10, $bold); Play = New-Object System.Drawing.Font($semi, 17, [System.Drawing.FontStyle]::Bold)
+        PlaySub = New-Object System.Drawing.Font($uiFont, 9); Tiny = New-Object System.Drawing.Font($uiFont, 7.75)
         Big = New-Object System.Drawing.Font($semi, 15, [System.Drawing.FontStyle]::Bold)
+        H2 = New-Object System.Drawing.Font($semi, 10.5, [System.Drawing.FontStyle]::Bold)
+        CardTitle = New-Object System.Drawing.Font($semi, 12, [System.Drawing.FontStyle]::Bold)
     }
-    $P = { param($x, $y) New-Object System.Drawing.Point($x, $y) }
-    $S = { param($w, $h) New-Object System.Drawing.Size($w, $h) }
+    $script:Pt = { param($x, $y) New-Object System.Drawing.Point([int][math]::Round($x * $script:UiK), [int][math]::Round($y * $script:UiK)) }
+    $script:Sz = { param($w, $h) New-Object System.Drawing.Size([int][math]::Round($w * $script:UiK), [int][math]::Round($h * $script:UiK)) }
+    $script:LnwBindings = New-Object System.Collections.ArrayList
+    $script:UiReady = $true
+}
 
-    $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'LnwZaTH'; $form.ClientSize = & $S 900 758; $form.StartPosition = 'CenterScreen'
-    $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $C.Bg; $form.ForeColor = $C.Fg; $form.Font = $F.Ui
-    $form.Add_HandleCreated({ try { [LnwDwm]::Dark($form.Handle) } catch { } })
+# A window taller or wider than the screen (1366x768 at 125 %) gets scroll bars instead of
+# running off the screen.
+function Set-FitToScreen($form) {
+    try {
+        $wa = [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea
+        if ($form.Height -gt $wa.Height -or $form.Width -gt $wa.Width) {
+            $form.AutoScroll = $true
+            $form.Size = New-Object System.Drawing.Size([math]::Min($form.Width, $wa.Width), [math]::Min($form.Height, $wa.Height))
+        }
+    } catch { }
+}
 
-    # ---------------- header (gradient)
-    $header = New-Object System.Windows.Forms.Panel
-    $header.Location = & $P 0 0; $header.Size = & $S 900 112
-    $header.Add_Paint({
-        param($s, $e)
-        $r = $s.ClientRectangle
-        $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, [System.Drawing.Color]::FromArgb(120, 10, 16), [System.Drawing.Color]::FromArgb(14, 14, 18), 0.0)
-        $e.Graphics.FillRectangle($br, $r); $br.Dispose()
-        $bar = New-Object System.Drawing.Drawing2D.LinearGradientBrush((New-Object System.Drawing.Rectangle(0, 108, 900, 4)), $C.Accent, $C.Accent2, 0.0)
-        $e.Graphics.FillRectangle($bar, 0, 108, 900, 4); $bar.Dispose()
-    })
-    $form.Controls.Add($header)
-    $logo = New-Object System.Windows.Forms.Label
-    $logo.Text = 'LnwZaTH'; $logo.Font = $F.Logo; $logo.ForeColor = [System.Drawing.Color]::White; $logo.BackColor = [System.Drawing.Color]::Transparent
-    $logo.AutoSize = $true; $logo.Location = & $P 22 14; $header.Controls.Add($logo)
-    $tag = New-Object System.Windows.Forms.Label
-    $tag.Text = T 'hdr.tag'; $tag.Font = $F.Tag; $tag.ForeColor = $C.Accent2; $tag.BackColor = [System.Drawing.Color]::Transparent
-    $tag.AutoSize = $true; $tag.Location = & $P 28 72; $header.Controls.Add($tag)
+# Every text set from the string table is registered, so a language switch can redo it.
+function Set-T($ctrl, [string]$prop, [string]$key) {
+    [void]$script:LnwBindings.Add(@{ C = $ctrl; P = $prop; K = $key; A = @() })
+    $ctrl.$prop = T $key
+    return $ctrl
+}
+function Update-Bindings {
+    foreach ($b in $script:LnwBindings) {
+        try {
+            if ($b.P -eq 'Items') {
+                $sel = $b.C.SelectedIndex
+                $b.C.Items.Clear()
+                foreach ($k in $b.K) { [void]$b.C.Items.Add((T $k)) }
+                if ($sel -ge 0 -and $sel -lt $b.C.Items.Count) { $b.C.SelectedIndex = $sel }
+            } elseif ($b.P -eq 'Tip') {
+                $b.Tip.SetToolTip($b.C, (T $b.K))
+            } else {
+                $b.C.($b.P) = if ($b.A -and $b.A.Count) { T $b.K @($b.A) } else { T $b.K }
+            }
+        } catch { }
+    }
+}
+function New-FlatButton($parent, $text, $x, $y, $w, $h) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $Theme.Field; $b.ForeColor = $Theme.Fg; $b.FlatAppearance.BorderColor = $Theme.Line
+    $b.FlatAppearance.MouseOverBackColor = $Theme.CardHi
+    $b.Location = & $Pt $x $y; $b.Size = & $Sz $w $h; $b.Cursor = 'Hand'; $b.UseVisualStyleBackColor = $false; $parent.Controls.Add($b); return $b
+}
+function New-Label($parent, $x, $y, $w, $h, $font, $color) {
+    $l = New-Object System.Windows.Forms.Label
+    $l.AutoSize = $false; $l.Location = & $Pt $x $y; $l.Size = & $Sz $w $h; $l.Font = $font; $l.ForeColor = $color
+    $l.BackColor = [System.Drawing.Color]::Transparent; $l.UseMnemonic = $false
+    $parent.Controls.Add($l); return $l
+}
+function New-DarkForm([string]$title, $w, $h) {
+    $f0 = New-Object System.Windows.Forms.Form
+    $f0.Text = $title; $f0.AutoScaleMode = 'None'; $f0.ClientSize = & $Sz $w $h; $f0.StartPosition = 'CenterParent'
+    $f0.BackColor = $Theme.Bg; $f0.ForeColor = $Theme.Fg; $f0.Font = $Fonts.Ui
+    $f0.FormBorderStyle = 'FixedDialog'; $f0.MaximizeBox = $false; $f0.MinimizeBox = $false; $f0.ShowIcon = $false
+    $f0.Add_HandleCreated({ param($win) try { [LnwDwm]::Dark($win.Handle) } catch { } })
+    return $f0
+}
 
-    $badge = New-Object System.Windows.Forms.Label
-    $vram = if ($gpu.VramGB) { "$($gpu.VramGB) GB" } else { '? GB' }
-    $hz = if ($gpu.RefreshHz) { "  |  $($gpu.RefreshHz) Hz" } else { '' }
-    $ram = if ($Cpu.RamGB) { "  |  $($Cpu.RamGB) GB RAM" } else { '' }
-    $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n" + (T 'hdr.cores_threads' $Cpu.Cores $Cpu.Threads) + "$ram  |  " + (T 'hdr.driver' $gpu.Driver)
-    $badge.Font = $F.Small; $badge.ForeColor = $C.Fg; $badge.BackColor = [System.Drawing.Color]::FromArgb(30, 30, 38)
-    $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $P 498 26; $badge.Size = & $S 380 66
-    # Badge: normal for a supported NVIDIA / AMD card, amber for a weak, unknown or unsupported one.
-    $script:guard = Get-HardwareGuard $gpu $Cpu
-    if ($gpu.Tier -eq 'supported') { $badge.ForeColor = $C.Fg } else { $badge.ForeColor = $C.Warn }
-    $header.Controls.Add($badge)
-    # Language: ไทย / English, in the header above the GPU/CPU badge; switches the window live.
-    $langBox = New-Object System.Windows.Forms.ComboBox
-    $langBox.DropDownStyle = 'DropDownList'; $langBox.FlatStyle = 'Flat'; $langBox.BackColor = $C.Field; $langBox.ForeColor = $C.Fg
-    $langBox.Font = $F.Small; $langBox.Location = & $P 364 76; $langBox.Size = & $S 120 26
-    [void]$langBox.Items.Add('English'); [void]$langBox.Items.Add([string]([char]0x0E44) + [char]0x0E17 + [char]0x0E22)
-    $langBox.SelectedIndex = if ((Get-LnwLanguage) -eq 'th') { 1 } else { 0 }
-    $header.Controls.Add($langBox); $langBox.BringToFront()
+# PC check: what this PC has and what to fix (GPU, driver, NVIDIA heap, GPU scheduling, RAM,
+# page file, disk, overlays). Returns $true when the NVIDIA heap fix ran.
+function Show-PcCheck($owner, [string]$gameDir) {
+    $dlg = New-DarkForm (T 'pc.title') 780 560
+    $head = New-Label $dlg 20 14 740 22 $Fonts.Cap $Theme.Muted; $head.Text = T 'pc.heading'
+    $list = New-Object System.Windows.Forms.Panel; $list.Location = & $Pt 20 40; $list.Size = & $Sz 740 410; $list.AutoScroll = $true; $list.BackColor = $Theme.Card
+    $dlg.Controls.Add($list)
+    $foot = New-Label $dlg 20 456 740 44 $Fonts.Small $Theme.Muted
+    $fixBtn = New-FlatButton $dlg '' 20 508 330 36; $fixBtn.Visible = $false; $fixBtn.ForeColor = $Theme.Accent2
+    $closeBtn = New-FlatButton $dlg (T 'imp.close') 640 508 120 36
+    $closeBtn.Add_Click({ $dlg.Close() })
+    $script:pcFixed = $false
+    $fill = {
+        $list.Controls.Clear()
+        $dlg.Cursor = 'WaitCursor'
+        $rows = Get-PcChecks $gpu $Cpu (Find-Exe) $gameDir
+        $dlg.Cursor = 'Default'
+        $y = 8; $bad = 0
+        foreach ($r in $rows) {
+            $mark = switch ($r.State) { 'ok' { [string][char]0x2714 } 'fail' { [string][char]0x2716 } 'warn' { '!' } default { 'i' } }
+            $col = switch ($r.State) { 'ok' { $Theme.Ok } 'fail' { $Theme.Bad } 'warn' { $Theme.Warn } default { $Theme.Muted } }
+            if ($r.State -in 'fail', 'warn') { $bad++ }
+            $m = New-Object System.Windows.Forms.Label; $m.Text = $mark; $m.ForeColor = $col; $m.Font = $Fonts.Seg; $m.AutoSize = $false; $m.Size = & $Sz 24 24; $m.Location = & $Pt 8 $y
+            $t = New-Object System.Windows.Forms.Label; $t.Text = $r.Text; $t.ForeColor = $Theme.Fg; $t.Font = $Fonts.Small; $t.UseMnemonic = $false
+            $t.MaximumSize = & $Sz 680 0; $t.AutoSize = $true; $t.Location = & $Pt 36 ($y + 3)
+            $list.Controls.Add($m); $list.Controls.Add($t)
+            $y += [math]::Max(28, [int]($t.PreferredHeight / $script:UiK) + 10)
+        }
+        $foot.Text = if ($bad) { T 'pc.foot_bad' $bad } else { T 'pc.foot_ok' }
+        $foot.ForeColor = if ($bad) { $Theme.Warn } else { $Theme.Ok }
+        if ($gpu.IsNvidia -and (Find-Exe)) {
+            $want = Get-NvHeapWanted $gpu
+            $fixBtn.Text = T 'pc.fix_heap' $want; $fixBtn.Tag = $want; $fixBtn.Visible = $true
+        }
+    }
+    $fixBtn.Add_Click({
+            $exe = Find-Exe; if (-not $exe) { return }
+            $ok = Set-NvShaderHeap $exe ([int]$fixBtn.Tag)
+            $script:pcFixed = $script:pcFixed -or $ok
+            [void][System.Windows.Forms.MessageBox]::Show($(if ($ok) { T 'pc.heap_done' $fixBtn.Tag } else { T 'pc.heap_failed' $fixBtn.Tag $exe }), 'LnwZaTH', 'OK', $(if ($ok) { 'Information' } else { 'Warning' }))
+            & $fill
+        })
+    $dlg.Add_Shown({ & $fill })
+    Set-FitToScreen $dlg
+    [void]$dlg.ShowDialog($owner)
+    return $script:pcFixed
+}
+
 # "Import game" window: pick an existing game folder, see the checklist, and use the folder only
 # when every required check passes. Returns the chosen folder, or $null.
 function Show-ImportGame($owner, [string]$current) {
-    $dlg = New-Object System.Windows.Forms.Form
-    $dlg.Text = T 'imp.title'; $dlg.ClientSize = & $S 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg; $dlg.ForeColor = $C.Fg
-    $dlg.Font = New-Object System.Drawing.Font((Get-LnwFontFamily), 9.5)
-    $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false; $dlg.ShowIcon = $false
-    $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
-    $head = New-Object System.Windows.Forms.Label; $head.Text = T 'imp.heading'; $head.Font = $F.Cap; $head.ForeColor = $C.Muted
-    $head.AutoSize = $false; $head.Size = & $S 720 22; $head.Location = & $P 20 14; $dlg.Controls.Add($head)
-    $lab = New-Object System.Windows.Forms.Label; $lab.Text = T 'imp.folder_label'; $lab.AutoSize = $true; $lab.Location = & $P 20 50; $dlg.Controls.Add($lab)
-    $path = New-Object System.Windows.Forms.TextBox; $path.ReadOnly = $true; $path.Location = & $P 100 46; $path.Size = & $S 450 26
-    $path.BackColor = $C.Field; $path.ForeColor = $C.Fg; $path.BorderStyle = 'FixedSingle'; $path.Text = $current; $dlg.Controls.Add($path)
+    $dlg = New-DarkForm (T 'imp.title') 760 520
+    $head = New-Label $dlg 20 14 720 22 $Fonts.Cap $Theme.Muted; $head.Text = T 'imp.heading'
+    $lab = New-Label $dlg 20 50 80 22 $Fonts.Ui $Theme.Fg; $lab.Text = T 'imp.folder_label'
+    $path = New-Object System.Windows.Forms.TextBox; $path.ReadOnly = $true; $path.Location = & $Pt 100 46; $path.Size = & $Sz 450 26
+    $path.BackColor = $Theme.Field; $path.ForeColor = $Theme.Fg; $path.BorderStyle = 'FixedSingle'; $path.Text = $current; $dlg.Controls.Add($path)
     $pick = New-FlatButton $dlg (T 'imp.pick') 560 45 180 28
     $list = New-Object System.Windows.Forms.ListView
     $list.View = 'Details'; $list.HeaderStyle = 'None'; $list.FullRowSelect = $true; $list.MultiSelect = $false
-    $list.Location = & $P 20 86; $list.Size = & $S 720 330; $list.BackColor = $C.Card; $list.ForeColor = $C.Fg; $list.BorderStyle = 'FixedSingle'
-    [void]$list.Columns.Add('', 40)
-    [void]$list.Columns.Add('', 660)
+    $list.Location = & $Pt 20 86; $list.Size = & $Sz 720 330; $list.BackColor = $Theme.Card; $list.ForeColor = $Theme.Fg; $list.BorderStyle = 'FixedSingle'
+    [void]$list.Columns.Add('', [int](40 * $script:UiK))
+    [void]$list.Columns.Add('', [int](660 * $script:UiK))
     $dlg.Controls.Add($list)
-    $summary = New-Object System.Windows.Forms.Label; $summary.AutoSize = $false; $summary.Size = & $S 720 40; $summary.Location = & $P 20 424
-    $summary.Font = $F.Small; $dlg.Controls.Add($summary)
+    $summary = New-Label $dlg 20 424 720 40 $Fonts.Small $Theme.Muted
     $use = New-FlatButton $dlg (T 'imp.use') 470 470 170 32; $use.Enabled = $false
-    $use.BackColor = $C.Accent; $use.FlatAppearance.BorderColor = $C.Accent
+    $use.BackColor = $Theme.Accent; $use.FlatAppearance.BorderColor = $Theme.Accent
     $close = New-FlatButton $dlg (T 'imp.close') 650 470 90 32
     $script:importResult = $null
     $runCheck = {
         $list.Items.Clear()
-        if (-not $path.Text) { $summary.Text = T 'imp.none'; $summary.ForeColor = $C.Muted; $use.Enabled = $false; return }
+        if (-not $path.Text) { $summary.Text = T 'imp.none'; $summary.ForeColor = $Theme.Muted; $use.Enabled = $false; return }
         $dlg.Cursor = 'WaitCursor'
         $rows = Test-ImportGame $path.Text
         $dlg.Cursor = 'Default'
@@ -1142,13 +1218,13 @@ function Show-ImportGame($owner, [string]$current) {
             $it = New-Object System.Windows.Forms.ListViewItem($mark)
             $req = if ($r.Required) { T 'imp.required' } else { '' }
             [void]$it.SubItems.Add($r.Text + $req)
-            $it.ForeColor = switch ($r.State) { 'pass' { $C.Ok } 'fail' { $C.Bad } 'warn' { $C.Warn } default { $C.Fg } }
+            $it.ForeColor = switch ($r.State) { 'pass' { $Theme.Ok } 'fail' { $Theme.Bad } 'warn' { $Theme.Warn } default { $Theme.Fg } }
             [void]$list.Items.Add($it)
         }
         $ok = Test-ImportPassed $rows
         $use.Enabled = $ok
-        if ($ok) { $summary.Text = T 'imp.all_ok'; $summary.ForeColor = $C.Ok }
-        else { $summary.Text = T 'imp.some_fail' ([string][char]0x2716); $summary.ForeColor = $C.Bad }
+        if ($ok) { $summary.Text = T 'imp.all_ok'; $summary.ForeColor = $Theme.Ok }
+        else { $summary.Text = T 'imp.some_fail' ([string][char]0x2716); $summary.ForeColor = $Theme.Bad }
     }
     $pick.Add_Click({
             $fb = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -1162,48 +1238,169 @@ function Show-ImportGame($owner, [string]$current) {
             else { & $runCheck }
         })
     $close.Add_Click({ $script:importResult = $null; $dlg.Close() })
+    # No folder yet: open the folder picker right away (one click less for a first start).
+    $dlg.Add_Shown({ if (-not $path.Text) { $pick.PerformClick() } })
     & $runCheck
+    Set-FitToScreen $dlg
     [void]$dlg.ShowDialog($owner)
     return $script:importResult
 }
 
-    # ---------------- helpers
-    # Every text set from the string table is registered here, so a language switch can redo it.
-    $script:LnwBindings = New-Object System.Collections.ArrayList
-    function Set-T($ctrl, [string]$prop, [string]$key) {
-        [void]$script:LnwBindings.Add(@{ C = $ctrl; P = $prop; K = $key; A = @() })
-        $ctrl.$prop = T $key
-        return $ctrl
+# ================================================================ experience (round 7)
+# The main screen offers ONE choice: smooth / balanced / quality. Everything else (preset,
+# resolution, upscaler, frame generation, FPS cap, CPU assist, performance mode, threads,
+# memory, pacing) is derived here from that choice and the detected PC. 'custom' means the
+# user changed something under Advanced; then the saved values are used as they are.
+$Experiences = @('smooth', 'balanced', 'quality')
+
+function Get-RecommendedExperience($gpu, $guard) {
+    if ($guard -and $guard.Level -ne 'ok') { return 'smooth' }
+    if ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { return 'smooth' }
+    return 'balanced'
+}
+
+function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
+    $v = [ordered]@{}
+    $weak = [bool]($guard -and $guard.Preset -eq 'lowend')
+    $hz = if ($gpu.RefreshHz -gt 0) { [int]$gpu.RefreshHz } else { 60 }
+    $screenH = if ($gpu.ScreenH -gt 0) { [int]$gpu.ScreenH } else { 1080 }
+    $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } default { 'balanced' } }
+    # Preset: the card's own family (RTX 4070 12 GB / RX 9060 XT 16 GB), 8 GB, or low-end.
+    if ($weak) { $v.preset = 'lowend' }
+    elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $v.preset = 'lowvram-8gb' }
+    elseif ($gpu.IsAmd) { $v.preset = "rx9060xt16-$step" }
+    else { $v.preset = "rtx4070-12-$step" }
+    # Output size: the screen's own, up to 1440p; 4K only for Best looking on a 4K screen with 16 GB.
+    $res = if ($screenH -ge 1440) { '1440p' } else { '1080p' }
+    if ($exp -eq 'quality' -and $screenH -ge 2160 -and $gpu.VramGB -ge 16) { $res = '4k' }
+    if ($weak -or $v.preset -eq 'lowvram-8gb') { $res = '1080p' }
+    $v.resolution = $res
+    # Frame rate: frame generation over a real cap (the plan picks the cap and the generator).
+    $v.fps_mode = 'framegen'; $v.frame_generation = 'auto'; $v.fg_engine = 'auto'
+    $v.max_fps = switch ($exp) {
+        'smooth' { if ($hz -ge 110) { '120' } else { '60' } }
+        'quality' { '60' }
+        default { if ($hz -ge 85) { '90' } else { '60' } }
     }
+    if ($weak) { $v.max_fps = '30'; $v.frame_generation = 'off' }
+    # Settings mode: CPU work down for Smoothest, the game's own for Balanced (auto from the last
+    # session), spare GPU time into picture for Best looking on 16 GB cards.
+    $v.perf_mode = switch ($exp) { 'smooth' { 'cpu-saver' } 'quality' { if ($gpu.VramGB -ge 16) { 'gpu-max' } else { 'balanced' } } default { 'auto' } }
+    if ($weak) { $v.perf_mode = 'cpu-saver' }
+    $v.cpu_assist = 'auto'
+    $v.even_pacing = '1'; $v.antilag2 = $(if ($gpu.IsAmd) { '1' } else { '0' })
+    $v.display_mode = 'borderless'; $v.lift_30fps = '0'
+    $v.clear_cache_on_change = '1'; $v.set_gpu_preference = '1'
+    # Threads and memory: the engine's and the launcher's measured defaults.
+    $v.compile_workers = 'auto'; $v.play_workers = 'auto'; $v.cpu_cores = 'auto'; $v.cpu_priority = 'normal'
+    $v.dstorage_workers = 'auto'; $v.fast_first_compile = '0'; $v.present_queue = '0'; $v.card_times = '0'
+    $v.stream_budget = ''; $v.kept_mips_mb = '256'; $v.ownerless_views = '1048576'
+    # Performance log: light, silently (the analyzer and Auto mode read it).
+    $v.perf_log = if ($current -and $current['perf_log'] -eq 'detailed') { 'detailed' } else { 'light' }
+    return $v
+}
+
+function Set-Experience($cfg, [string]$exp, $gpu, $guard) {
+    if ($exp -notin $Experiences) { return }
+    $vals = Get-ExperienceValues $exp $gpu $guard $cfg
+    foreach ($k in $vals.Keys) { $cfg[$k] = $vals[$k] }
+    $cfg['experience'] = $exp
+}
+
+# What an experience will run on this PC, in one line: "1440p  ·  DLSS Quality  ·  40 FPS x 2".
+function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
+    $c = @{}; foreach ($k in $cfg.Keys) { $c[$k] = $cfg[$k] }
+    if ($exp -in $Experiences) { $vals = Get-ExperienceValues $exp $gpu $guard $cfg; foreach ($k in $vals.Keys) { $c[$k] = $vals[$k] } }
+    $rk = (Resolve-Preset $c['preset'] $gpu $guard).Key
+    $p = $Presets[$rk]
+    $ups = Get-Upscaler $p $gpu
+    $plan = Get-FpsPlan $c['max_fps'] $c['fps_mode'] $c['frame_generation'] $c['fg_engine'] $rk
+    $as = Get-CpuAssist $c $cpu $gpu
+    $ap = Get-AssistPlan $as $c['max_fps'] $c['fps_mode'] $c['frame_generation'] $c['fg_engine'] $rk
+    if ($ap) { $plan = $ap }
+    $upsText = '{0} {1}' -f $(if ($ups -eq 'dlss') { 'DLSS' } else { 'FSR' }), (Get-Culture).TextInfo.ToTitleCase([string]$p.Scale)
+    $fps = if ($plan.Multiplier -gt 1) { T 'exp.fps_fg' $plan.FrameRate $plan.Multiplier ([int]$plan.FrameRate * [int]$plan.Multiplier) } else { T 'exp.fps' $plan.FrameRate }
+    $res = if ($c['resolution'] -eq '4k') { '4K' } else { $c['resolution'] }
+    $dot = [string][char]0x00B7
+    $line2 = $fps; if ($as.Active) { $line2 = "$fps  $dot  " + (T 'exp.cpu_assist') }
+    return @{ Line1 = "$res  $dot  $upsText"; Line2 = $line2; Preset = $rk; Plan = $plan }
+}
+
+# Advanced window: the round-6 launcher, kept whole behind one button. Its first tab is the manual
+# tuning; changing it switches the main screen's experience to 'custom'.
+function Show-Advanced($cfg, $gpu, $owner) {
+    Initialize-LnwUi
+    $savedBindings = $script:LnwBindings
+    $script:LnwBindings = New-Object System.Collections.ArrayList
+    $expBefore = @{}; foreach ($k in (Get-ExperienceValues 'balanced' $gpu $null $cfg).Keys) { $expBefore[$k] = [string]$cfg[$k] }
+    $expBefore['game_dir'] = '-'
+
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'LnwZaTH - ' + (T 'main.advanced'); $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 900 758; $form.StartPosition = 'CenterParent'
+    $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $Theme.Bg; $form.ForeColor = $Theme.Fg; $form.Font = $Fonts.Ui
+    $form.Add_HandleCreated({ try { [LnwDwm]::Dark($form.Handle) } catch { } })
+
+    # ---------------- header (gradient)
+    $header = New-Object System.Windows.Forms.Panel
+    $header.Location = & $Pt 0 0; $header.Size = & $Sz 900 112
+    $header.Add_Paint({
+        param($s, $e)
+        $r = $s.ClientRectangle
+        $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, [System.Drawing.Color]::FromArgb(64, 20, 26), [System.Drawing.Color]::FromArgb(17, 18, 22), 0.0)
+        $e.Graphics.FillRectangle($br, $r); $br.Dispose()
+        $bar = New-Object System.Drawing.SolidBrush($Theme.Accent)
+        $e.Graphics.FillRectangle($bar, 0, $s.Height - [int](3 * $script:UiK), $s.Width, [int](3 * $script:UiK)); $bar.Dispose()
+    })
+    $form.Controls.Add($header)
+    $logo = New-Object System.Windows.Forms.Label
+    $logo.Text = 'LnwZaTH'; $logo.Font = $Fonts.Logo; $logo.ForeColor = [System.Drawing.Color]::White; $logo.BackColor = [System.Drawing.Color]::Transparent
+    $logo.AutoSize = $true; $logo.Location = & $Pt 22 14; $header.Controls.Add($logo)
+    $tag = New-Object System.Windows.Forms.Label
+    $tag.Text = T 'hdr.tag'; $tag.Font = $Fonts.Tag; $tag.ForeColor = $Theme.Accent2; $tag.BackColor = [System.Drawing.Color]::Transparent
+    $tag.AutoSize = $true; $tag.Location = & $Pt 28 72; $header.Controls.Add($tag)
+
+    $badge = New-Object System.Windows.Forms.Label
+    $vram = if ($gpu.VramGB) { "$($gpu.VramGB) GB" } else { '? GB' }
+    $hz = if ($gpu.RefreshHz) { "  |  $($gpu.RefreshHz) Hz" } else { '' }
+    $ram = if ($Cpu.RamGB) { "  |  $($Cpu.RamGB) GB RAM" } else { '' }
+    $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n" + (T 'hdr.cores_threads' $Cpu.Cores $Cpu.Threads) + "$ram  |  " + (T 'hdr.driver' $gpu.Driver)
+    $badge.Font = $Fonts.Small; $badge.ForeColor = $Theme.Fg; $badge.BackColor = [System.Drawing.Color]::FromArgb(30, 30, 38)
+    $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $Pt 498 26; $badge.Size = & $Sz 380 66
+    # Badge: normal for a supported NVIDIA / AMD card, amber for a weak, unknown or unsupported one.
+    $script:guard = Get-HardwareGuard $gpu $Cpu
+    if ($gpu.Tier -eq 'supported') { $badge.ForeColor = $Theme.Fg } else { $badge.ForeColor = $Theme.Warn }
+    $header.Controls.Add($badge)
+
+    # ---------------- helpers
     function New-Card([string]$title, $x, $y, $w, $h) {
         $card = New-Object System.Windows.Forms.Panel
-        $card.Location = & $P $x $y; $card.Size = & $S $w $h; $card.BackColor = $C.Card
+        $card.Location = & $Pt $x $y; $card.Size = & $Sz $w $h; $card.BackColor = $Theme.Card
         $card.Add_Paint({ param($s, $e)
-                $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
-                $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent)), 0, 0, 3, $s.Height) })
+                $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
+                $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent)), 0, 0, 3, $s.Height) })
         $t = New-Object System.Windows.Forms.Label
-        $t.Text = T $title; $t.Tag = $title; [void](Set-T $t 'Text' $title); $t.Font = $F.Cap; $t.ForeColor = $C.Muted; $t.AutoSize = $true; $t.Location = & $P 16 12
+        $t.Text = T $title; $t.Tag = $title; [void](Set-T $t 'Text' $title); $t.Font = $Fonts.Cap; $t.ForeColor = $Theme.Muted; $t.AutoSize = $true; $t.Location = & $Pt 16 12
         $card.Controls.Add($t); $cardHost.Controls.Add($card)
         return $card
     }
     function New-Combo($parent, $x, $y, $w, $items, $index) {
         $cb = New-Object System.Windows.Forms.ComboBox
-        $cb.DropDownStyle = 'DropDownList'; $cb.FlatStyle = 'Flat'; $cb.BackColor = $C.Field; $cb.ForeColor = $C.Fg
-        $cb.Location = & $P $x $y; $cb.Size = & $S $w 28
+        $cb.DropDownStyle = 'DropDownList'; $cb.FlatStyle = 'Flat'; $cb.BackColor = $Theme.Field; $cb.ForeColor = $Theme.Fg
+        $cb.Location = & $Pt $x $y; $cb.Size = & $Sz $w 28
         foreach ($i in $items) { [void]$cb.Items.Add($i) }
         $cb.SelectedIndex = [math]::Max(0, $index); $parent.Controls.Add($cb); return $cb
     }
     function New-Caption($parent, $text, $x, $y) {
-        $l = New-Object System.Windows.Forms.Label; $l.Text = $text; $l.ForeColor = $C.Muted; $l.Font = $F.Small
-        $l.AutoSize = $true; $l.Location = & $P $x $y; $parent.Controls.Add($l)
+        $l = New-Object System.Windows.Forms.Label; $l.Text = $text; $l.ForeColor = $Theme.Muted; $l.Font = $Fonts.Small
+        $l.AutoSize = $true; $l.Location = & $Pt $x $y; $parent.Controls.Add($l)
         return $l
     }
     function New-Segments($parent, $x, $y, $w, $h, $labels) {
         $btns = @(); $bw = [math]::Floor(($w - ($labels.Count - 1) * 6) / $labels.Count)
         for ($i = 0; $i -lt $labels.Count; $i++) {
             $b = New-Object System.Windows.Forms.Button
-            $b.Text = $labels[$i]; $b.Font = $F.Seg; $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderColor = $C.Line
-            $b.BackColor = $C.Field; $b.ForeColor = $C.Fg; $b.Location = & $P ($x + $i * ($bw + 6)) $y; $b.Size = & $S $bw $h
+            $b.Text = $labels[$i]; $b.Font = $Fonts.Seg; $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderColor = $Theme.Line
+            $b.BackColor = $Theme.Field; $b.ForeColor = $Theme.Fg; $b.Location = & $Pt ($x + $i * ($bw + 6)) $y; $b.Size = & $Sz $bw $h
             $b.Tag = $i; $b.Cursor = 'Hand'; $parent.Controls.Add($b); $btns += $b
         }
         return , $btns
@@ -1211,46 +1408,41 @@ function Show-ImportGame($owner, [string]$current) {
     function Set-Segment($btns, [int]$index) {
         foreach ($b in $btns) {
             $on = ($b.Tag -eq $index)
-            $b.BackColor = if ($on) { $C.Accent } else { $C.Field }
-            $b.FlatAppearance.BorderColor = if ($on) { $C.Accent } else { $C.Line }
+            $b.BackColor = if ($on) { $Theme.Accent } else { $Theme.Field }
+            $b.FlatAppearance.BorderColor = if ($on) { $Theme.Accent } else { $Theme.Line }
         }
     }
     function New-Toggle($parent, $text, $x, $y, [bool]$on) {
         $cb = New-Object System.Windows.Forms.CheckBox
-        $cb.Text = $text; $cb.Checked = $on; $cb.ForeColor = $C.Fg; $cb.FlatStyle = 'Flat'; $cb.AutoSize = $true
-        $cb.Location = & $P $x $y; $parent.Controls.Add($cb); return $cb
+        $cb.Text = $text; $cb.Checked = $on; $cb.ForeColor = $Theme.Fg; $cb.FlatStyle = 'Flat'; $cb.AutoSize = $true
+        $cb.Location = & $Pt $x $y; $parent.Controls.Add($cb); return $cb
     }
 
     # ---------------- pages (tabs) under the header
-    function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $P 0 154; $pg.Size = & $S 900 534; $pg.BackColor = $C.Bg; $form.Controls.Add($pg); return $pg }
+    function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $Pt 0 154; $pg.Size = & $Sz 900 534; $pg.BackColor = $Theme.Bg; $form.Controls.Add($pg); return $pg }
     $pageMain = New-Page; $pageGame = New-Page; $pageAdv = New-Page; $pageCpu = New-Page
-    $navBtns = New-Segments $form 24 120 600 28 @((T 'tab.launcher'), (T 'tab.game'), (T 'tab.advanced'), (T 'tab.cpu'))
-    for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $navBtns[$i]; P = 'Text'; K = @('tab.launcher', 'tab.game', 'tab.advanced', 'tab.cpu')[$i] }) }
-    foreach ($b in $navBtns) { $b.Font = $F.Small }
+    $navBtns = New-Segments $form 24 120 600 28 @((T 'tab.manual'), (T 'tab.game'), (T 'tab.advanced'), (T 'tab.cpu'))
+    for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $navBtns[$i]; P = 'Text'; K = @('tab.manual', 'tab.game', 'tab.advanced', 'tab.cpu')[$i] }) }
+    foreach ($b in $navBtns) { $b.Font = $Fonts.Small }
     $cardHost = $pageMain
 
     # ---------------- card: game folder (left top)
     $cGame = New-Card 'card.game_folder' 24 2 420 150
     $folder = New-Object System.Windows.Forms.TextBox
-    $folder.Location = & $P 16 40; $folder.Size = & $S 290 28; $folder.ReadOnly = $true
-    $folder.BackColor = $C.Field; $folder.ForeColor = $C.Fg; $folder.BorderStyle = 'FixedSingle'; $folder.Text = $cfg['game_dir']
+    $folder.Location = & $Pt 16 40; $folder.Size = & $Sz 290 28; $folder.ReadOnly = $true
+    $folder.BackColor = $Theme.Field; $folder.ForeColor = $Theme.Fg; $folder.BorderStyle = 'FixedSingle'; $folder.Text = $cfg['game_dir']
     $cGame.Controls.Add($folder)
     $browse = New-Object System.Windows.Forms.Button
-    [void](Set-T $browse 'Text' 'btn.browse'); $browse.FlatStyle = 'Flat'; $browse.BackColor = $C.Field; $browse.ForeColor = $C.Fg
-    $browse.FlatAppearance.BorderColor = $C.Line; $browse.Location = & $P 314 39; $browse.Size = & $S 90 28; $browse.Cursor = 'Hand'
+    [void](Set-T $browse 'Text' 'btn.browse'); $browse.FlatStyle = 'Flat'; $browse.BackColor = $Theme.Field; $browse.ForeColor = $Theme.Fg
+    $browse.FlatAppearance.BorderColor = $Theme.Line; $browse.Location = & $Pt 314 39; $browse.Size = & $Sz 90 28; $browse.Cursor = 'Hand'
     $cGame.Controls.Add($browse)
     $gameStatus = New-Object System.Windows.Forms.Label
-    $gameStatus.AutoSize = $true; $gameStatus.Location = & $P 16 76; $cGame.Controls.Add($gameStatus)
+    $gameStatus.AutoSize = $true; $gameStatus.Location = & $Pt 16 76; $cGame.Controls.Add($gameStatus)
     $openLink = New-Object System.Windows.Forms.LinkLabel
-    [void](Set-T $openLink 'Text' 'link.open_folder'); $openLink.LinkColor = $C.Accent2; $openLink.ActiveLinkColor = $C.Accent; $openLink.AutoSize = $true
-    $openLink.Location = & $P 16 108; $cGame.Controls.Add($openLink)
+    [void](Set-T $openLink 'Text' 'link.open_folder'); $openLink.LinkColor = $Theme.Accent2; $openLink.ActiveLinkColor = $Theme.Accent; $openLink.AutoSize = $true
+    $openLink.Location = & $Pt 16 108; $cGame.Controls.Add($openLink)
     $fsrLabel = New-Object System.Windows.Forms.Label
-    $fsrLabel.AutoSize = $true; $fsrLabel.Location = & $P 120 108; $fsrLabel.Font = $F.Small; $cGame.Controls.Add($fsrLabel)
-    function New-FlatButton($parent, $text, $x, $y, $w, $h) {
-        $b = New-Object System.Windows.Forms.Button
-        $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $C.Field; $b.ForeColor = $C.Fg; $b.FlatAppearance.BorderColor = $C.Line
-        $b.Location = & $P $x $y; $b.Size = & $S $w $h; $b.Cursor = 'Hand'; $parent.Controls.Add($b); return $b
-    }
+    $fsrLabel.AutoSize = $false; $fsrLabel.AutoEllipsis = $true; $fsrLabel.Location = & $Pt 112 102; $fsrLabel.Size = & $Sz 144 36; $fsrLabel.Font = $Fonts.Tiny; $cGame.Controls.Add($fsrLabel)
     $importBtn = Set-T (New-FlatButton $cGame '' 262 102 142 30) 'Text' 'btn.import'
 
     # ---------------- card: performance target (right top)
@@ -1259,9 +1451,9 @@ function Show-ImportGame($owner, [string]$current) {
     $fpsBtns = New-Segments $cFps 16 36 388 36 $fpsLabels
     $modeBtns = New-Segments $cFps 16 80 388 28 @((T 'mode.framegen'), (T 'mode.native'))
     for ($i = 0; $i -lt 2; $i++) { [void]$script:LnwBindings.Add(@{ C = $modeBtns[$i]; P = 'Text'; K = @('mode.framegen', 'mode.native')[$i] }) }
-    foreach ($b in $modeBtns) { $b.Font = $F.Small }
+    foreach ($b in $modeBtns) { $b.Font = $Fonts.Small }
     $planLabel = New-Object System.Windows.Forms.Label
-    $planLabel.AutoSize = $false; $planLabel.Size = & $S 388 22; $planLabel.Location = & $P 16 118; $planLabel.Font = $F.Small
+    $planLabel.AutoSize = $false; $planLabel.Size = & $Sz 388 22; $planLabel.Location = & $Pt 16 118; $planLabel.Font = $Fonts.Small
     $cFps.Controls.Add($planLabel)
 
     # ---------------- card: graphics (left bottom)
@@ -1296,122 +1488,79 @@ function Show-ImportGame($owner, [string]$current) {
     [void](Set-T $tCache 'Text' 'tog.cache')
     $tLift = New-Toggle $cTog '' 16 134 ($cfg['lift_30fps'] -eq '1')
     [void](Set-T $tLift 'Text' 'tog.lift')
-    $tLift.ForeColor = $C.Warn
+    $tLift.ForeColor = $Theme.Warn
 
     # ---------------- play button
     $play = New-Object System.Windows.Forms.Button
-    $play.Location = & $P 24 356; $play.Size = & $S 852 64; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
+    $play.Location = & $Pt 24 356; $play.Size = & $Sz 852 64; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
     $play.Cursor = 'Hand'; $play.Text = ''
     $play.Add_Paint({
         param($s, $e)
         $g = $e.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
-        $c1 = if ($s.Enabled) { $C.Accent } else { [System.Drawing.Color]::FromArgb(70, 70, 80) }
-        $c2 = if ($s.Enabled) { $C.Accent2 } else { [System.Drawing.Color]::FromArgb(90, 90, 100) }
+        $c1 = if ($s.Enabled) { $Theme.Accent } else { [System.Drawing.Color]::FromArgb(70, 70, 80) }
+        $c2 = if ($s.Enabled) { $Theme.Accent2 } else { [System.Drawing.Color]::FromArgb(90, 90, 100) }
         $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($s.ClientRectangle, $c1, $c2, 0.0)
         $g.FillRectangle($br, $s.ClientRectangle); $br.Dispose()
         $sf = New-Object System.Drawing.StringFormat; $sf.Alignment = 'Center'
-        $g.DrawString(([string][char]0x25B6 + '  ' + (T 'play.text')), $F.Play, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 2, $s.Width, 40)), $sf)
-        $g.DrawString($script:playSub, $F.PlaySub, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 40, $s.Width, 22)), $sf)
+        $g.DrawString(([string][char]0x25B6 + '  ' + (T 'play.text')), $Fonts.Play, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 2, $s.Width, 40)), $sf)
+        $g.DrawString($script:playSub, $Fonts.PlaySub, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF(0, 40, $s.Width, 22)), $sf)
     })
-    $pageMain.Controls.Add($play); $form.AcceptButton = $play
+    $pageMain.Controls.Add($play); $play.Visible = $false
+    # PLAY lives on the main screen; here a note says what these manual choices do.
+    $manualNote = New-Object System.Windows.Forms.Label; $manualNote.AutoSize = $false; $manualNote.Location = & $Pt 24 356; $manualNote.Size = & $Sz 852 64; $manualNote.Padding = New-Object System.Windows.Forms.Padding([int](12 * $script:UiK), 0, [int](180 * $script:UiK), 0)
+    $manualNote.Font = $Fonts.Ui; $manualNote.ForeColor = $Theme.Warn; $manualNote.BackColor = $Theme.Card; $manualNote.TextAlign = 'MiddleCenter'; $pageMain.Controls.Add($manualNote)
+    [void](Set-T $manualNote 'Text' 'adv.manual_note')
 
     # ---------------- performance mode strip
     $modeBar = New-Object System.Windows.Forms.Panel
-    $modeBar.Location = & $P 24 428; $modeBar.Size = & $S 852 54; $modeBar.BackColor = $C.Card
+    $modeBar.Location = & $Pt 24 428; $modeBar.Size = & $Sz 852 54; $modeBar.BackColor = $Theme.Card
     $modeBar.Add_Paint({ param($s, $e)
-            $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
-            $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent)), 0, 0, 3, $s.Height) })
+            $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
+            $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($modeBar)
-    $modeCap = New-Object System.Windows.Forms.Label; [void](Set-T $modeCap 'Text' 'strip.perf_mode'); $modeCap.Font = $F.Cap; $modeCap.ForeColor = $C.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $P 16 20; $modeBar.Controls.Add($modeCap)
-    $pmBtns = New-Segments $modeBar 160 12 330 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'))
+    $modeCap = New-Object System.Windows.Forms.Label; [void](Set-T $modeCap 'Text' 'strip.perf_mode'); $modeCap.Font = $Fonts.Cap; $modeCap.ForeColor = $Theme.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $Pt 16 20; $modeBar.Controls.Add($modeCap)
+    $pmBtns = New-Segments $modeBar 150 12 400 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'))
     for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $pmBtns[$i]; P = 'Text'; K = @('pm.auto', 'pm.cpu_saver', 'pm.balanced', 'pm.gpu_max')[$i] }) }
-    foreach ($b in $pmBtns) { $b.Font = $F.Small }
-    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $P 498 4; $pmReason.Size = & $S 284 46
-    $pmReason.Font = $F.Tiny; $pmReason.ForeColor = $C.Muted; $modeBar.Controls.Add($pmReason)
-    $pmApply = New-Object System.Windows.Forms.Button; [void](Set-T $pmApply 'Text' 'btn.use_fps'); $pmApply.FlatStyle = 'Flat'; $pmApply.BackColor = $C.Field; $pmApply.ForeColor = $C.Fg
-    $pmApply.FlatAppearance.BorderColor = $C.Line; $pmApply.Location = & $P 786 12; $pmApply.Size = & $S 58 30; $pmApply.Font = $F.Small; $pmApply.Cursor = 'Hand'; $modeBar.Controls.Add($pmApply)
+    foreach ($b in $pmBtns) { $b.Font = $Fonts.Small }
+    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $Pt 558 4; $pmReason.Size = & $Sz 222 46
+    $pmReason.Font = $Fonts.Tiny; $pmReason.ForeColor = $Theme.Muted; $modeBar.Controls.Add($pmReason)
+    $pmApply = New-Object System.Windows.Forms.Button; [void](Set-T $pmApply 'Text' 'btn.use_fps'); $pmApply.FlatStyle = 'Flat'; $pmApply.BackColor = $Theme.Field; $pmApply.ForeColor = $Theme.Fg
+    $pmApply.FlatAppearance.BorderColor = $Theme.Line; $pmApply.Location = & $Pt 784 12; $pmApply.Size = & $Sz 60 30; $pmApply.Font = $Fonts.Tiny; $pmApply.Cursor = 'Hand'; $modeBar.Controls.Add($pmApply)
     $script:pmIndex = [math]::Max(0, [array]::IndexOf($ModeNames, $cfg['perf_mode']))
 
     # ---------------- performance log strip
     $perfBar = New-Object System.Windows.Forms.Panel
-    $perfBar.Location = & $P 24 488; $perfBar.Size = & $S 852 42; $perfBar.BackColor = $C.Card
+    $perfBar.Location = & $Pt 24 488; $perfBar.Size = & $Sz 852 42; $perfBar.BackColor = $Theme.Card
     $perfBar.Add_Paint({ param($s, $e)
-            $pen = New-Object System.Drawing.Pen($C.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
-            $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($C.Accent2)), 0, 0, 3, $s.Height) })
+            $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
+            $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent2)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($perfBar)
     $tPerf = Set-T (New-Toggle $perfBar '' 16 11 ($cfg['perf_log'] -ne 'off')) 'Text' 'tog.perf_log'
     $perfBox = New-Combo $perfBar 160 7 200 @((T 'perf.light'), (T 'perf.detailed')) $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
     [void]$script:LnwBindings.Add(@{ C = $perfBox; P = 'Items'; K = @('perf.light', 'perf.detailed') })
     $perfInfo = New-Object System.Windows.Forms.Label
-    $perfInfo.AutoSize = $true; $perfInfo.Location = & $P 372 13; $perfInfo.Font = $F.Small; $perfInfo.ForeColor = $C.Muted
+    $perfInfo.AutoSize = $true; $perfInfo.Location = & $Pt 372 13; $perfInfo.Font = $Fonts.Small; $perfInfo.ForeColor = $Theme.Muted
     $perfInfo.Text = T 'perf.keep' $cfg['perf_log_keep']; $perfBar.Controls.Add($perfInfo)
     [void]$script:LnwBindings.Add(@{ C = $perfInfo; P = 'Text'; K = 'perf.keep'; A = @($cfg['perf_log_keep']) })
     $openLogs = Set-T (New-FlatButton $perfBar '' 530 6 130 30) 'Text' 'btn.open_logs'
     $analyzeBtn = Set-T (New-FlatButton $perfBar '' 668 6 170 30) 'Text' 'btn.analyze'
     # PC check (GPU, driver, NVIDIA shader heap, GPU scheduling, RAM / page file, disk, overlays).
-    $pcCheckBtn = Set-T (New-FlatButton $cTog '' 236 120 168 34) 'Text' 'btn.pc_check'
-    $pcCheckBtn.ForeColor = $C.Accent2
+    $pcCheckBtn = Set-T (New-FlatButton $pageMain '' 708 371 152 34) 'Text' 'btn.pc_check'; $pcCheckBtn.BringToFront()
+    $pcCheckBtn.ForeColor = $Theme.Accent2
     # Anti-Lag 2 is AMD-only; on NVIDIA the engine's Reflex is on by default.
     $tAnti.Enabled = [bool]$gpu.IsAmd
-    function Show-PcCheck {
-        $dlg = New-Object System.Windows.Forms.Form
-        $dlg.Text = T 'pc.title'; $dlg.ClientSize = & $S 780 560; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg; $dlg.ForeColor = $C.Fg
-        $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false; $dlg.Font = $F.Ui
-        $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
-        $head = New-Object System.Windows.Forms.Label; $head.Text = T 'pc.heading'; $head.Font = $F.Cap; $head.ForeColor = $C.Muted
-        $head.AutoSize = $true; $head.Location = & $P 20 14; $dlg.Controls.Add($head)
-        $list = New-Object System.Windows.Forms.Panel; $list.Location = & $P 20 40; $list.Size = & $S 740 410; $list.AutoScroll = $true; $list.BackColor = $C.Card
-        $dlg.Controls.Add($list)
-        $foot = New-Object System.Windows.Forms.Label; $foot.AutoSize = $false; $foot.Location = & $P 20 456; $foot.Size = & $S 740 44
-        $foot.Font = $F.Small; $foot.ForeColor = $C.Muted; $dlg.Controls.Add($foot)
-        $fixBtn = New-FlatButton $dlg '' 20 508 330 36; $fixBtn.Visible = $false; $fixBtn.ForeColor = $C.Accent2
-        $closeBtn = New-FlatButton $dlg (T 'imp.close') 640 508 120 36
-        $closeBtn.Add_Click({ $dlg.Close() })
-        $fill = {
-            $list.Controls.Clear()
-            $dlg.Cursor = 'WaitCursor'
-            $rows = Get-PcChecks $gpu $Cpu (Find-Exe) $folder.Text
-            $dlg.Cursor = 'Default'
-            $y = 8; $bad = 0
-            foreach ($r in $rows) {
-                $mark = switch ($r.State) { 'ok' { [string][char]0x2714 } 'fail' { [string][char]0x2716 } 'warn' { '!' } default { 'i' } }
-                $col = switch ($r.State) { 'ok' { $C.Ok } 'fail' { $C.Bad } 'warn' { $C.Warn } default { $C.Muted } }
-                if ($r.State -in 'fail', 'warn') { $bad++ }
-                $m = New-Object System.Windows.Forms.Label; $m.Text = $mark; $m.ForeColor = $col; $m.Font = $F.Seg; $m.AutoSize = $false; $m.Size = & $S 24 24; $m.Location = & $P 8 $y
-                $t = New-Object System.Windows.Forms.Label; $t.Text = $r.Text; $t.ForeColor = $C.Fg; $t.Font = $F.Small; $t.AutoSize = $false
-                $t.MaximumSize = & $S 680 0; $t.AutoSize = $true; $t.Location = & $P 36 ($y + 3)
-                $list.Controls.Add($m); $list.Controls.Add($t)
-                $y += [math]::Max(28, $t.PreferredHeight + 10)
-            }
-            $foot.Text = if ($bad) { T 'pc.foot_bad' $bad } else { T 'pc.foot_ok' }
-            $foot.ForeColor = if ($bad) { $C.Warn } else { $C.Ok }
-            $exe = Find-Exe
-            if ($gpu.IsNvidia -and $exe) {
-                $want = Get-NvHeapWanted $gpu
-                $fixBtn.Text = T 'pc.fix_heap' $want; $fixBtn.Tag = $want; $fixBtn.Visible = $true
-            }
-        }
-        $fixBtn.Add_Click({
-                $exe = Find-Exe; if (-not $exe) { return }
-                $ok = Set-NvShaderHeap $exe ([int]$fixBtn.Tag)
-                [void][System.Windows.Forms.MessageBox]::Show($(if ($ok) { T 'pc.heap_done' $fixBtn.Tag } else { T 'pc.heap_failed' $fixBtn.Tag $exe }), 'LnwZaTH', 'OK', $(if ($ok) { 'Information' } else { 'Warning' }))
-                & $fill
-            })
-        $dlg.Add_Shown({ & $fill })
-        [void]$dlg.ShowDialog($form)
-    }
-    $pcCheckBtn.Add_Click({ Show-PcCheck })
+    $pcCheckBtn.Add_Click({ [void](Show-PcCheck $form $folder.Text) })
 
     # ---------------- status bar
     $status = New-Object System.Windows.Forms.Panel
-    $status.Location = & $P 0 688; $status.Size = & $S 900 70; $status.BackColor = $C.Status
+    $status.Location = & $Pt 0 688; $status.Size = & $Sz 900 70; $status.BackColor = $Theme.Status
     $form.Controls.Add($status)
     $statusText = New-Object System.Windows.Forms.Label
-    $statusText.AutoSize = $false; $statusText.Location = & $P 24 14; $statusText.Size = & $S 640 40; $statusText.Font = $F.Small
-    $statusText.ForeColor = $C.Muted; $status.Controls.Add($statusText)
+    $statusText.AutoSize = $false; $statusText.Location = & $Pt 24 14; $statusText.Size = & $Sz 640 40; $statusText.Font = $Fonts.Small
+    $statusText.ForeColor = $Theme.Muted; $status.Controls.Add($statusText)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.TextAlign = 'TopRight'
-    $hint.AutoSize = $false; $hint.Location = & $P 660 14; $hint.Size = & $S 216 40; $hint.Font = $F.Small; $hint.ForeColor = $C.Muted
+    $hint.AutoSize = $false; $hint.Location = & $Pt 660 14; $hint.Size = & $Sz 216 40; $hint.Font = $Fonts.Small; $hint.ForeColor = $Theme.Muted
     $status.Controls.Add($hint)
 
     # ================= Game settings / Advanced: the settings.ini editor
@@ -1429,7 +1578,7 @@ function Show-ImportGame($owner, [string]$current) {
         $v = Get-RowValue $row
         $changed = -not (($null -eq $v -and $null -eq $row.Current) -or ($null -ne $v -and $v -ceq $row.Current))
         $row.Mark.Text = if ($changed) { [string][char]0x25CF } else { '' }
-        $row.Name.ForeColor = if ($changed) { $C.Accent2 } else { $C.Fg }
+        $row.Name.ForeColor = if ($changed) { $Theme.Accent2 } else { $Theme.Fg }
     }
     function Get-PendingChanges($ed) {
         $values = [ordered]@{}
@@ -1441,7 +1590,7 @@ function Show-ImportGame($owner, [string]$current) {
     }
     function Add-GroupHeader($ed, [string]$text) {
         $h = New-Object System.Windows.Forms.Label
-        $h.Text = $text; $h.Font = $F.Cap; $h.ForeColor = $C.Accent2; $h.AutoSize = $false; $h.Size = & $S 800 26
+        $h.Text = $text; $h.Font = $Fonts.Cap; $h.ForeColor = $Theme.Accent2; $h.AutoSize = $false; $h.Size = & $Sz 800 26
         $h.TextAlign = 'BottomLeft'; $h.Margin = New-Object System.Windows.Forms.Padding(8, 6, 0, 2); $ed.Flow.Controls.Add($h)
     }
     function Add-SettingRow($ed, [string]$key, $cur, $orig, [bool]$hasOrig, [bool]$free = $false) {
@@ -1449,25 +1598,25 @@ function Show-ImportGame($owner, [string]$current) {
         $row = [pscustomobject]@{ Key = $key; Current = $null; Original = $null; HasOrig = $hasOrig; Control = $null; Name = $null; Mark = $null; Panel = $null; Search = '' }
         if ($cur.Contains($key)) { $row.Current = $cur[$key].Value }
         if ($hasOrig -and $orig -and $orig.Contains($key)) { $row.Original = $orig[$key].Value }
-        $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $S 806 30; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $C.Card
-        $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.Size = & $S 330 26; $name.Location = & $P 10 3; $name.TextAlign = 'MiddleLeft'
-        $name.Text = if ($meta) { '{0}   [{1}]' -f (Get-CatalogLabel $key $meta.Label), $key } else { $key }; $name.ForeColor = $C.Fg; $pn.Controls.Add($name)
+        $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $Sz 806 30; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $Theme.Card
+        $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.Size = & $Sz 330 26; $name.Location = & $Pt 10 3; $name.TextAlign = 'MiddleLeft'
+        $name.Text = if ($meta) { '{0}   [{1}]' -f (Get-CatalogLabel $key $meta.Label), $key } else { $key }; $name.ForeColor = $Theme.Fg; $pn.Controls.Add($name)
         $cb = New-Object System.Windows.Forms.ComboBox
-        $cb.FlatStyle = 'Flat'; $cb.BackColor = $C.Field; $cb.ForeColor = $C.Fg; $cb.Location = & $P 345 3; $cb.Size = & $S 200 26
+        $cb.FlatStyle = 'Flat'; $cb.BackColor = $Theme.Field; $cb.ForeColor = $Theme.Fg; $cb.Location = & $Pt 345 3; $cb.Size = & $Sz 200 26
         $items = New-Object System.Collections.Generic.List[string]; $items.Add($NotSet); $items.Add('default')
         if ($meta) { foreach ($v in $meta.Values) { if (-not $items.Contains($v)) { $items.Add($v) } } }
         foreach ($v in @($row.Current, $row.Original)) { if ($null -ne $v -and -not $items.Contains($v)) { $items.Add($v) } }
         foreach ($v in $items) { [void]$cb.Items.Add($v) }
         $cb.DropDownStyle = if (-not $free -and $meta -and $meta.Values.Count -gt 0) { 'DropDownList' } else { 'DropDown' }
         $pn.Controls.Add($cb)
-        $o = New-Object System.Windows.Forms.Label; $o.AutoSize = $false; $o.Size = & $S 150 26; $o.Location = & $P 553 3; $o.TextAlign = 'MiddleLeft'
-        $o.Font = $F.Small; $o.ForeColor = $C.Muted
+        $o = New-Object System.Windows.Forms.Label; $o.AutoSize = $false; $o.Size = & $Sz 150 26; $o.Location = & $Pt 553 3; $o.TextAlign = 'MiddleLeft'
+        $o.Font = $Fonts.Small; $o.ForeColor = $Theme.Muted
         $o.Text = if (-not $hasOrig) { T 'ed.orig_this' } elseif ($null -eq $row.Original) { T 'ed.orig_none' } else { T 'ed.orig' (Get-ValueLabel $row.Original) }
         $pn.Controls.Add($o)
-        $rb = Set-T (New-FlatButton $pn '' 708 3 64 24) 'Text' 'ed.reset'; $rb.Font = $F.Small; $rb.Enabled = $hasOrig; $rb.Tag = $row
+        $rb = Set-T (New-FlatButton $pn '' 708 3 64 24) 'Text' 'ed.reset'; $rb.Font = $Fonts.Small; $rb.Enabled = $hasOrig; $rb.Tag = $row
         $tip.SetToolTip($rb, (T 'ed.reset_tip'))
         [void]$script:LnwBindings.Add(@{ C = $rb; P = 'Tip'; K = 'ed.reset_tip'; Tip = $tip })
-        $mk = New-Object System.Windows.Forms.Label; $mk.AutoSize = $false; $mk.Size = & $S 22 26; $mk.Location = & $P 778 3; $mk.ForeColor = $C.Accent2; $mk.TextAlign = 'MiddleCenter'; $pn.Controls.Add($mk)
+        $mk = New-Object System.Windows.Forms.Label; $mk.AutoSize = $false; $mk.Size = & $Sz 22 26; $mk.Location = & $Pt 778 3; $mk.ForeColor = $Theme.Accent2; $mk.TextAlign = 'MiddleCenter'; $pn.Controls.Add($mk)
         $row.Control = $cb; $row.Name = $name; $row.Mark = $mk; $row.Panel = $pn
         $row.Search = ($key + ' ' + $(if ($meta) { $meta.Label } else { '' })).ToLowerInvariant()
         Set-RowValue $row $row.Current
@@ -1528,23 +1677,23 @@ function Show-ImportGame($owner, [string]$current) {
     }
     function New-Editor($page, [bool]$advanced) {
         $ed = @{ Advanced = $advanced; Rows = (New-Object System.Collections.ArrayList); Loaded = $false; File = '' }
-        $ed.Path = New-Object System.Windows.Forms.Label; $ed.Path.AutoSize = $false; $ed.Path.Size = & $S 852 18; $ed.Path.Location = & $P 24 2
-        $ed.Path.Font = $F.Small; $ed.Path.ForeColor = $C.Muted; $page.Controls.Add($ed.Path)
+        $ed.Path = New-Object System.Windows.Forms.Label; $ed.Path.AutoSize = $false; $ed.Path.Size = & $Sz 852 18; $ed.Path.Location = & $Pt 24 2
+        $ed.Path.Font = $Fonts.Small; $ed.Path.ForeColor = $Theme.Muted; $page.Controls.Add($ed.Path)
         $x = 24
         $buttons = @(@((T 'ed.save'), 132), @((T 'ed.undo'), 130), @((T 'ed.restore'), 160), @((T 'ed.reload'), 84), @((T 'ed.open_folder'), 100))
         $edKeys = @('ed.save', 'ed.undo', 'ed.restore', 'ed.reload', 'ed.open_folder')
         $ed.Buttons = @()
         $i = 0
         foreach ($b in $buttons) { $btn = Set-T (New-FlatButton $page '' $x 22 $b[1] 28) 'Text' $edKeys[$i]; $btn.Tag = $ed; $ed.Buttons += $btn; $x += $b[1] + 6; $i++ }
-        $ed.Buttons[0].BackColor = $C.Accent; $ed.Buttons[0].FlatAppearance.BorderColor = $C.Accent
-        $ed.Filter = New-Object System.Windows.Forms.TextBox; $ed.Filter.Location = & $P 640 25; $ed.Filter.Size = & $S 236 24
-        $ed.Filter.BackColor = $C.Field; $ed.Filter.ForeColor = $C.Fg; $ed.Filter.BorderStyle = 'FixedSingle'; $ed.Filter.Tag = $ed; $page.Controls.Add($ed.Filter)
+        $ed.Buttons[0].BackColor = $Theme.Accent; $ed.Buttons[0].FlatAppearance.BorderColor = $Theme.Accent
+        $ed.Filter = New-Object System.Windows.Forms.TextBox; $ed.Filter.Location = & $Pt 640 25; $ed.Filter.Size = & $Sz 236 24
+        $ed.Filter.BackColor = $Theme.Field; $ed.Filter.ForeColor = $Theme.Fg; $ed.Filter.BorderStyle = 'FixedSingle'; $ed.Filter.Tag = $ed; $page.Controls.Add($ed.Filter)
         $tip.SetToolTip($ed.Filter, (T 'ed.filter_tip')); [void]$script:LnwBindings.Add(@{ C = $ed.Filter; P = 'Tip'; K = 'ed.filter_tip'; Tip = $tip })
         $ed.Flow = New-Object System.Windows.Forms.FlowLayoutPanel
-        $ed.Flow.Location = & $P 24 56; $ed.Flow.Size = & $S 852 426; $ed.Flow.FlowDirection = 'TopDown'; $ed.Flow.WrapContents = $false
-        $ed.Flow.AutoScroll = $true; $ed.Flow.BackColor = $C.Card; $page.Controls.Add($ed.Flow)
-        $ed.Info = New-Object System.Windows.Forms.Label; $ed.Info.AutoSize = $false; $ed.Info.Size = & $S 852 20; $ed.Info.Location = & $P 24 485
-        $ed.Info.Font = $F.Small; $ed.Info.ForeColor = $C.Muted; $page.Controls.Add($ed.Info)
+        $ed.Flow.Location = & $Pt 24 56; $ed.Flow.Size = & $Sz 852 426; $ed.Flow.FlowDirection = 'TopDown'; $ed.Flow.WrapContents = $false
+        $ed.Flow.AutoScroll = $true; $ed.Flow.BackColor = $Theme.Card; $page.Controls.Add($ed.Flow)
+        $ed.Info = New-Object System.Windows.Forms.Label; $ed.Info.AutoSize = $false; $ed.Info.Size = & $Sz 852 20; $ed.Info.Location = & $Pt 24 485
+        $ed.Info.Font = $Fonts.Small; $ed.Info.ForeColor = $Theme.Muted; $page.Controls.Add($ed.Info)
         $ed.Buttons[0].Add_Click({ param($s) Save-Editor $s.Tag })
         $ed.Buttons[1].Add_Click({ param($s)
                 $msg = Undo-LastSettingsChange $s.Tag.File
@@ -1565,9 +1714,9 @@ function Show-ImportGame($owner, [string]$current) {
     $edAdv = New-Editor $pageAdv $true
 
     # Advanced: add any key.
-    $edAdv.Info.Size = & $S 470 20
-    $newKey = New-Object System.Windows.Forms.TextBox; $newKey.Location = & $P 500 482; $newKey.Size = & $S 150 22; $newKey.BackColor = $C.Field; $newKey.ForeColor = $C.Fg; $newKey.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newKey)
-    $newVal = New-Object System.Windows.Forms.TextBox; $newVal.Location = & $P 656 482; $newVal.Size = & $S 110 22; $newVal.BackColor = $C.Field; $newVal.ForeColor = $C.Fg; $newVal.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newVal)
+    $edAdv.Info.Size = & $Sz 470 20
+    $newKey = New-Object System.Windows.Forms.TextBox; $newKey.Location = & $Pt 500 482; $newKey.Size = & $Sz 150 22; $newKey.BackColor = $Theme.Field; $newKey.ForeColor = $Theme.Fg; $newKey.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newKey)
+    $newVal = New-Object System.Windows.Forms.TextBox; $newVal.Location = & $Pt 656 482; $newVal.Size = & $Sz 110 22; $newVal.BackColor = $Theme.Field; $newVal.ForeColor = $Theme.Fg; $newVal.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newVal)
     $tip.SetToolTip($newKey, (T 'ed.new_key')); $tip.SetToolTip($newVal, (T 'ed.value'))
     [void]$script:LnwBindings.Add(@{ C = $newKey; P = 'Tip'; K = 'ed.new_key'; Tip = $tip }); [void]$script:LnwBindings.Add(@{ C = $newVal; P = 'Tip'; K = 'ed.value'; Tip = $tip })
     $addBtn = Set-T (New-FlatButton $pageAdv '' 772 480 104 26) 'Text' 'ed.add'
@@ -1582,31 +1731,31 @@ function Show-ImportGame($owner, [string]$current) {
     # ================= CPU & verdict page
     $cardHost = $pageCpu
     $cPc = New-Card 'cpu.this_pc' 24 2 420 150
-    $cpuName = New-Object System.Windows.Forms.Label; $cpuName.Text = $Cpu.Name; $cpuName.Font = $F.Seg; $cpuName.AutoSize = $false; $cpuName.Size = & $S 390 22; $cpuName.Location = & $P 16 36; $cPc.Controls.Add($cpuName)
-    $cpuMore = New-Object System.Windows.Forms.Label; $cpuMore.AutoSize = $false; $cpuMore.Size = & $S 390 80; $cpuMore.Location = & $P 16 62; $cpuMore.ForeColor = $C.Fg
-    $cpuMore.Font = $F.Small
+    $cpuName = New-Object System.Windows.Forms.Label; $cpuName.Text = $Cpu.Name; $cpuName.Font = $Fonts.Seg; $cpuName.AutoSize = $false; $cpuName.Size = & $Sz 390 22; $cpuName.Location = & $Pt 16 36; $cPc.Controls.Add($cpuName)
+    $cpuMore = New-Object System.Windows.Forms.Label; $cpuMore.AutoSize = $false; $cpuMore.Size = & $Sz 390 80; $cpuMore.Location = & $Pt 16 62; $cpuMore.ForeColor = $Theme.Fg
+    $cpuMore.Font = $Fonts.Small
     $autoTune = Get-CpuTune @{ cpu_cores = 'auto'; play_workers = 'auto' } $Cpu
     $cPc.Controls.Add($cpuMore)
     $cVer = New-Card 'cpu.last_verdict' 456 2 420 150
-    $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = $F.Big; $verBig.AutoSize = $false; $verBig.Size = & $S 390 30; $verBig.Location = & $P 16 32; $cVer.Controls.Add($verBig)
-    $verInfo = New-Object System.Windows.Forms.Label; $verInfo.AutoSize = $false; $verInfo.Size = & $S 390 20; $verInfo.Location = & $P 16 64; $verInfo.Font = $F.Small; $verInfo.ForeColor = $C.Muted; $cVer.Controls.Add($verInfo)
+    $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = $Fonts.Big; $verBig.AutoSize = $false; $verBig.Size = & $Sz 390 30; $verBig.Location = & $Pt 16 32; $cVer.Controls.Add($verBig)
+    $verInfo = New-Object System.Windows.Forms.Label; $verInfo.AutoSize = $false; $verInfo.Size = & $Sz 390 20; $verInfo.Location = & $Pt 16 64; $verInfo.Font = $Fonts.Small; $verInfo.ForeColor = $Theme.Muted; $cVer.Controls.Add($verInfo)
     $verBars = @()
     $barNames = @('cpu.bar_cap', 'cpu.bar_gpu', 'cpu.bar_cpu')
     for ($i = 0; $i -lt 3; $i++) {
-        $l = Set-T (New-Object System.Windows.Forms.Label) 'Text' $barNames[$i]; $l.Font = $F.Small; $l.ForeColor = $C.Muted; $l.AutoSize = $false; $l.Size = & $S 86 16; $l.Location = & $P 16 (88 + $i * 18); $cVer.Controls.Add($l)
-        $bg = New-Object System.Windows.Forms.Panel; $bg.BackColor = $C.Field; $bg.Location = & $P 104 (91 + $i * 18); $bg.Size = & $S 250 10; $cVer.Controls.Add($bg)
-        $fg = New-Object System.Windows.Forms.Panel; $fg.Location = & $P 0 0; $fg.Size = & $S 0 10; $fg.BackColor = @($C.Ok, $C.Accent2, $C.Warn)[$i]; $bg.Controls.Add($fg)
-        $pc = New-Object System.Windows.Forms.Label; $pc.Font = $F.Small; $pc.ForeColor = $C.Fg; $pc.AutoSize = $false; $pc.Size = & $S 44 16; $pc.Location = & $P 360 (88 + $i * 18); $cVer.Controls.Add($pc)
+        $l = Set-T (New-Object System.Windows.Forms.Label) 'Text' $barNames[$i]; $l.Font = $Fonts.Small; $l.ForeColor = $Theme.Muted; $l.AutoSize = $false; $l.Size = & $Sz 86 16; $l.Location = & $Pt 16 (88 + $i * 18); $cVer.Controls.Add($l)
+        $bg = New-Object System.Windows.Forms.Panel; $bg.BackColor = $Theme.Field; $bg.Location = & $Pt 104 (91 + $i * 18); $bg.Size = & $Sz 250 10; $cVer.Controls.Add($bg)
+        $fg = New-Object System.Windows.Forms.Panel; $fg.Location = & $Pt 0 0; $fg.Size = & $Sz 0 10; $fg.BackColor = @($Theme.Ok, $Theme.Accent2, $Theme.Warn)[$i]; $bg.Controls.Add($fg)
+        $pc = New-Object System.Windows.Forms.Label; $pc.Font = $Fonts.Small; $pc.ForeColor = $Theme.Fg; $pc.AutoSize = $false; $pc.Size = & $Sz 44 16; $pc.Location = & $Pt 360 (88 + $i * 18); $cVer.Controls.Add($pc)
         $verBars += , @($fg, $pc)
     }
     $showVerdict = {
         $v = Get-LastVerdict
         if (-not $v) {
-            $verBig.Text = T 'cpu.no_session'; $verBig.ForeColor = $C.Muted; $verInfo.Text = T 'cpu.play_once'
-            $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.ForeColor = $C.Muted
+            $verBig.Text = T 'cpu.no_session'; $verBig.ForeColor = $Theme.Muted; $verInfo.Text = T 'cpu.play_once'
+            $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.ForeColor = $Theme.Muted
             return
         }
-        $col = switch ($v.verdict) { 'cpu' { $C.Warn } 'gpu' { $C.Accent2 } 'cap' { $C.Ok } default { $C.Fg } }
+        $col = switch ($v.verdict) { 'cpu' { $Theme.Warn } 'gpu' { $Theme.Accent2 } 'cap' { $Theme.Ok } default { $Theme.Fg } }
         $vt = if ($v.verdict -in @('cpu', 'gpu', 'cap')) { T ('verdict.' + $v.verdict) } else { T 'verdict.mixed' }
         $verBig.Text = $vt.ToUpperInvariant(); $verBig.ForeColor = $col
         $verInfo.Text = T 'cpu.ver_info' $v.session $v.real_fps $v.cap $v.shown_fps $v.low_1pct_fps $v.draws_avg
@@ -1614,7 +1763,7 @@ function Show-ImportGame($owner, [string]$current) {
         for ($i = 0; $i -lt 3; $i++) { $verBars[$i][0].Width = [int](250 * $vals[$i] / 100); $verBars[$i][1].Text = ('{0:0}%' -f $vals[$i]) }
         $hint.Text = (T 'hint.last' $vt) + "`r`n" + (T 'hint.fps' $v.real_fps $v.shown_fps); $hint.ForeColor = $col
     }
-    $verBtn = Set-T (New-FlatButton $cVer '' 330 32 76 26) 'Text' 'btn.analyze_small'; $verBtn.Font = $F.Small
+    $verBtn = Set-T (New-FlatButton $cVer '' 330 32 76 26) 'Text' 'btn.analyze_small'; $verBtn.Font = $Fonts.Small
     $verBtn.Add_Click({ $analyzeBtn.PerformClick() })
 
     $cOpt = New-Card 'cpu.options' 24 166 852 362
@@ -1623,7 +1772,7 @@ function Show-ImportGame($owner, [string]$current) {
         [void](Set-T (New-Caption $cOpt '' 16 $y) 'Text' $caption)
         $cb = New-Combo $cOpt 16 ($y + 18) 300 @($itemKeys | ForEach-Object { T $_ }) $index
         [void]$script:LnwBindings.Add(@{ C = $cb; P = 'Items'; K = $itemKeys })
-        $n = Set-T (New-Object System.Windows.Forms.Label) 'Text' $note; $n.Font = $F.Small; $n.ForeColor = $C.Muted; $n.AutoSize = $false; $n.Size = & $S 510 34; $n.Location = & $P 328 ($y + 14); $cOpt.Controls.Add($n)
+        $n = Set-T (New-Object System.Windows.Forms.Label) 'Text' $note; $n.Font = $Fonts.Small; $n.ForeColor = $Theme.Muted; $n.AutoSize = $false; $n.Size = & $Sz 510 34; $n.Location = & $Pt 328 ($y + 14); $cOpt.Controls.Add($n)
         return $cb
     }
     $wList = @('auto', '2', '4', '6', '8'); $pList = @('normal', 'abovenormal', 'high'); $kList = $CoreModes; $dList = @('auto', '4', '6', '8', '12'); $yList = $PlayWorkerChoices
@@ -1667,9 +1816,9 @@ function Show-ImportGame($owner, [string]$current) {
     $script:playSub = ''
     $refresh = {
         $ok = Test-GameDir $folder.Text
-        if ($ok) { $gameStatus.Text = [string][char]0x2714 + '  ' + (T 'game.found' $GameExeName); $gameStatus.ForeColor = $C.Ok }
-        elseif ($folder.Text) { $gameStatus.Text = [string][char]0x2716 + '  ' + (T 'game.not_found' $GameExeName); $gameStatus.ForeColor = $C.Bad }
-        else { $gameStatus.Text = T 'game.choose' $GameExeName; $gameStatus.ForeColor = $C.Muted }
+        if ($ok) { $gameStatus.Text = [string][char]0x2714 + '  ' + (T 'game.found' $GameExeName); $gameStatus.ForeColor = $Theme.Ok }
+        elseif ($folder.Text) { $gameStatus.Text = [string][char]0x2716 + '  ' + (T 'game.not_found' $GameExeName); $gameStatus.ForeColor = $Theme.Bad }
+        else { $gameStatus.Text = T 'game.choose' $GameExeName; $gameStatus.ForeColor = $Theme.Muted }
         $openLink.Enabled = [bool]$folder.Text
         # Upscaler runtime of this card: DLSS (bin\dlss) on NVIDIA RTX, FSR (bin\fsr) otherwise.
         $rk = (Resolve-Preset $keys[$presetBox.SelectedIndex] $gpu $script:guard).Key
@@ -1677,11 +1826,11 @@ function Show-ImportGame($owner, [string]$current) {
         if ($gpu.IsNvidia) {
             $dOk = Test-DlssDll
             $fsrLabel.Text = if ($dOk) { T 'dlss.ready' } else { T 'dlss.missing' }
-            $fsrLabel.ForeColor = if ($dOk) { $C.Ok } else { $C.Warn }
+            $fsrLabel.ForeColor = if ($dOk) { $Theme.Ok } else { $Theme.Warn }
         } else {
             $fsrOk = Test-FsrDlls
             $fsrLabel.Text = if ($fsrOk) { T 'fsr.ready' } else { T 'fsr.missing' }
-            $fsrLabel.ForeColor = if ($fsrOk) { $C.Ok } else { $C.Warn }
+            $fsrLabel.ForeColor = if ($fsrOk) { $Theme.Ok } else { $Theme.Warn }
         }
         Set-Segment $fpsBtns $script:fpsIndex
         Set-Segment $modeBtns $script:modeIndex
@@ -1701,7 +1850,7 @@ function Show-ImportGame($owner, [string]$current) {
         $pmApply.Tag = $pmr.SuggestFps
         $tip.SetToolTip($pmApply, $(if ($pmr.SuggestFps) { T 'tip.use_fps' $pmr.SuggestFps } else { T 'tip.use_fps_none' }))
         $planLabel.Text = [string][char]0x2192 + '  ' + $plan.Summary
-        $planLabel.ForeColor = if ($plan.Experimental) { $C.Warn } else { $C.Ok }
+        $planLabel.ForeColor = if ($plan.Experimental) { $Theme.Warn } else { $Theme.Ok }
         $tLift.Enabled = ($mode -eq 'native')
         $presetShort = $(if ($ups -eq 'dlss') { 'DLSS ' } else { 'FSR ' }) + ($Presets[$rk].Short -replace '^(DLSS|FSR) ', '')
         if ($keys[$presetBox.SelectedIndex] -eq 'auto') { $presetShort = (T ('preset.' + $rk)) + '  |  ' + $presetShort }
@@ -1713,7 +1862,7 @@ function Show-ImportGame($owner, [string]$current) {
         elseif (-not $ok) { T 'status.pick_folder' }
         elseif ($script:guard.Level -ne 'ok') { (T ('guard.level_' + $script:guard.Level)) + "`r`n" + (T 'status.ready' $plan.Summary) }
         else { (T 'status.ready' $plan.Summary) + "`r`n" + (T 'status.game' $folder.Text) }
-        $statusText.ForeColor = if ($play.Enabled) { $C.Fg } else { $C.Warn }
+        $statusText.ForeColor = if ($play.Enabled) { $Theme.Fg } else { $Theme.Warn }
         $play.Invalidate()
     }
     $setBadge = {
@@ -1745,15 +1894,6 @@ function Show-ImportGame($owner, [string]$current) {
         $form.Invalidate($true)
     }
     $script:langBusy = $false
-    $langBox.Add_SelectedIndexChanged({
-            if ($script:langBusy) { return }
-            $want = if ($langBox.SelectedIndex -eq 1) { 'th' } else { 'en' }
-            if ($want -eq (Get-LnwLanguage)) { return }
-            [void](Set-LnwLanguage $want)
-            $cfg['language'] = $want
-            try { Save-Ini $cfg } catch { }
-            & $applyLanguage
-        })
     foreach ($b in $fpsBtns) { $b.Add_Click({ param($s) $script:fpsIndex = [int]$s.Tag; & $refresh }) }
     foreach ($b in $modeBtns) { $b.Add_Click({ param($s) $script:modeIndex = [int]$s.Tag; & $refresh }) }
     foreach ($cb in @($presetBox, $resBox, $fgBox)) { $cb.Add_SelectedIndexChanged({ & $refresh }) }
@@ -1769,11 +1909,11 @@ function Show-ImportGame($owner, [string]$current) {
             $text = (Invoke-Analyzer (Get-LastSession)) -join "`r`n"
             $form.Cursor = 'Default'
             $dlg = New-Object System.Windows.Forms.Form
-            $dlg.Text = T 'an.dialog_title'; $dlg.ClientSize = & $S 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg
+            $dlg.Text = T 'an.dialog_title'; $dlg.ClientSize = & $Sz 760 520; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $Theme.Bg
             $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
             $box = New-Object System.Windows.Forms.TextBox
             $box.Multiline = $true; $box.ReadOnly = $true; $box.ScrollBars = 'Vertical'; $box.Dock = 'Fill'; $box.WordWrap = $true
-            $box.BackColor = $C.Card; $box.ForeColor = $C.Fg; $box.BorderStyle = 'None'; $box.Font = New-Object System.Drawing.Font($(if ((Get-LnwLanguage) -eq 'th') { Get-LnwFontFamily } else { 'Consolas' }), 10)
+            $box.BackColor = $Theme.Card; $box.ForeColor = $Theme.Fg; $box.BorderStyle = 'None'; $box.Font = New-Object System.Drawing.Font($(if ((Get-LnwLanguage) -eq 'th') { Get-LnwFontFamily } else { 'Consolas' }), 10)
             $box.Text = $text; $dlg.Controls.Add($box); $box.Select(0, 0)
             [void]$dlg.ShowDialog($form)
             & $showVerdict })
@@ -1785,20 +1925,11 @@ function Show-ImportGame($owner, [string]$current) {
     $openLink.Add_LinkClicked({ if (Test-Path -LiteralPath $folder.Text) { Start-Process explorer.exe -ArgumentList ('"' + $folder.Text + '"') } })
     $script:launch = $false
     $play.Add_Click({ $script:launch = $true; $form.Close() })
-    $form.Add_Shown({
-            # Weak or unsupported PC: one clear message (Thai / English) per card, then the window works as usual.
-            $sig = '{0}|{1}|{2}' -f $script:guard.Level, $gpu.Name, $Cpu.RamGB
-            if ($script:guard.Level -ne 'ok' -and $cfg['guard_seen'] -ne $sig) {
-                $icon = if ($script:guard.Level -eq 'unsupported') { 'Warning' } else { 'Information' }
-                [void][System.Windows.Forms.MessageBox]::Show(((T ('guard.level_' + $script:guard.Level)) + "`r`n`r`n" + (Format-GuardText $script:guard) + "`r`n`r`n" + (T 'guard.tip')), 'LnwZaTH', 'OK', $icon)
-                $cfg['guard_seen'] = $sig; try { Save-Ini $cfg } catch { }
-            }
-            if (-not $folder.Text) { $browse.PerformClick() }
-        })
     & $refresh
     & $showPage
     & $showVerdict
-    [void]$form.ShowDialog()
+    Set-FitToScreen $form
+    [void]$form.ShowDialog($owner)
 
     $cfg['game_dir'] = $folder.Text
     $cfg['preset'] = $keys[$presetBox.SelectedIndex]
@@ -1823,6 +1954,226 @@ function Show-ImportGame($owner, [string]$current) {
     $cfg['present_queue'] = if ($optPq.Checked) { '1' } else { '0' }
     $cfg['dstorage_workers'] = $dList[$optDs.SelectedIndex]
     $cfg['fast_first_compile'] = if ($optFast.Checked) { '1' } else { '0' }
+    # A manual change of anything the experience derives makes the main screen 'Custom'.
+    $changed = $false; foreach ($k in $expBefore.Keys) { if ($k -ne 'game_dir' -and [string]$cfg[$k] -ne $expBefore[$k]) { $changed = $true } }
+    if ($changed -and $cfg['experience'] -ne 'custom') { $cfg['experience'] = 'custom' }
+    Save-Ini $cfg
+    $script:LnwBindings = $savedBindings
+}
+
+# Main screen (round 7): the game folder, ONE choice of experience, and PLAY. Everything else is
+# behind Advanced. Returns $true to start the game.
+function Show-Launcher($cfg, $gpu) {
+    Initialize-LnwUi
+    $script:guard = Get-HardwareGuard $gpu $Cpu
+    $script:recommended = Get-RecommendedExperience $gpu $script:guard
+    if ($cfg['experience'] -notin ($Experiences + 'custom')) { Set-Experience $cfg $script:recommended $gpu $script:guard }
+    $script:heapLow = $false
+    $dot = [string][char]0x00B7
+
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'LnwZaTH'; $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 860 600; $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $Theme.Bg; $form.ForeColor = $Theme.Fg; $form.Font = $Fonts.Ui
+    $form.Add_HandleCreated({ param($win) try { [LnwDwm]::Dark($win.Handle) } catch { } })
+
+    # ---------------- header: name, one-line subtitle, TH / EN
+    $header = New-Object System.Windows.Forms.Panel
+    $header.Location = & $Pt 0 0; $header.Size = & $Sz 860 78; $header.BackColor = $Theme.Status
+    $header.Add_Paint({ param($ctl, $ev)
+            $br = New-Object System.Drawing.SolidBrush($Theme.Accent)
+            $ev.Graphics.FillRectangle($br, 0, $ctl.Height - [int](2 * $script:UiK), $ctl.Width, [int](2 * $script:UiK)); $br.Dispose() })
+    $form.Controls.Add($header)
+    $logo = New-Label $header 26 12 300 40 $Fonts.Logo $Theme.Fg; $logo.Text = 'LnwZaTH'
+    $sub = New-Label $header 29 50 600 20 $Fonts.Small $Theme.Muted; [void](Set-T $sub 'Text' 'main.subtitle')
+    $langTh = New-FlatButton $header 'TH' 742 22 46 30; $langEn = New-FlatButton $header 'EN' 792 22 46 30
+    foreach ($b in @($langTh, $langEn)) { $b.Font = $Fonts.Cap }
+
+    # ---------------- this PC + health
+    $pcLine = New-Label $form 28 92 804 20 $Fonts.Small $Theme.Muted
+    $health = New-Object System.Windows.Forms.Panel; $health.Location = & $Pt 28 116; $health.Size = & $Sz 804 46; $health.BackColor = $Theme.Card
+    $form.Controls.Add($health)
+    $health.Add_Paint({ param($ctl, $ev)
+            $g = $ev.Graphics; $g.SmoothingMode = 'AntiAlias'
+            $col = switch ($script:healthState) { 'ok' { $Theme.Ok } 'fail' { $Theme.Bad } default { $Theme.Warn } }
+            $br = New-Object System.Drawing.SolidBrush($col)
+            $g.FillRectangle($br, 0, 0, [int](3 * $script:UiK), $ctl.Height)
+            $d = [int](10 * $script:UiK); $g.FillEllipse($br, [int](16 * $script:UiK), [int](($ctl.Height - $d) / 2), $d, $d); $br.Dispose() })
+    $healthText = New-Label $health 36 0 600 46 $Fonts.Ui $Theme.Fg; $healthText.TextAlign = 'MiddleLeft'
+    $healthBtn = New-FlatButton $health '' 640 8 152 30; $healthBtn.Font = $Fonts.Small
+
+    # ---------------- 1: game folder
+    $cap1 = New-Label $form 28 176 804 22 $Fonts.H2 $Theme.Fg; [void](Set-T $cap1 'Text' 'main.step_folder')
+    $fCard = New-Object System.Windows.Forms.Panel; $fCard.Location = & $Pt 28 200; $fCard.Size = & $Sz 804 76; $fCard.BackColor = $Theme.Card
+    $form.Controls.Add($fCard)
+    $folderPath = New-Label $fCard 20 12 570 24 $Fonts.Ui $Theme.Fg; $folderPath.AutoEllipsis = $true
+    $folderState = New-Label $fCard 20 40 570 22 $Fonts.Small $Theme.Muted
+    $pickBtn = New-FlatButton $fCard '' 604 18 184 40; $pickBtn.Font = $Fonts.Seg
+    $pickBtn.FlatAppearance.BorderColor = $Theme.Accent; $pickBtn.ForeColor = $Theme.Fg
+
+    # ---------------- 2: one experience
+    $cap2 = New-Label $form 28 292 804 22 $Fonts.H2 $Theme.Fg; [void](Set-T $cap2 'Text' 'main.step_experience')
+    $cards = @()
+    for ($i = 0; $i -lt 3; $i++) {
+        # A Button (not a Panel): it takes the keyboard (Tab, Enter, Space) and screen readers; Paint draws the card.
+        $pn = New-Object System.Windows.Forms.Button; $pn.FlatStyle = 'Flat'; $pn.FlatAppearance.BorderSize = 0; $pn.UseVisualStyleBackColor = $false; $pn.Text = ''
+        $pn.Location = & $Pt (28 + $i * 274) 316; $pn.Size = & $Sz 256 140; $pn.Cursor = 'Hand'; $pn.Tag = $Experiences[$i]
+        $pn.BackColor = $Theme.Card
+        $pn.Add_Paint({ param($ctl, $ev)
+                $k = $script:UiK; $g = $ev.Graphics; $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'ClearTypeGridFit'
+                $exp = [string]$ctl.Tag; $on = ($cfg['experience'] -eq $exp); $hover = ($script:hoverCard -eq $exp)
+                $bg = if ($on) { $Theme.Sel } elseif ($hover) { $Theme.CardHi } else { $Theme.Card }
+                $br = New-Object System.Drawing.SolidBrush($bg); $g.FillRectangle($br, $ctl.ClientRectangle); $br.Dispose()
+                $pw = if ($on) { [single](2 * $k) } else { [single]1 }
+                $pen = New-Object System.Drawing.Pen($(if ($on) { $Theme.Accent } else { $Theme.Line }), $pw)
+                $g.DrawRectangle($pen, [int]($pw / 2), [int]($pw / 2), $ctl.Width - [int]$pw, $ctl.Height - [int]$pw); $pen.Dispose()
+                if ($ctl.Focused -and $ctl.ShowFocusCues) { $fp = New-Object System.Drawing.Pen($Theme.Accent2, [single]1); $fp.DashStyle = 'Dot'; $g.DrawRectangle($fp, [int](5 * $k), [int](5 * $k), $ctl.Width - [int](11 * $k), $ctl.Height - [int](11 * $k)); $fp.Dispose() }
+                # radio mark
+                $r = [int](14 * $k); $rx = [int](16 * $k); $ry = [int](17 * $k)
+                $pen = New-Object System.Drawing.Pen($(if ($on) { $Theme.Accent } else { $Theme.Muted }), [single](1.5 * $k)); $g.DrawEllipse($pen, $rx, $ry, $r, $r); $pen.Dispose()
+                if ($on) { $br = New-Object System.Drawing.SolidBrush($Theme.Accent); $g.FillEllipse($br, $rx + [int](3.5 * $k), $ry + [int](3.5 * $k), $r - [int](7 * $k), $r - [int](7 * $k)); $br.Dispose() }
+                $flags = [System.Windows.Forms.TextFormatFlags]'Left, WordBreak, NoPrefix, EndEllipsis'
+                [System.Windows.Forms.TextRenderer]::DrawText($g, (T ('exp.' + $exp)), $Fonts.CardTitle, (New-Object System.Drawing.Rectangle([int](38 * $k), [int](10 * $k), [int](210 * $k), [int](28 * $k))), $Theme.Fg, $flags)
+                [System.Windows.Forms.TextRenderer]::DrawText($g, (T ('exp.' + $exp + '_desc')), $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](42 * $k), [int](226 * $k), [int](40 * $k))), $Theme.Muted, $flags)
+                $sm = $script:expSummary[$exp]
+                if ($sm) {
+                    [System.Windows.Forms.TextRenderer]::DrawText($g, $sm.Line1, $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](86 * $k), [int](226 * $k), [int](20 * $k))), $(if ($on) { $Theme.Fg } else { $Theme.Muted }), $flags)
+                    [System.Windows.Forms.TextRenderer]::DrawText($g, $sm.Line2, $Fonts.Small, (New-Object System.Drawing.Rectangle([int](16 * $k), [int](106 * $k), [int](226 * $k), [int](20 * $k))), $(if ($on) { $Theme.Fg } else { $Theme.Muted }), $flags)
+                }
+                if ($exp -eq $script:recommended) {
+                    $txt = T 'exp.recommended'
+                    $pillSize = [System.Windows.Forms.TextRenderer]::MeasureText($txt, $Fonts.Tiny)
+                    $pr = New-Object System.Drawing.Rectangle(($ctl.Width - $pillSize.Width - [int](22 * $k)), [int](8 * $k), ($pillSize.Width + [int](12 * $k)), ($pillSize.Height + [int](4 * $k)))
+                    $br = New-Object System.Drawing.SolidBrush($Theme.Accent); $g.FillRectangle($br, $pr); $br.Dispose()
+                    [System.Windows.Forms.TextRenderer]::DrawText($g, $txt, $Fonts.Tiny, $pr, [System.Drawing.Color]::White, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, NoPrefix')
+                }
+            })
+        $pn.Add_MouseEnter({ param($ctl) $script:hoverCard = [string]$ctl.Tag; $ctl.Invalidate() })
+        $pn.Add_MouseLeave({ param($ctl) $script:hoverCard = ''; $ctl.Invalidate() })
+        $pn.Add_Click({ param($ctl)
+                Set-Experience $cfg ([string]$ctl.Tag) $gpu $script:guard
+                try { Save-Ini $cfg } catch { }
+                & $refreshMain })
+        $form.Controls.Add($pn); $cards += $pn
+    }
+    $customNote = New-Label $form 28 460 804 18 $Fonts.Small $Theme.Warn
+
+    # ---------------- PLAY
+    $play = New-Object System.Windows.Forms.Button
+    $play.Location = & $Pt 28 482; $play.Size = & $Sz 804 62; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
+    $play.Cursor = 'Hand'; $play.Text = ''; $play.UseVisualStyleBackColor = $false; $play.BackColor = $Theme.Accent
+    $play.Add_Paint({ param($ctl, $ev)
+            $g = $ev.Graphics; $g.TextRenderingHint = 'ClearTypeGridFit'; $k = $script:UiK
+            $col = if ($ctl.Enabled) { $Theme.Accent } else { $Theme.Disabled }
+            $br = New-Object System.Drawing.SolidBrush($col); $g.FillRectangle($br, $ctl.ClientRectangle); $br.Dispose()
+            $flags = [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, NoPrefix'
+            [System.Windows.Forms.TextRenderer]::DrawText($g, ([string][char]0x25B6 + '  ' + (T 'play.text')), $Fonts.Play, (New-Object System.Drawing.Rectangle(0, [int](4 * $k), $ctl.Width, [int](34 * $k))), [System.Drawing.Color]::White, $flags)
+            [System.Windows.Forms.TextRenderer]::DrawText($g, $script:playSub, $Fonts.PlaySub, (New-Object System.Drawing.Rectangle(0, [int](36 * $k), $ctl.Width, [int](22 * $k))), [System.Drawing.Color]::FromArgb(235, 235, 240), $flags)
+        })
+    $form.Controls.Add($play); $form.AcceptButton = $play
+
+    # ---------------- footer: Advanced + in-game keys
+    $advBtn = New-FlatButton $form '' 28 556 170 32; [void](Set-T $advBtn 'Text' 'main.advanced')
+    $keysHint = New-Label $form 330 562 502 22 $Fonts.Small $Theme.Muted; $keysHint.TextAlign = 'MiddleRight'; [void](Set-T $keysHint 'Text' 'hint.keys')
+
+    # ---------------- state
+    $refreshMain = {
+        $sk = if ((Get-LnwLanguage) -eq 'th') { 0 } else { 1 }
+        foreach ($i in 0, 1) { $b = @($langTh, $langEn)[$i]; $b.BackColor = if ($i -eq $sk) { $Theme.Accent } else { $Theme.Field }; $b.FlatAppearance.BorderColor = if ($i -eq $sk) { $Theme.Accent } else { $Theme.Line } }
+        $ramT = if ($Cpu.RamGB) { "$($Cpu.RamGB) GB RAM" } else { '' }
+        $vramT = if ($gpu.VramGB) { " $($gpu.VramGB) GB" } else { '' }
+        $pcLine.Text = (T 'main.pc') + "  $($gpu.Name)$vramT  $dot  $($Cpu.Name) ($($Cpu.Cores)C/$($Cpu.Threads)T)  $dot  $ramT"
+        # Game folder
+        $gd = [string]$cfg['game_dir']
+        $okGame = Test-GameDir $gd
+        if ($gd) { $folderPath.Text = $gd } else { $folderPath.Text = T 'main.no_folder' }
+        $folderPath.ForeColor = if ($gd) { $Theme.Fg } else { $Theme.Muted }
+        if ($okGame) { $folderState.Text = [string][char]0x2714 + '  ' + (T 'game.found' $GameExeName); $folderState.ForeColor = $Theme.Ok }
+        elseif ($gd) { $folderState.Text = [string][char]0x2716 + '  ' + (T 'game.not_found' $GameExeName); $folderState.ForeColor = $Theme.Bad }
+        else { $folderState.Text = T 'game.choose' $GameExeName; $folderState.ForeColor = $Theme.Muted }
+        $pickBtn.Text = if ($gd) { T 'main.change_folder' } else { T 'main.pick_folder' }
+        # Experiences
+        $script:expSummary = @{}
+        foreach ($x in $Experiences) { try { $script:expSummary[$x] = Get-ExperienceSummary $x $cfg $gpu $script:guard $Cpu } catch { } }
+        $custom = ($cfg['experience'] -eq 'custom')
+        $customNote.Text = if ($custom) { T 'main.custom_note' } else { '' }
+        foreach ($pn in $cards) { $pn.AccessibleName = T ('exp.' + [string]$pn.Tag); $pn.Invalidate() }
+        # Health: the one most important thing, in plain words, with a fix where there is one.
+        $exe = Find-Exe
+        $script:healthFix = 'pccheck'
+        if (-not $exe) { $script:healthState = 'fail'; $healthText.Text = T 'health.no_exe' }
+        elseif ($script:guard.Level -eq 'unsupported') { $script:healthState = 'fail'; $healthText.Text = T 'health.unsupported' $gpu.Name }
+        elseif ($script:guard.Level -ne 'ok') { $script:healthState = 'warn'; $healthText.Text = T 'health.weak' }
+        elseif (-not $okGame) { $script:healthState = 'warn'; $healthText.Text = T 'health.no_game'; $script:healthFix = 'folder' }
+        elseif ($script:heapLow) { $script:healthState = 'warn'; $healthText.Text = T 'health.heap' (Get-NvHeapWanted $gpu); $script:healthFix = 'heap' }
+        elseif ($gpu.IsNvidia -and -not (Test-DlssDll)) { $script:healthState = 'warn'; $healthText.Text = T 'health.no_dlss' }
+        elseif (-not $gpu.IsNvidia -and -not (Test-FsrDlls)) { $script:healthState = 'warn'; $healthText.Text = T 'health.no_fsr' }
+        else { $script:healthState = 'ok'; $healthText.Text = T 'health.ok' }
+        $healthBtn.Text = switch ($script:healthFix) { 'folder' { T 'main.pick_folder' } 'heap' { T 'health.fix_heap' } default { T 'btn.pc_check' } }
+        $healthBtn.ForeColor = if ($script:healthState -eq 'ok') { $Theme.Fg } else { $Theme.Accent2 }
+        $health.Invalidate()
+        # PLAY
+        $play.Enabled = $okGame -and [bool]$exe
+        $cur = if ($custom) { Get-ExperienceSummary 'custom' $cfg $gpu $script:guard $Cpu } else { $script:expSummary[$cfg['experience']] }
+        $script:playSub = if (-not $exe) { T 'status.no_exe' } elseif (-not $okGame) { T 'status.pick_folder' } elseif ($cur) { "$($cur.Line1)  $dot  $($cur.Line2)" } else { '' }
+        $play.Invalidate()
+    }
+    $pickFolder = {
+        $sel = Show-ImportGame $form ([string]$cfg['game_dir'])
+        if ($sel) { $cfg['game_dir'] = $sel; try { Save-Ini $cfg } catch { } }
+        & $refreshMain
+    }
+    $pickBtn.Add_Click({ & $pickFolder })
+    $healthBtn.Add_Click({
+            switch ($script:healthFix) {
+                'folder' { & $pickFolder }
+                'heap' {
+                    $exe = Find-Exe
+                    if ($exe) {
+                        $ok = Set-NvShaderHeap $exe ([int](Get-NvHeapWanted $gpu))
+                        if ($ok) { $script:heapLow = $false }
+                        [void][System.Windows.Forms.MessageBox]::Show($(if ($ok) { T 'pc.heap_done' (Get-NvHeapWanted $gpu) } else { T 'pc.heap_failed' (Get-NvHeapWanted $gpu) $exe }), 'LnwZaTH', 'OK', $(if ($ok) { 'Information' } else { 'Warning' }))
+                    }
+                    & $refreshMain
+                }
+                default { if (Show-PcCheck $form ([string]$cfg['game_dir'])) { $script:heapLow = $false }; & $refreshMain }
+            }
+        })
+    $setLang = { param($l)
+        if ($l -eq (Get-LnwLanguage)) { return }
+        [void](Set-LnwLanguage $l); $cfg['language'] = $l; try { Save-Ini $cfg } catch { }
+        Update-Bindings; & $refreshMain; $form.Invalidate($true)
+    }
+    $langTh.Add_Click({ & $setLang 'th' })
+    $langEn.Add_Click({ & $setLang 'en' })
+    $advBtn.Add_Click({
+            $form.Cursor = 'WaitCursor'
+            try { Show-Advanced $cfg $gpu $form } finally { $form.Cursor = 'Default' }
+            & $refreshMain
+        })
+    $script:launch = $false
+    $play.Add_Click({ if ($play.Enabled) { $script:launch = $true; $form.Close() } })
+    $form.Add_Shown({
+            # Weak or unsupported PC: one clear message (Thai / English) per card, then the window works as usual.
+            $sig = '{0}|{1}|{2}' -f $script:guard.Level, $gpu.Name, $Cpu.RamGB
+            if ($script:guard.Level -ne 'ok' -and $cfg['guard_seen'] -ne $sig) {
+                $icon = if ($script:guard.Level -eq 'unsupported') { 'Warning' } else { 'Information' }
+                [void][System.Windows.Forms.MessageBox]::Show($form, ((T ('guard.level_' + $script:guard.Level)) + "`r`n`r`n" + (Format-GuardText $script:guard) + "`r`n`r`n" + (T 'guard.tip')), 'LnwZaTH', 'OK', $icon)
+                $cfg['guard_seen'] = $sig; try { Save-Ini $cfg } catch { }
+            }
+            # NVIDIA shader heap (read-only check; it runs the engine once, so after the window shows).
+            if ($gpu.IsNvidia -and $cfg['nv_heap_check'] -ne '0') {
+                $exe = Find-Exe
+                if ($exe) {
+                    $form.Cursor = 'WaitCursor'
+                    try { $h = Get-NvShaderHeap $exe; $script:heapLow = [bool]($h.Known -and $h.MB -lt (Get-NvHeapWanted $gpu)) } catch { }
+                    $form.Cursor = 'Default'
+                    & $refreshMain
+                }
+            }
+        })
+    & $refreshMain
+    Set-FitToScreen $form
+    [void]$form.ShowDialog()
     Save-Ini $cfg
     return $script:launch
 }
@@ -1837,6 +2188,11 @@ $gpu = Get-GpuInfo
 $Cpu = Get-CpuInfo
 # First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, RX 9060 XT, 8 GB, low-end).
 if ($firstRun) { $cfg['preset'] = 'auto' }
+# Round 7: one experience (smooth / balanced / quality) derives every launcher setting from this
+# PC, again at every start (a new card or driver is picked up); 'custom' keeps the saved values.
+$script:guard = Get-HardwareGuard $gpu $Cpu
+if ($cfg['experience'] -notin ($Experiences + 'custom')) { $cfg['experience'] = Get-RecommendedExperience $gpu $script:guard }
+if ($cfg['experience'] -in $Experiences) { Set-Experience $cfg $cfg['experience'] $gpu $script:guard }
 if ($GameDir) { $cfg['game_dir'] = $GameDir.TrimEnd('\') }
 if ($Preset) { $cfg['preset'] = $Preset }
 if ($Resolution) { $cfg['resolution'] = $Resolution }
@@ -1861,7 +2217,7 @@ try {
         Save-Ini $cfg
         exit (Start-Game $cfg $gpu $ClearCache.IsPresent)
     } else {
-        if ($ChangeFolder) { $s = Select-GameFolder $cfg['game_dir']; if ($s) { $cfg['game_dir'] = $s } }
+        if ($ChangeFolder) { $sel = Select-GameFolder $cfg['game_dir']; if ($sel) { $cfg['game_dir'] = $sel } }
         # A PC where the window cannot open (no .NET WinForms, broken display driver) falls
         # back to console mode with the same settings instead of ending with an error.
         $go = $false

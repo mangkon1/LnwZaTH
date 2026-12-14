@@ -11,9 +11,9 @@ and applies the matching rules. This repository contains no game files.
 > มีปุ่ม **ตรวจเครื่อง**, คำแนะนำหลังเกมแครช, โหมด **ช่วย CPU** สำหรับ CPU อ่อน + การ์ดจอแรง
 > และจะไม่แครชบนเครื่องสเปกต่ำ แต่แสดงข้อความภาษาไทยบอกว่าควรแก้อะไร
 
-![LnwZaTH launcher](assets/lnwzath-launcher-preview.png)
+![LnwZaTH launcher](assets/launcher-main.png)
 
-*Launcher preview (mockup of the `LnwZaTH.ps1` window, layout matched to the WinForms code). Other tabs: [Game settings](assets/settings-preview.png), [Advanced (all keys)](assets/advanced-preview.png), [CPU & verdict](assets/cpu-preview.png).*
+*The launcher on a Windows 11 notebook (Intel UHD only, so it says the card is not supported). [Thai](assets/launcher-main-th.png), [Advanced window](assets/launcher-advanced.png). Older mockups of the Advanced tabs: [Game settings](assets/settings-preview.png), [All keys](assets/advanced-preview.png), [CPU & verdict](assets/cpu-preview.png).*
 
 ## Quick start (Windows 11)
 
@@ -29,8 +29,9 @@ and applies the matching rules. This repository contains no game files.
    - First run: a folder picker opens. Choose the folder that contains
      `game_scarlett_master.exe` (any drive or path). It is checked and saved in
      `LnwZaTH.ini`.
-   - Pick **Max FPS** (30 / 60 / 90 / 120 / 144 / Unlimited) and the mode (Frame Gen or Native), plus preset, resolution and quick toggles, then press **PLAY**.
-   - Change the game folder any time with **Browse...**, or `LnwZaTH.cmd -ChangeFolder`.
+   - Pick one card, **Smoothest**, **Balanced** or **Best looking** (the one marked
+     *Recommended* fits your PC), then press **PLAY**. Everything else is set for you.
+   - Change the game folder any time with **Change folder**, or `LnwZaTH.cmd -ChangeFolder`.
 4. The first start compiles shaders, which takes a while. Input is held until it
    finishes.
 
@@ -50,13 +51,43 @@ LnwZaTH.cmd -NoGui -DryRun                             & rem print settings.ini 
 LnwZaTH.cmd -NoGui -ClearCache                         & rem force a fresh shader cache
 ```
 
+## One choice: the experience (ลื่นที่สุด / สมดุล / สวยที่สุด)
+
+The main window shows only what a player needs: the game folder, one choice of three
+cards, a big **PLAY** button, one line about the PC and one health line ("Your PC is ready
+to play", or the single most important thing to fix, with a button that fixes it where
+that is possible). The card sets every launcher setting from the detected GPU, VRAM,
+screen and CPU, again at every start (a new card or driver is picked up):
+
+| | Smoothest | Balanced | Best looking |
+|---|---|---|---|
+| Preset (NVIDIA / AMD) | rtx4070-12- / rx9060xt16-**performance** | **balanced** | **quality** |
+| Output | 1440p on a 1440p+ screen, else 1080p | same | 4K on a 4K screen with 16 GB VRAM, else as the others |
+| Max FPS (with frame generation) | 120 on a 110 Hz+ screen, else 60 | 90 on an 85 Hz+ screen, else 60 | 60 |
+| Performance mode | CPU saver | Auto | GPU max (16 GB), else Balanced |
+
+Under 11 GB VRAM every card uses the `lowvram-8gb` preset at 1080p; a PC the hardware
+guard calls weak or unsupported uses `lowend`, 1080p, 30 FPS, frame generation off.
+All cards: frame generation engine, CPU assist, workers, CPU cores and DirectStorage on
+*auto*, even frame pacing on, borderless, a fresh shader cache after a driver change,
+the high-performance GPU for the game, a light performance log. The card is saved as
+`experience=smooth|balanced|quality` in `LnwZaTH.ini`. Command-line options still win
+for one run.
+
+**Advanced / ขั้นสูง** opens the round-6 window with everything else: manual tuning (Max
+FPS, preset, resolution, frame generation, toggles, performance mode, performance log,
+analyzer, PC check), the game settings editor with backup / undo / restore all to
+original, every settings.ini key, and the CPU tab. Changing a derived value there makes
+the main window show *Custom* (`experience=custom`) and keeps your values; clicking a
+card returns to automatic.
+
 ## Language (ไทย / English)
 
-The dropdown in the header (between the edition tag and the GPU/CPU badge) switches the whole window between Thai and English right away (no restart). The choice is saved as `language=th` or `language=en` in `LnwZaTH.ini`; when it is empty, the launcher uses Thai if the Windows display language is Thai, else English. `-Language th|en` on the command line overrides it for one run. Console messages, dialogs, Auto-mode reasons and the analyzer report use the same language. Technical terms (FPS, FSR, VRAM, CPU, RT) stay in English. The text uses Leelawadee UI (Tahoma if it is missing). All texts are in `lang\th.psd1` and `lang\en.psd1`.
+The **TH / EN** buttons in the header switch the whole window between Thai and English right away (no restart). The choice is saved as `language=th` or `language=en` in `LnwZaTH.ini`; when it is empty, the launcher uses Thai if the Windows display language is Thai, else English. `-Language th|en` on the command line overrides it for one run. Console messages, dialogs, Auto-mode reasons and the analyzer report use the same language. Technical terms (FPS, FSR, VRAM, CPU, RT) stay in English. The text uses Leelawadee UI (Tahoma if it is missing). All texts are in `lang\th.psd1` and `lang\en.psd1`.
 
 ## Import game (นำเข้าเกม)
 
-**Import game...** in the Game folder card checks a game folder you already have and shows a checklist (pass / fail / warning):
+**Choose game folder** on the main window (and **Import game...** in Advanced) checks a game folder you already have and shows a checklist (pass / fail / warning):
 
 - required: `game_scarlett_master.exe`, at least one `.rpf` archive, `data\ttdb\graphics\ttdb_graphics.ttpf` (34,411,776 bytes in a complete folder), and a readable folder;
 - title id from `MicrosoftGame.config`: 7952987A is supported; any other title id fails the check, and other ids found are listed;

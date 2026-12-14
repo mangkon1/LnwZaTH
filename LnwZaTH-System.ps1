@@ -45,7 +45,7 @@ function Get-GpuArch([string]$vendor, [string]$name) {
 # rules. Never throws: a PC where WMI fails gets an "unknown" card and a warning.
 function Get-GpuInfo {
     $info = @{ Name = 'Unknown GPU'; Driver = '?'; VramGB = 0; Vendor = 'other'; Arch = 'other'; IsAmd = $false; IsNvidia = $false; IsIntel = $false
-        Integrated = $false; RefreshHz = 0; Count = 0; Others = @(); Tier = 'unknown'; DriverNv = '' }
+        Integrated = $false; RefreshHz = 0; ScreenH = 0; Count = 0; Others = @(); Tier = 'unknown'; DriverNv = '' }
     try {
         $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta Virtual|Citrix|DisplayLink' })
         $info.Count = $gpus.Count
@@ -67,6 +67,9 @@ function Get-GpuInfo {
             $info.Vendor = $pick.Vendor; $info.Arch = $pick.Arch; $info.Integrated = $pick.Integrated
             $info.IsAmd = ($pick.Vendor -eq 'amd'); $info.IsNvidia = ($pick.Vendor -eq 'nvidia'); $info.IsIntel = ($pick.Vendor -eq 'intel')
             $info.RefreshHz = [int]$pick.G.CurrentRefreshRate
+            # Screen height for the output size (the laptop's iGPU drives the panel when the dGPU reports none).
+            $info.ScreenH = [int]$pick.G.CurrentVerticalResolution
+            if (-not $info.ScreenH) { $info.ScreenH = [int](@($cands | ForEach-Object { [int]$_.G.CurrentVerticalResolution }) | Measure-Object -Maximum).Maximum }
             $info.Others = @($cands | Where-Object { $_ -ne $pick } | ForEach-Object { [string]$_.G.Name })
             # NVIDIA's own version: the last five digits of the Windows driver version (32.0.15.6094 -> 560.94).
             if ($info.IsNvidia -and $info.Driver -match '^\d+\.\d+\.(\d+)\.(\d+)$') {

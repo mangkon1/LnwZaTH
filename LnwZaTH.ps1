@@ -1216,9 +1216,9 @@ function Show-ImportGame($owner, [string]$current) {
         }
     }
     function New-Toggle($parent, $text, $x, $y, [bool]$on) {
-        $c = New-Object System.Windows.Forms.CheckBox
-        $c.Text = $text; $c.Checked = $on; $c.ForeColor = $C.Fg; $c.FlatStyle = 'Flat'; $c.AutoSize = $true
-        $c.Location = & $P $x $y; $parent.Controls.Add($c); return $c
+        $cb = New-Object System.Windows.Forms.CheckBox
+        $cb.Text = $text; $cb.Checked = $on; $cb.ForeColor = $C.Fg; $cb.FlatStyle = 'Flat'; $cb.AutoSize = $true
+        $cb.Location = & $P $x $y; $parent.Controls.Add($cb); return $cb
     }
 
     # ---------------- pages (tabs) under the header
@@ -1246,6 +1246,11 @@ function Show-ImportGame($owner, [string]$current) {
     $openLink.Location = & $P 16 108; $cGame.Controls.Add($openLink)
     $fsrLabel = New-Object System.Windows.Forms.Label
     $fsrLabel.AutoSize = $true; $fsrLabel.Location = & $P 120 108; $fsrLabel.Font = $F.Small; $cGame.Controls.Add($fsrLabel)
+    function New-FlatButton($parent, $text, $x, $y, $w, $h) {
+        $b = New-Object System.Windows.Forms.Button
+        $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $C.Field; $b.ForeColor = $C.Fg; $b.FlatAppearance.BorderColor = $C.Line
+        $b.Location = & $P $x $y; $b.Size = & $S $w $h; $b.Cursor = 'Hand'; $parent.Controls.Add($b); return $b
+    }
     $importBtn = Set-T (New-FlatButton $cGame '' 262 102 142 30) 'Text' 'btn.import'
 
     # ---------------- card: performance target (right top)
@@ -1341,11 +1346,6 @@ function Show-ImportGame($owner, [string]$current) {
     $perfInfo.AutoSize = $true; $perfInfo.Location = & $P 372 13; $perfInfo.Font = $F.Small; $perfInfo.ForeColor = $C.Muted
     $perfInfo.Text = T 'perf.keep' $cfg['perf_log_keep']; $perfBar.Controls.Add($perfInfo)
     [void]$script:LnwBindings.Add(@{ C = $perfInfo; P = 'Text'; K = 'perf.keep'; A = @($cfg['perf_log_keep']) })
-    function New-FlatButton($parent, $text, $x, $y, $w, $h) {
-        $b = New-Object System.Windows.Forms.Button
-        $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $C.Field; $b.ForeColor = $C.Fg; $b.FlatAppearance.BorderColor = $C.Line
-        $b.Location = & $P $x $y; $b.Size = & $S $w $h; $b.Cursor = 'Hand'; $parent.Controls.Add($b); return $b
-    }
     $openLogs = Set-T (New-FlatButton $perfBar '' 530 6 130 30) 'Text' 'btn.open_logs'
     $analyzeBtn = Set-T (New-FlatButton $perfBar '' 668 6 170 30) 'Text' 'btn.analyze'
     # PC check (GPU, driver, NVIDIA shader heap, GPU scheduling, RAM / page file, disk, overlays).
@@ -1868,6 +1868,11 @@ try {
         try { $go = Show-Launcher $cfg $gpu }
         catch {
             Write-Host (T 'err.gui_fallback' $_.Exception.Message) -ForegroundColor Yellow
+            Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
+            try {
+                $errDir = Join-Path $PSScriptRoot 'logs'; New-Item -ItemType Directory -Force $errDir | Out-Null
+                [IO.File]::WriteAllText((Join-Path $errDir 'launcher-error.txt'), ("{0}`r`nGUI: {1}`r`n{2}" -f (Get-Date -Format s), $_.Exception.Message, $_.ScriptStackTrace), (New-Object System.Text.UTF8Encoding($true)))
+            } catch { }
             $script:NoGui = $true
             if (-not (Test-GameDir $cfg['game_dir'])) { $sel = Read-Host (T 'folder.readhost' $GameExeName); if (Test-GameDir $sel) { $cfg['game_dir'] = $sel.TrimEnd('\') } }
             $go = Test-GameDir $cfg['game_dir']
@@ -1878,6 +1883,11 @@ try {
     }
 } catch {
     Write-Host (T 'err.prefix' $_.Exception.Message) -ForegroundColor Red
+    Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
+    try {
+        $errDir = Join-Path $PSScriptRoot 'logs'; New-Item -ItemType Directory -Force $errDir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $errDir 'launcher-error.txt'), ("{0}`r`n{1}`r`n{2}" -f (Get-Date -Format s), $_.Exception.Message, $_.ScriptStackTrace), (New-Object System.Text.UTF8Encoding($true)))
+    } catch { }
     Read-Host (T 'press_enter') | Out-Null
     exit 1
 }

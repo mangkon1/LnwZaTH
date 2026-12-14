@@ -6,10 +6,14 @@
 
 $script:LnwLangDir = $PSScriptRoot
 $script:LnwStrings = @{ en = @{}; th = @{} }
+# Import-PowerShellDataFile refuses a table of more than 500 keys, so a language may be split:
+# <lang>.psd1 (launcher text) plus <lang>-*.psd1 (e.g. th-catalog.psd1, settings labels), merged.
+# A file that fails to load leaves the others in place (missing keys fall back to English).
 foreach ($l in 'en', 'th') {
-    $f = Join-Path $script:LnwLangDir "$l.psd1"
-    if (Test-Path -LiteralPath $f) {
-        try { $script:LnwStrings[$l] = Import-PowerShellDataFile -LiteralPath $f } catch { $script:LnwStrings[$l] = @{} }
+    $files = @(Join-Path $script:LnwLangDir "$l.psd1") + @(Get-ChildItem -LiteralPath $script:LnwLangDir -Filter "$l-*.psd1" -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { $_.FullName })
+    foreach ($f in $files) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try { $d = Import-PowerShellDataFile -LiteralPath $f; foreach ($k in $d.Keys) { $script:LnwStrings[$l][$k] = $d[$k] } } catch { }
     }
 }
 $script:LnwLang = $null

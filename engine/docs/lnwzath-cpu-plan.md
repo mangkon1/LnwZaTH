@@ -100,3 +100,24 @@ Skipped from the port list: `3cc1517` and `c63f598` (they conflict in `larp-shad
 | #4117 pause pipeline keeping when free physical RAM < 12.5% | Ported, plus a 20 s two-sample confirmation from the PR's review data |
 | larp-amd #714 / #834 kept-mip cap 256 MB | Launcher default `LARP_KEPT_MIPS_MB=256` (the engine variable already exists; no engine change) |
 | larp-xmem 1.5.2/1.5.3 VRAM leak (async mip / texture recorders) | Not applicable: this engine has no async mip recorder (`LARP_ASYNC_MIPS_RECORD` does not exist here) |
+
+## Round 6: CPU assist (weak CPU + strong GPU)
+
+Reference PC: i5-9400F (6C/6T, no SMT, no E-cores) + RTX 4070 12 GB + 32 GB. The launcher
+(`Get-CpuAssist`, `Get-AssistPlan`, `Get-AssistEnv` in `LnwZaTH.ps1`) turns it on when the
+CPU has <= 6 threads (or <= 8 without hybrid cores) or is Intel 2nd-9th gen / Ryzen 1000-2000,
+and the GPU is supported with >= 8 GB; or when the last analysed session was CPU-bound with
+the GPU under 75% busy.
+
+- Frame plan: FG 2x over a held real cap (30, 40 or 60 from the last session; `frame_rate`
+  has no 45 step). DLSS FG on Ada/Blackwell with `nvngx_dlssg.dll`, else FSR FG. MVFG only
+  when chosen. Even pacing on.
+- Settings mode `cpu-assist` (`$ModeSettings`): the cpu-saver CPU cuts minus the RT change,
+  plus `particle_quality medium`, `crowd_density 65%`, `traffic_density 75%` (population
+  hooks in `crates/larp-hle/src/population.rs`, ported). GPU-side keys untouched.
+- Threads: `LARP_PLAY_WORKERS` 2 (6 threads) / 3, `LARP_DSTORAGE_WORKERS=4`; priority Normal;
+  no binding on non-hybrid CPUs. Caches are not cleared.
+- Restore: the `mode.<key>` bookkeeping of `Get-ModeWrites` writes the original values back
+  when the mode is off. Verified with a settings.ini round trip.
+- Limit: it cannot make the CPU faster; FG latency follows the real rate.
+

@@ -3,8 +3,13 @@
 เพื่อศึกษานะครับ
 
 LnwZaTH runs an Xbox Series title natively on Windows from game files you
-supply yourself, tuned for the **AMD Radeon RX 9060 XT 16 GB** (RDNA 4).
-This repository contains no game files.
+supply yourself, tuned for the **NVIDIA GeForce RTX 4070 12 GB** (Ada) and still
+for the **AMD Radeon RX 9060 XT 16 GB** (RDNA 4): the launcher detects the GPU vendor
+and applies the matching rules. This repository contains no game files.
+
+> ไทย: ตัวเปิดเกมตรวจการ์ดจอให้อัตโนมัติ (NVIDIA / AMD) ปรับค่าเริ่มต้นสำหรับ RTX 4070 12GB,
+> มีปุ่ม **ตรวจเครื่อง**, คำแนะนำหลังเกมแครช, โหมด **ช่วย CPU** สำหรับ CPU อ่อน + การ์ดจอแรง
+> และจะไม่แครชบนเครื่องสเปกต่ำ แต่แสดงข้อความภาษาไทยบอกว่าควรแก้อะไร
 
 ![LnwZaTH launcher](assets/lnwzath-launcher-preview.png)
 
@@ -12,9 +17,12 @@ This repository contains no game files.
 
 ## Quick start (Windows 11)
 
-1. Build once with **`build-LnwZaTH.cmd`** (puts `LnwZaTH.exe` in `bin\`), or put a
-   ready build of `LnwZaTH.exe` into `bin\`.
-2. Copy the AMD FSR runtime DLLs (`amd_fidelityfx_loader_dx12.dll`,
+1. Build once with **`build-LnwZaTH.cmd`** (puts `LnwZaTH.exe` in `bin\`), or unzip a
+   ready Windows x64 build (a prerelease zip of this repository has `bin\LnwZaTH.exe` and
+   `bin\shader-replace\`, statically linked: no Visual C++ runtime needed).
+2. **NVIDIA:** copy `nvngx_dlss.dll` (and, for DLSS frame generation on RTX 40/50,
+   `nvngx_dlssg.dll`) into **`bin\dlss\`**. Without them FSR is used instead.
+   **AMD (and as fallback on NVIDIA):** copy the AMD FSR runtime DLLs (`amd_fidelityfx_loader_dx12.dll`,
    `amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`)
    into **`bin\fsr\`**. Without them FSR 4 upscaling and frame generation are off.
 3. Double-click **`LnwZaTH.cmd`**.
@@ -34,7 +42,8 @@ LnwZaTH.cmd -NoGui -ChangeFolder
 LnwZaTH.cmd -NoGui -MaxFps 120                         & rem 40 real x MVFG 3x
 LnwZaTH.cmd -NoGui -MaxFps 120 -FrameGen 2x            & rem 60 real x FSR FG 2x (if 60 real holds)
 LnwZaTH.cmd -NoGui -MaxFps 120 -FpsMode native         & rem experimental: game cap 120
-LnwZaTH.cmd -NoGui -Preset rx9060xt16-performance -Resolution 4k
+LnwZaTH.cmd -NoGui -Preset rtx4070-12-performance -Resolution 4k   & rem AMD: rx9060xt16-*
+LnwZaTH.cmd -NoGui -Preset lowend                      & rem weak PC / notebook
 LnwZaTH.cmd -NoGui -PerfLog detailed                   & rem perf log + per-pass GPU times
 LnwZaTH.cmd -Analyze                                   & rem analyze the last session
 LnwZaTH.cmd -NoGui -DryRun                             & rem print settings.ini values, variables and command
@@ -157,7 +166,69 @@ What is measured and what is not:
 
 **Memory defaults.** The launcher sets `LARP_KEPT_MIPS_MB=256` (unused mip levels kept on the card; a 50-minute test on a 12 GB card took the 1% low from 13.9 to 21.1 FPS, at a slightly longer median frame) and `LARP_OWNERLESS_VIEWS=1048576` (the engine's cap on view entries nothing frees, stated explicitly). `stream_budget=auto` leaves the streaming budget to the engine (it sizes it on cards under 10 GB) unless the preset has one. It never sets `LARP_KEEP_GRAPHICS_PIPELINES`, and drops it from `env.*` on PCs with less than 64 GB of RAM. The engine also stops keeping new pipelines when free RAM stays under 12.5% for 20 seconds. The launcher warns when the game folder is on a hard disk, a USB drive or a network share (`disk_check=0` turns that off). All of these can be changed in `LnwZaTH.ini`.
 
-## RX 9060 XT 16 GB tuning
+## NVIDIA RTX 4070 12 GB tuning
+
+> ไทย: ค่าเริ่มต้นสำหรับ RTX 4070 12GB คือพรีเซ็ต **สมดุล** (โปรไฟล์ Series S + DLSS Quality),
+> 1440p, Frame Gen 2x (DLSS FG ถ้ามี DLL ไม่งั้น FSR FG) และ Shader heap ของ NVIDIA 2048 MiB
+
+| Preset | Console profile | Upscaler | Notes |
+|---|---|---|---|
+| RTX 4070 12GB - Quality | Series X | DLSS Quality | `stream_budget 3000` (Series X on 12 GB needs a budget). Best picture, more VRAM pressure |
+| RTX 4070 12GB - Balanced (auto default) | Series S | DLSS Quality | The most stable profile on 10-12 GB cards in the engine docs and in user reports |
+| RTX 4070 12GB - Performance | Series S | DLSS Balanced | For 4K output or heavy scenes |
+| Auto | picked at start | | NVIDIA 12 GB+ -> Balanced, AMD 16 GB -> RX Quality, under 11 GB -> 8 GB preset, weak PC -> Low-end |
+
+What the launcher does on an NVIDIA card:
+
+- **GPU vendor detection** (PCI vendor id, then the name): NVIDIA rules on NVIDIA, the AMD rules (wave64, the 8-worker compile cap, Anti-Lag 2, FSR 4) only on AMD. An AMD preset on an NVIDIA card is swapped for the matching RTX preset and the other way round.
+- **DLSS** when `bin\dlss\nvngx_dlss.dll` is there (`LARP_DLSS_PATH`), else FSR. Reflex stays on (engine default).
+- **Frame generation:** RTX 40 has DLSS frame generation **2x only** (no multi frame generation). Auto uses DLSS FG 2x (needs `nvngx_dlssg.dll` and Hardware-accelerated GPU scheduling) over a real cap of 30 or 40; 3x/4x use the engine's MVFG. Community reports on RTX 4070: 2x is stable, more than 2x is not.
+- **NVIDIA shader heap check.** The driver keeps compiled pipelines in a 512 MiB heap by default; filling it ends in `0x887A0005` (device removed) crashes. The launcher reads it (`LnwZaTH.exe nv-profile`, no admin) and warns when it is under 2048 MiB (1024 under 11 GB); **PC check -> Set heap** fixes it with one admin prompt. It also warns about duplicate game profiles in NVIDIA Profile Inspector (a reported cause of crashes 1-2 minutes in).
+- **NVIDIA DXCache working-set trimmer** (engine, ported): after bursts of pipeline creation (and a few times in the first minutes, or early when free RAM stays under 2 GiB) the driver's mapped shader-cache pages are handed back from the working set; the files stay on disk. This keeps 16 GB PCs away from paging stalls. `LARP_DRIVER_CACHE_TRIM=0` turns it off, `report` only logs.
+- **Memory:** `LARP_KEPT_MIPS_MB=256` stays (it was measured on a 12 GB card). `nv_heap_check=0` turns the heap check off.
+
+## CPU assist (weak CPU + strong GPU)
+
+> ไทย: โหมด **ช่วย CPU** สำหรับ CPU อ่อนแต่การ์ดจอแรง (เช่น i5-9400F 6 คอร์ 6 เธรด + RTX 4070)
+> เปิดเองอัตโนมัติ ใช้ Frame Gen 2x บนเพดานเฟรมจริงที่ CPU รับไหว ลดเฉพาะงานของ CPU
+> (ระยะการแสดงผล, จำนวนคนและรถ, เงาไกล, กระจก/การสะท้อน, พาร์ติเคิล) ไม่ลดภาพฝั่งการ์ดจอ
+> ปิดโหมดแล้วค่าที่เปลี่ยนจะกลับเป็นเดิม **โหมดนี้ทำให้ CPU เร็วขึ้นไม่ได้ แค่ซ่อนและกระจายภาระ**
+
+Toggle **CPU assist** on the main tab (`cpu_assist=auto|on|off`). **Auto** turns it on when the CPU has 6 threads (or 8 without hybrid cores), or is an older generation (Intel Core 2nd-9th gen, Ryzen 1000/2000), *and* the GPU is a supported card with 8 GB or more; also when the last analysed session was CPU-bound with the GPU under 75% busy.
+
+| Part | What it does | Why |
+|---|---|---|
+| Frame plan | Frame generation 2x over a real cap the CPU holds: 30, or 40/60 when the last session held it (the game's cap has 30/40/60 steps, no 45). DLSS FG on RTX 40/50 with the DLL, else FSR FG. 3x/4x (MVFG) only when you pick it. Never above your Max FPS | The visible rate comes from the GPU; a locked, held cap paces better than a cap the CPU misses |
+| Pacing | Even frame pacing on (`LARP_EVEN_PACING=1`) | Frame pacing over raw FPS |
+| Settings mode `cpu-assist` | `object_detail_distance 0.75`, `grass_lod 0.5`, grass/long shadows down, local shadows, reflections and mirrors medium, `vehicle_hd_count 2`, `particle_quality medium`, **crowd density 65%**, **traffic density 75%** | Only CPU-side work: fewer draws, shadow casters and scene re-renders, fewer peds/cars to simulate. Textures, resolution, upscaler, RT and volumetrics are not touched |
+| Crowd / traffic density | New F10 rows *Crowd density* / *Traffic density* (`crowd_density`, `traffic_density`, live; game build 1.0.2.1 only, elsewhere they stay at 100%) | Ported engine hooks on the title's population density getters |
+| Threads | `LARP_PLAY_WORKERS=2` on 6 threads (3 on 8), `LARP_DSTORAGE_WORKERS=4`; priority stays Normal; no core binding on non-hybrid CPUs | Fewer background threads competing with the game's frame threads; a higher priority class would lift the compile workers too |
+| Caches | Nothing is cleared; the shader cache is reset only when the exe or the driver changes, as before | A warm cache avoids compile stutter |
+
+Turning it off (or Auto deciding it is not needed) puts every changed `settings.ini` value back to what it was before (the same mode bookkeeping as the performance modes; F10 changes you made since are kept). The frame plan and thread variables are per launch only.
+
+Honest limits: it cannot create CPU performance. Frame generation hides the low real rate (input latency still follows the real rate), the cuts remove CPU work in busy streets, and the thread changes spread the remaining load. Scenes with 10-12k draws per frame stay CPU-bound.
+
+## PC check, crash advice and weak PCs
+
+> ไทย: ปุ่ม **ตรวจเครื่อง** แสดงการ์ดจอ ไดรเวอร์ HAGS Shader heap DLL ของ DLSS/FSR RAM pagefile
+> AVX2 Windows พื้นที่ดิสก์ และโอเวอร์เลย์ที่อาจชนกัน หลังเกมแครชจะมีคำแนะนำภาษาไทยและบันทึกไว้ใน logs\crash
+> เครื่องสเปกต่ำหรือการ์ดจอไม่รองรับ ตัวเปิดเกมจะยังเปิดได้และบอกเหตุผล ไม่แครช
+
+- **PC check** (main tab): GPU and other GPUs, driver, Hardware-accelerated GPU scheduling, NVIDIA shader heap and duplicate profiles, DLSS / DLSS-FG / FSR DLLs, `bin\shader-replace`, RAM and pagefile, AVX2, CPU, Windows build, free disk space, game disk, overlays and input tools known to conflict (RTSS, Afterburner, DS4Windows, reWASD, Overwolf, x360ce).
+- **Crash advice:** after a crash the console shows what the exit code usually means (device removed, access violation, out of memory, ...) and what to try, and saves it as `logs\crash\<time>-advice.txt`.
+- **Weak or unsupported PCs** (integrated or old GPU, under 12 GB RAM, under 8 threads, no AVX2): the launcher still opens, shows one Thai/English message and uses the **Low-end** preset (Series S, performance upscaling, no frame generation, 30 FPS). An unsupported GPU asks before starting. If the window cannot open, the launcher falls back to console mode.
+
+**Community-reported fixes** (technical reports only):
+
+- RTX 4070 12 GB: Series S profile, DLSS Quality/Balanced, frame generation 2x, 30 FPS lock when it crashes, shader heap 2048 MiB.
+- Crashes after 1-2 minutes: shader heap 2048, delete duplicate Profile Inspector profiles, or FG off + 30 cap; check temperatures.
+- 16 GB RAM with DLAA/native: page-in crashes. Use an upscaler and keep the pagefile system managed.
+- Artifacts after an update: a stale pipeline cache. LnwZaTH resets the cache when the exe or the driver changes.
+- Black boxes on RTX 40 with *promoted bindings*: that engine option is not used here.
+- RTX 4070 *laptop* (8 GB): use the 8 GB preset (Auto picks it).
+
+## RX 9060 XT 16 GB tuning (AMD)
 
 | Preset | Console profile | FSR scale | Notes |
 |---|---|---|---|
@@ -187,6 +258,7 @@ LnwZaTH.cmd            double-click to play (window or -NoGui)
 LnwZaTH.ps1            the launcher
 LnwZaTH-Analyze.ps1    performance-session analyzer
 LnwZaTH-Settings.ps1   settings.ini reader/writer, backups, restore
+LnwZaTH-System.ps1     GPU vendor/arch detection, hardware guard, PC check, NVIDIA heap, crash advice
 LnwZaTH.settings-catalog.txt   every settings.ini option (generated)
 LnwZaTH.default.ini    default settings (your copy: LnwZaTH.ini, not committed)
 build-LnwZaTH.cmd      builds engine\ into bin\ (release profile: opt-level 3, fat LTO, 1 codegen unit; slower to build)

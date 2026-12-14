@@ -1,15 +1,17 @@
 ﻿<#
   LnwZaTH launcher (Windows PowerShell 5.1+).
   Window mode (default) or console mode (-NoGui). Remembers every choice in
-  LnwZaTH.ini next to this script, then starts LnwZaTH.exe tuned for an
-  AMD Radeon RX 9060 XT 16 GB, with a selectable maximum frame rate.
+  LnwZaTH.ini next to this script, then starts LnwZaTH.exe tuned for the card
+  it finds: NVIDIA GeForce RTX 4070 12 GB by default (DLSS, DLSS frame generation),
+  AMD Radeon RX 9060 XT 16 GB (FSR, AMD-only rules), or a low-end preset on weak
+  PCs, with a selectable maximum frame rate.
 #>
 [CmdletBinding()]
 param(
     [switch]$NoGui,
     [switch]$ChangeFolder,
     [string]$GameDir,
-    [ValidateSet('rx9060xt16-quality', 'rx9060xt16-balanced', 'rx9060xt16-performance', 'lowvram-8gb')]
+    [ValidateSet('auto', 'rtx4070-12-quality', 'rtx4070-12-balanced', 'rtx4070-12-performance', 'rx9060xt16-quality', 'rx9060xt16-balanced', 'rx9060xt16-performance', 'lowvram-8gb', 'lowend')]
     [string]$Preset,
     [ValidateSet('1080p', '1440p', '4k')]
     [string]$Resolution,
@@ -41,6 +43,8 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'lang\LnwZaTH-Lang.ps1')
 # "Import game": checks an existing game folder (files, title id, disk, path). Never downloads anything.
 . (Join-Path $Root 'import-check.ps1')
+# GPU vendor detection, low-end guard, PC check, NVIDIA shader heap, crash advice.
+. (Join-Path $Root 'LnwZaTH-System.ps1')
 $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
 # Performance modes. A setting cannot move the CPU's draw preparation to the GPU, so:
@@ -59,16 +63,33 @@ $ModeNames = @('auto', 'cpu-saver', 'balanced', 'gpu-max')
 $ModeSettings = @{
     'cpu-saver' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; rt_dynamic_shadows = 'off' }
     'gpu-light' = [ordered]@{ rt_dynamic_shadows = 'off' }
+    # CPU assist (round 6): only the CPU-side load of a busy street. Draw/LOD distance and grass
+    # draws, long and grass shadow casters (more draw calls per cascade), local shadow casters,
+    # mirror/reflection passes (they draw the scene again on the CPU), HD vehicles, and the
+    # crowd/traffic density (fewer peds and cars to simulate and draw; F10 rows, ported hooks).
+    # Textures, resolution, volumetrics, RT and the upscaler stay as they are (GPU side).
+    'cpu-assist' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; particle_quality = 'medium'; crowd_density = '65%'; traffic_density = '75%' }
     'gpu-max'   = [ordered]@{ texture_detail = 'full'; texture_distance_all = '1.5'; volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'; shadow_soft_shadows = 'ultra'; rt_directional_shadows = 'high'; rt_local_shadows = 'high' }
 }
 $ManagedKeys = @('resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'frame_generation', 'frame_generator', 'antilag2')
 
 # ================================================================ presets
+# Upscaler: dlss | fsr | auto (DLSS on NVIDIA when bin\dlss has it, else FSR). Vendor: the card
+# the preset is for ('' = any); a preset for the other vendor is swapped at start (Resolve-Preset).
+# RTX 4070 12 GB (round 6): Series S is the most stable profile on 10-12 GB cards (engine
+# docs/recommended-settings.md: Series S, 5 reports; 2 run Series X on a 4070; and the
+# community's RTX 4070 reports), so Balanced is the default; Quality is Series X with the
+# docs' 12 GB stream budget (3000 MB) and needs VRAM headroom; Performance trades picture.
 $Presets = [ordered]@{
-    'rx9060xt16-quality'     = @{ Label = 'RX 9060 XT 16GB  -  Quality';     Short = 'FSR Quality';     Profile = 'series-x'; Scale = 'quality';     Stream = '' }
-    'rx9060xt16-balanced'    = @{ Label = 'RX 9060 XT 16GB  -  Balanced';    Short = 'FSR Balanced';    Profile = 'series-x'; Scale = 'balanced';    Stream = '' }
-    'rx9060xt16-performance' = @{ Label = 'RX 9060 XT 16GB  -  Performance'; Short = 'FSR Performance'; Profile = 'series-x'; Scale = 'performance'; Stream = '' }
-    'lowvram-8gb'            = @{ Label = '8 GB card  (Series S profile)';    Short = 'FSR Balanced';    Profile = 'series-s'; Scale = 'balanced';    Stream = '2500' }
+    'auto'                   = @{ Label = 'Auto (this PC)';                    Short = 'Auto';            Profile = '';         Scale = '';            Stream = ''; Upscaler = 'auto'; Vendor = '' }
+    'rtx4070-12-quality'     = @{ Label = 'RTX 4070 12GB  -  Quality';          Short = 'DLSS Quality';    Profile = 'series-x'; Scale = 'quality';     Stream = '3000'; Upscaler = 'dlss'; Vendor = 'nvidia' }
+    'rtx4070-12-balanced'    = @{ Label = 'RTX 4070 12GB  -  Balanced';         Short = 'DLSS Quality';    Profile = 'series-s'; Scale = 'quality';     Stream = ''; Upscaler = 'dlss'; Vendor = 'nvidia' }
+    'rtx4070-12-performance' = @{ Label = 'RTX 4070 12GB  -  Performance';      Short = 'DLSS Balanced';   Profile = 'series-s'; Scale = 'balanced';    Stream = ''; Upscaler = 'dlss'; Vendor = 'nvidia' }
+    'rx9060xt16-quality'     = @{ Label = 'RX 9060 XT 16GB  -  Quality';     Short = 'FSR Quality';     Profile = 'series-x'; Scale = 'quality';     Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'rx9060xt16-balanced'    = @{ Label = 'RX 9060 XT 16GB  -  Balanced';    Short = 'FSR Balanced';    Profile = 'series-x'; Scale = 'balanced';    Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'rx9060xt16-performance' = @{ Label = 'RX 9060 XT 16GB  -  Performance'; Short = 'FSR Performance'; Profile = 'series-x'; Scale = 'performance'; Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'lowvram-8gb'            = @{ Label = '8 GB card  (Series S profile)';    Short = 'Balanced';        Profile = 'series-s'; Scale = 'balanced';    Stream = '2500'; Upscaler = 'auto'; Vendor = '' }
+    'lowend'                 = @{ Label = 'Low-end PC / notebook';           Short = 'Performance';     Profile = 'series-s'; Scale = 'performance'; Stream = ''; Upscaler = 'auto'; Vendor = '' }
 }
 $Resolutions = @('1080p', '1440p', '4k')
 $FpsChoices = @('30', '60', '90', '120', '144', 'unlimited')
@@ -84,8 +105,8 @@ $ResolutionSizes = @{ '1080p' = '1920x1080'; '1440p' = '2560x1440'; '4k' = '3840
 
 # ================================================================ ini
 $IniKeys = [ordered]@{
-    game_dir = ''; preset = 'rx9060xt16-quality'; resolution = '1440p'
-    max_fps = '120'; fps_mode = 'framegen'; frame_generation = 'auto'
+    game_dir = ''; preset = 'auto'; resolution = '1440p'
+    max_fps = '120'; fps_mode = 'framegen'; frame_generation = 'auto'; cpu_assist = 'auto'
     antilag2 = '1'; even_pacing = '1'; skip_intro = '0'; lift_30fps = '0'
     controls = 'auto'; display_mode = 'borderless'
     stream_budget = ''; card_budget = ''; pipeline_wait_ms = ''
@@ -96,7 +117,7 @@ $IniKeys = [ordered]@{
     perf_mode = 'auto'; compile_workers = 'auto'; cpu_priority = 'normal'; cpu_cores = 'auto'; dstorage_workers = 'auto'; fast_first_compile = '0'
     play_workers = 'auto'; card_times = '0'; present_queue = '0'; unclean_exit_check = '1'
     kept_mips_mb = '256'; ownerless_views = '1048576'; disk_check = '1'
-    language = ''
+    language = ''; nv_heap_check = '1'
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -118,9 +139,9 @@ function Read-Ini {
     if ($map['frame_generation'] -notin $FrameGens) { $map['frame_generation'] = 'auto' }
     if ($map['max_fps'] -notin $FpsChoices) { $map['max_fps'] = '120' }
     if ($map['fps_mode'] -notin @('framegen', 'native')) { $map['fps_mode'] = 'framegen' }
-    if (-not $Presets.Contains($map['preset'])) { $map['preset'] = 'rx9060xt16-quality' }
+    if (-not $Presets.Contains($map['preset'])) { $map['preset'] = 'auto' }
     if ($map['resolution'] -notin $Resolutions) { $map['resolution'] = '1440p' }
-    if ($map['fg_engine'] -notin @('auto', 'fsr', 'mvfg')) { $map['fg_engine'] = 'auto' }
+    if ($map['fg_engine'] -notin @('auto', 'dlss', 'fsr', 'mvfg')) { $map['fg_engine'] = 'auto' }
     if ($map['perf_log'] -eq '1') { $map['perf_log'] = 'light' } elseif ($map['perf_log'] -eq '0') { $map['perf_log'] = 'off' }
     if ($map['perf_log'] -notin $PerfModes) { $map['perf_log'] = 'light' }
     if ($map['perf_log_keep'] -notmatch '^\d+$' -or [int]$map['perf_log_keep'] -lt 1) { $map['perf_log_keep'] = '10' }
@@ -160,18 +181,36 @@ function Save-Ini($cfg) {
 function Get-Base([double]$want) {
     $b = $BaseSteps[0]; foreach ($x in $BaseSteps) { if ($x -le $want) { $b = $x } }; return $b
 }
-function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engine = 'auto') {
+# Frame generators by card (round 6):
+#  NVIDIA RTX 40 / 50 : DLSS frame generation for 2x when bin\dlss has nvngx_dlssg.dll, else FSR FG.
+#                       RTX 40 has no hardware multi-frame generation: 3x/4x use MVFG (the layer's
+#                       own, experimental). Auto stays at 2x (community RTX 4070 reports: more than 2x
+#                       feels bad at a 25-40 FPS base).
+#  NVIDIA RTX 20 / 30 : no DLSS FG; FSR FG 2x when asked; auto leaves FG off (engine docs).
+#  AMD                : FSR FG for 2x, MVFG for 3x/4x (as before).
+#  low-end preset     : auto leaves FG off (a base under 25 FPS makes generated frames worse).
+function Test-DlssDll { return (Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlss.dll')) }
+function Test-DlssFgDll { return (Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlssg.dll')) }
+function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engine = 'auto', [string]$presetKey = '') {
     $unl = ($maxFps -eq 'unlimited')
     $max = if ($unl) { 240 } else { [int]$maxFps }
     $plan = @{ FrameRate = ''; FrameGen = 'off'; Generator = ''; Multiplier = 1; HighModes = $false; Summary = ''; Experimental = $false }
     $pick = $null
-    $genFor = { param($m) if ($engine -eq 'fsr' -or ($engine -eq 'auto' -and $m -le 2)) { 'fsr' } else { 'mvfg' } }
-    $genName = { param($g) if ($g -eq 'fsr') { 'FSR FG' } else { 'MVFG' } }
+    $g0 = $script:gpu
+    $nv = [bool]($g0 -and $g0.IsNvidia)
+    $nvFg = $nv -and $g0.Arch -in 'ada', 'blackwell'
+    $genFor = {
+        param($m)
+        if ($engine -in 'fsr', 'mvfg', 'dlss') { if ($engine -eq 'dlss' -and -not $nvFg) { return 'fsr' }; return $engine }
+        if ($m -le 2) { if ($nvFg -and (Test-DlssFgDll)) { 'dlss' } else { 'fsr' } } else { 'mvfg' }
+    }
+    $genName = { param($g) switch ($g) { 'fsr' { 'FSR FG' } 'dlss' { 'DLSS FG' } default { 'MVFG' } } }
+    $capTwo = { param($g) $g -in 'fsr', 'dlss' }
     if ($mode -eq 'native') {
         $rate = $FrameRateSteps[0]; foreach ($x in $FrameRateSteps) { if ($x -le $max) { $rate = $x } }
         $plan.FrameRate = [string]$rate
         if ($fg -match '^\dx$') {
-            $m = [int]$fg.Substring(0, 1); $g = & $genFor $m; if ($g -eq 'fsr') { $m = 2 }
+            $m = [int]$fg.Substring(0, 1); $g = & $genFor $m; if (& $capTwo $g) { $m = 2 }
             $plan.FrameGen = "${m}x"; $plan.Multiplier = $m; $plan.Generator = $g
         }
         $plan.HighModes = ($rate -gt 60)
@@ -185,13 +224,23 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
     if ($fg -eq 'off') { $m = 1 }
     elseif ($fg -match '^\dx$') { $m = [int]$fg.Substring(0, 1) }
     else {
-        # auto: real cap the RX 9060 XT can mostly hold, times the generator.
-        $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(30, 3); '120' = @(40, 3); '144' = @(40, 4); 'unlimited' = @(60, 2) }
-        $pick = $auto[$maxFps]; $m = $pick[1]
+        if ($presetKey -eq 'lowend' -or ($nv -and -not $nvFg)) {
+            # auto: no frame generation on a weak PC or an RTX 20/30 (no DLSS FG of its own).
+            $pick = @{ '30' = @(30, 1); '60' = @(30, 1); '90' = @(30, 1); '120' = @(30, 1); '144' = @(30, 1); 'unlimited' = @(30, 1) }[$maxFps]
+        } elseif ($nv) {
+            # auto on RTX 40/50 (RTX 4070 12 GB): real cap it mostly holds, times DLSS FG 2x.
+            $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(40, 2); '120' = @(40, 2); '144' = @(40, 2); 'unlimited' = @(60, 2) }
+            $pick = $auto[$maxFps]
+        } else {
+            # auto on AMD (RX 9060 XT): real cap it mostly holds, times the generator.
+            $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(30, 3); '120' = @(40, 3); '144' = @(40, 4); 'unlimited' = @(60, 2) }
+            $pick = $auto[$maxFps]
+        }
+        $m = $pick[1]
     }
-    if ($m -gt 1 -and (& $genFor $m) -eq 'fsr') { $m = 2 }
+    if ($m -gt 1 -and (& $capTwo (& $genFor $m))) { $m = 2 }
     if ($m -le 1) {
-        $base = if ($unl) { 60 } else { Get-Base $max }
+        $base = if ($pick) { [math]::Min($pick[0], $(if ($unl) { 60 } else { Get-Base $max })) } elseif ($unl) { 60 } else { Get-Base $max }
         $plan.FrameRate = [string]$base
         $plan.Summary = T 'plan.no_fg' $base
         return $plan
@@ -203,6 +252,36 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
     $plan.FrameGen = "${m}x"; $plan.Multiplier = $m; $plan.Generator = (& $genFor $m)
     $plan.Summary = T 'plan.fg' $base (& $genName $plan.Generator) $m ($base * $m)
     return $plan
+}
+
+# The preset to use on this PC. 'auto' picks by card and the low-end guard; a preset made for
+# the other vendor is swapped for the same step of this vendor's (an RX 9060 XT ini on an RTX
+# 4070 PC becomes rtx4070-12-*), so a changed card never keeps the wrong rules.
+function Resolve-Preset([string]$key, $gpu, $guard) {
+    $r = @{ Key = $key; Note = '' }
+    if ($key -eq 'auto' -or -not $Presets.Contains($key)) {
+        if ($guard -and $guard.Preset -eq 'lowend') { $r.Key = 'lowend' }
+        elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $r.Key = 'lowvram-8gb' }
+        elseif ($gpu.IsAmd) { $r.Key = 'rx9060xt16-quality' }
+        else { $r.Key = 'rtx4070-12-balanced' }
+        $r.Note = T 'preset.auto_picked' (T ('preset.' + $r.Key))
+        return $r
+    }
+    $p = $Presets[$key]
+    $step = if ($key -match '-(quality|balanced|performance)$') { $Matches[1] } else { '' }
+    if ($p.Vendor -eq 'amd' -and $gpu.IsNvidia -and $step) { $r.Key = "rtx4070-12-$step" }
+    elseif ($p.Vendor -eq 'nvidia' -and $gpu.IsAmd -and $step) { $r.Key = "rx9060xt16-$step" }
+    if ($r.Key -ne $key) { $r.Note = T 'preset.swapped' (T ('preset.' + $key)) (T ('preset.' + $r.Key)) }
+    return $r
+}
+
+# The upscaler to write: DLSS on an NVIDIA RTX card when bin\dlss has its DLL, else FSR.
+function Get-Upscaler($preset, $gpu) {
+    $want = $preset.Upscaler
+    $rtx = $gpu.IsNvidia -and $gpu.Arch -in 'turing', 'ampere', 'ada', 'blackwell', 'nvidia'
+    if ($want -eq 'auto') { $want = if ($rtx) { 'dlss' } else { 'fsr' } }
+    if ($want -eq 'dlss' -and -not ($rtx -and (Test-DlssDll))) { return 'fsr' }
+    return $want
 }
 
 # ================================================================ game settings.ini
@@ -241,6 +320,60 @@ function Get-ManagedWrites($cfg, $game, [string]$file) {
 }
 
 # The mode to use and why (auto reads the last analysed session).
+# ================================================================ CPU assist (round 6)
+# A weak CPU next to a strong GPU (reference: i5-9400F 6C/6T + RTX 4070 12 GB). It cannot make the
+# CPU faster: it moves the visible frame rate onto the GPU (frame generation over a real cap the
+# CPU holds), keeps that cap even, cuts only CPU-side settings (mode 'cpu-assist') and keeps
+# background threads off the game's cores. auto: on when the CPU is weak and the GPU is strong.
+function Test-WeakCpu($cpu) {
+    $why = @()
+    if ($cpu.Threads -gt 0 -and $cpu.Threads -le 6) { $why += 'threads' }
+    elseif ($cpu.Threads -gt 0 -and $cpu.Threads -le 8 -and -not $cpu.Hybrid) { $why += 'threads' }
+    # Old generations (Intel 2nd-9th gen Core, Ryzen 1000/2000): lower IPC, often no SMT.
+    if ($cpu.Name -match 'i[3579]-[2-9]\d{3}[A-Z]*\b' -or $cpu.Name -match 'Ryzen \d (1|2)\d{2}0') { $why += 'old_gen' }
+    return ,$why
+}
+function Get-CpuAssist($cfg, $cpu, $gpu) {
+    $r = @{ Active = $false; Auto = $false; Why = @(); Base = 30; Detected = $false }
+    $why = Test-WeakCpu $cpu
+    $strongGpu = $gpu -and -not $gpu.Integrated -and $gpu.Tier -in 'supported', 'unknown' -and $gpu.VramGB -ge 8
+    $r.Detected = ($why.Count -gt 0) -and $strongGpu
+    $v = Get-LastVerdict
+    # The last analysed session saying CPU-bound with an idle GPU also counts (analysis.json).
+    if ($v -and $v.verdict -eq 'cpu' -and $null -ne $v.gpu_busy_pct -and [double]$v.gpu_busy_pct -lt 75 -and $strongGpu) { $r.Detected = $true; $why += 'session' }
+    $r.Why = $why
+    switch ($cfg['cpu_assist']) {
+        'on' { $r.Active = $true }
+        'off' { $r.Active = $false }
+        default { $r.Active = $r.Detected; $r.Auto = $true }
+    }
+    # The real cap the CPU holds: 40 when the last session's real FPS kept ~40, 60 at ~60, else 30.
+    $r.Base = 30
+    if ($v -and $v.real_fps) { foreach ($b in @(40, 60)) { if ([double]$v.real_fps -ge 0.95 * $b) { $r.Base = $b } } }
+    elseif ($cpu.Threads -ge 8 -and $why -notcontains 'old_gen') { $r.Base = 40 }
+    return $r
+}
+# The frame plan under CPU assist: frame generation 2x over the cap (DLSS FG on RTX 40/50 with
+# the DLL, else FSR FG); 3x/4x (MVFG) only when chosen by hand. Never above what the user asked for.
+function Get-AssistPlan($assist, [string]$maxFps, [string]$mode, [string]$fg, [string]$engine, [string]$presetKey) {
+    if (-not $assist.Active -or $mode -eq 'native' -or $fg -notin 'auto', '2x') { return $null }
+    $want = if ($maxFps -eq 'unlimited') { 240 } else { [int]$maxFps }
+    $base = $assist.Base
+    while ($base -gt 30 -and $base * 2 -gt $want) { $base = if ($base -eq 60) { 40 } else { 30 } }
+    if ($want -lt 60) { return (Get-FpsPlan $maxFps $mode 'off' $engine $presetKey) }
+    $p = Get-FpsPlan ([string]($base * 2)) 'framegen' '2x' $engine $presetKey
+    $p.Summary = (T 'assist.plan_prefix') + $p.Summary
+    return $p
+}
+# Threads for a CPU with few threads: fewer pipeline workers in play (2), DirectStorage workers
+# 4, compile priority untouched (Normal: a higher class lifts the compile workers too).
+function Get-AssistEnv($cfg, $cpu) {
+    $e = [ordered]@{ LARP_EVEN_PACING = '1' }
+    if ($cfg['play_workers'] -eq 'auto') { $e['LARP_PLAY_WORKERS'] = $(if ($cpu.Threads -le 6) { '2' } else { '3' }) }
+    if ($cfg['dstorage_workers'] -eq 'auto' -and $cpu.Threads -le 8) { $e['LARP_DSTORAGE_WORKERS'] = '4' }
+    return $e
+}
+
 function Resolve-PerfMode([string]$mode) {
     $r = @{ Mode = $mode; Reason = ''; SuggestFps = '' }
     $v = Get-LastVerdict
@@ -495,31 +628,8 @@ function Find-Exe {
 
 function Test-FsrDlls { return (Test-Path -LiteralPath (Join-Path $Root 'bin\fsr\amd_fidelityfx_loader_dx12.dll')) }
 
-function Get-RadeonInfo {
-    $info = @{ Name = 'Unknown GPU'; Driver = '?'; VramGB = 0; IsAmd = $false; RefreshHz = 0 }
-    try {
-        $gpus = @(Get-CimInstance Win32_VideoController)
-        $amd = @($gpus | Where-Object { $_.AdapterCompatibility -match 'Advanced Micro Devices|AMD' -or $_.Name -match 'Radeon' })
-        $pick = @($amd | Where-Object { $_.Name -match 'RX' }) + $amd | Select-Object -First 1
-        if (-not $pick) { $pick = $gpus | Select-Object -First 1 }
-        if ($pick) {
-            $info.Name = [string]$pick.Name
-            $info.Driver = [string]$pick.DriverVersion
-            $info.IsAmd = ($amd -contains $pick)
-            $info.RefreshHz = [int]$pick.CurrentRefreshRate
-            # Win32_VideoController.AdapterRAM is 32-bit (caps at 4 GB): read the 64-bit value from the driver key.
-            $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
-            foreach ($k in (Get-ChildItem -LiteralPath $class -ErrorAction SilentlyContinue)) {
-                $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
-                if ($p -and $p.DriverDesc -eq $info.Name -and $p.'HardwareInformation.qwMemorySize') {
-                    $info.VramGB = [math]::Round([double]$p.'HardwareInformation.qwMemorySize' / 1GB)
-                    break
-                }
-            }
-        }
-    } catch { }
-    return $info
-}
+# GPU detection for every vendor lives in LnwZaTH-System.ps1 (Get-GpuInfo); kept for old callers.
+function Get-RadeonInfo { return (Get-GpuInfo) }
 
 function Get-OsBuild { try { return [int](Get-CimInstance Win32_OperatingSystem).BuildNumber } catch { return 0 } }
 
@@ -611,14 +721,38 @@ function Confirm-Quarantine([string]$since) {
     return ([System.Windows.Forms.MessageBox]::Show($text, 'LnwZaTH', 'YesNo', 'Warning', 'Button2') -eq 'Yes')
 }
 
+# Unsupported card (integrated / too old): ask before starting, in the current language.
+function Confirm-TryAnyway($guard) {
+    $text = (T 'guard.ask') + "`r`n`r`n" + (Format-GuardText $guard)
+    if ($NoGui) { return ((Read-Host ($text + "`r`n" + (T 'guard.prompt'))) -match '^(y|yes|ใช่)$') }
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        return ([System.Windows.Forms.MessageBox]::Show($text, 'LnwZaTH', 'YesNo', 'Warning', 'Button2') -eq 'Yes')
+    } catch { return $true }
+}
+
 # ================================================================ launch
 function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $exe = Find-Exe
     if (-not $exe) { throw (T 'err.no_exe') }
     $gameDir = $cfg['game_dir']
     if (-not (Test-GameDir $gameDir)) { throw (T 'err.no_game' $GameExeName $gameDir) }
-    $preset = $Presets[$cfg['preset']]
-    $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine']
+    # Weak / unsupported PC: say so in Thai or English and let the user decide (never a crash).
+    $guard = Get-HardwareGuard $gpu $Cpu
+    if ($guard.Level -ne 'ok') {
+        Write-Host (T ('guard.level_' + $guard.Level)) -ForegroundColor Yellow
+        foreach ($l in ((Format-GuardText $guard) -split "`r`n")) { Write-Host ('  ' + $l) -ForegroundColor Yellow }
+        if ($guard.Level -eq 'unsupported' -and -not $DryRun -and -not (Confirm-TryAnyway $guard)) { return 0 }
+    }
+    $rp = Resolve-Preset $cfg['preset'] $gpu $guard
+    if ($rp.Note) { Write-Host $rp.Note -ForegroundColor Cyan }
+    $presetKey = $rp.Key
+    $preset = $Presets[$presetKey]
+    $upscaler = Get-Upscaler $preset $gpu
+    $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
+    $assist = Get-CpuAssist $cfg $Cpu $gpu
+    $ap = Get-AssistPlan $assist $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
+    if ($ap) { $plan = $ap }
 
     foreach ($d in 'cache', 'data', 'logs', 'mods') {
         $p = Join-Path $Root $d; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType Directory -Path $p | Out-Null }
@@ -642,12 +776,13 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
 
     Get-ChildItem Env: | Where-Object { $_.Name -like 'LARP_*' -or $_.Name -like 'LNWZATH_*' } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
     $bin = Split-Path -Parent $exe
+    # Anti-Lag 2 is AMD-only (NVIDIA cards use Reflex, which the engine keeps on by default).
     $antilag = if ($plan.FrameGen -ne 'off') { 'off' } elseif ($gpu.IsAmd -and $cfg['antilag2'] -eq '1') { 'on' } else { 'off' }
     # Game options (F10 menu rows): to settings.ini, so the menu stays usable in game.
     $game = [ordered]@{
         resolution = $ResolutionSizes[$cfg['resolution']]
         frame_rate = $plan.FrameRate
-        upscaler = 'fsr'
+        upscaler = $upscaler
         upscaler_mode = $preset.Scale
         frame_generation = $plan.FrameGen
         antilag2 = $antilag
@@ -661,13 +796,15 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         LARP_CACHE_DIR        = $cacheDir
         LARP_DATA_DIR         = (Join-Path $Root 'data')
         LARP_FSR_PATH         = (Join-Path $Root 'bin\fsr')
+        # DLSS / DLSS-FG models (nvngx_dlss.dll, nvngx_dlssg.dll) and Streamline, placed by the user.
+        LARP_DLSS_PATH        = $(if (Test-Path -LiteralPath (Join-Path $Root 'bin\dlss')) { Join-Path $Root 'bin\dlss' } else { '' })
         LARP_DISPLAY_MODE     = $cfg['display_mode']
         LARP_CONTROLS         = $cfg['controls']
     }
     if (-not $writeGame) {
         # Legacy: the same choices as variables. They win over settings.ini and LOCK those F10 rows.
         $envs['LARP_RESOLUTION'] = $cfg['resolution']; $envs['LARP_FRAME_RATE'] = $plan.FrameRate
-        $envs['LARP_UPSCALER'] = 'fsr'; $envs['LARP_UPSCALER_SCALE'] = $preset.Scale
+        $envs['LARP_UPSCALER'] = $upscaler; $envs['LARP_UPSCALER_SCALE'] = $preset.Scale
         $envs['LARP_FRAME_GENERATION'] = $plan.FrameGen; $envs['LARP_ANTILAG2'] = if ($antilag -eq 'on') { '1' } else { '0' }
         if ($plan.FrameGen -ne 'off') { $envs['LARP_FRAME_GENERATOR'] = $plan.Generator }
     }
@@ -685,6 +822,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     # unset = engine default (capped at 8 on AMD, amdxc64 crashes, and by RAM); a
     # chosen count is clamped here to the same caps, since an explicit value skips them.
     $pm = Resolve-PerfMode $cfg['perf_mode']
+    if ($assist.Active) { $pm = @{ Mode = 'cpu-assist'; Reason = (T 'assist.reason'); SuggestFps = '' } }
     $cpuCfg = @{ compile_workers = $cfg['compile_workers'] }
     if ($pm.Mode -eq 'cpu-saver' -and $cfg['compile_workers'] -eq 'auto') { $cpuCfg.compile_workers = '4' }
     # Priority: Normal unless chosen. The engine raises its own frame threads and lowers its
@@ -698,6 +836,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($cfg['card_times'] -eq '1') { $envs['LARP_CARD_TIMES'] = '1' }
     if ($cfg['dstorage_workers'] -ne 'auto') { $envs['LARP_DSTORAGE_WORKERS'] = $cfg['dstorage_workers'] }
     if ($cfg['fast_first_compile'] -eq '1') { $envs['LARP_PIPELINE_HOLD_PRIORITY'] = 'normal' }
+    if ($assist.Active) { $ae = Get-AssistEnv $cfg $Cpu; foreach ($k in $ae.Keys) { $envs[$k] = $ae[$k] } }
     $sb = Get-AutoStreamBudget $cfg $gpu $preset
     $stream = $sb.Value
     # Memory defaults: kept mip levels capped at 256 MB (larp-amd #714: 1% low 13.9 -> 21.1 FPS
@@ -712,15 +851,15 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $session = $null
     $consoleLog = Join-Path $logsDir ("LnwZaTH-{0}.log" -f $stamp)
     if ($cfg['perf_log'] -ne 'off') {
-        $session = Join-Path $logsDir ("perf\{0}_{1}" -f $stamp, $cfg['preset'])
+        $session = Join-Path $logsDir ("perf\{0}_{1}" -f $stamp, $presetKey)
         $consoleLog = Join-Path $session 'console.log'
         $envs['LARP_PERF_LOG_DIR'] = $session
         if ($cfg['perf_log'] -eq 'detailed') { $envs['LARP_CARD_TIMES'] = '1' }
     }
     # Context for the engine's summary.json (read only by the performance log).
-    $envs['LNWZATH_PRESET'] = $cfg['preset']; $envs['LNWZATH_MAX_FPS'] = $cfg['max_fps']; $envs['LNWZATH_FPS_MODE'] = $cfg['fps_mode']
+    $envs['LNWZATH_PRESET'] = $presetKey; $envs['LNWZATH_MAX_FPS'] = $cfg['max_fps']; $envs['LNWZATH_FPS_MODE'] = $cfg['fps_mode']
     $envs['LNWZATH_FRAME_RATE'] = $plan.FrameRate; $envs['LNWZATH_FRAME_GENERATION'] = $plan.FrameGen; $envs['LNWZATH_FRAME_GENERATOR'] = $plan.Generator
-    $envs['LNWZATH_UPSCALER'] = 'fsr'; $envs['LNWZATH_UPSCALER_MODE'] = $preset.Scale; $envs['LNWZATH_RESOLUTION'] = $cfg['resolution']
+    $envs['LNWZATH_UPSCALER'] = $upscaler; $envs['LNWZATH_UPSCALER_MODE'] = $preset.Scale; $envs['LNWZATH_RESOLUTION'] = $cfg['resolution']
     $envs['LNWZATH_CONSOLE'] = $preset.Profile; $envs['LNWZATH_STREAM_BUDGET'] = $stream
     foreach ($k in @($cfg.Keys)) { if ($k -like 'env.LARP_*') { $envs[$k.Substring(4)] = $cfg[$k] } }
     # Never keep every graphics pipeline in RAM below 64 GB (engine docs; host commit runs out).
@@ -734,9 +873,24 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($stream) { $runArgs += @('--stream-budget', $stream) }
     if ($cfg['card_budget']) { $runArgs += @('--card-budget', $cfg['card_budget']) }
 
-    if (-not (Test-FsrDlls)) {
+    $usesFsr = ($upscaler -eq 'fsr' -or $plan.Generator -eq 'fsr')
+    if ($usesFsr -and -not (Test-FsrDlls)) {
         Write-Host (T 'warn.fsr1') -ForegroundColor Yellow
         Write-Host (T 'warn.fsr2') -ForegroundColor Yellow
+    }
+    if ($gpu.IsNvidia) {
+        if (-not (Test-DlssDll)) { Write-Host (T 'warn.dlss_missing') -ForegroundColor Yellow }
+        elseif ($gpu.Arch -in 'ada', 'blackwell' -and $plan.Multiplier -gt 1 -and -not (Test-DlssFgDll)) { Write-Host (T 'warn.dlssg_missing') -ForegroundColor Yellow }
+        # NVIDIA shader heap (0x887A0005 crashes, upstream #3281): read-only check, the fix needs admin.
+        if (-not $DryRun -and $cfg['nv_heap_check'] -ne '0') {
+            $want = Get-NvHeapWanted $gpu
+            $heap = Get-NvShaderHeap $exe
+            if ($heap.Known -and $heap.MB -lt $want) {
+                Write-Host (T 'warn.nv_heap' $heap.MB $want) -ForegroundColor Yellow
+                Write-Host ('  & "{0}" nv-profile --mb {1}' -f $exe, $want) -ForegroundColor Yellow
+            }
+            if ($heap.Duplicate) { Write-Host (T 'chk.heap_duplicate') -ForegroundColor Yellow }
+        }
     }
     if ($cfg['disk_check'] -eq '1') { $diskWarn = Get-GameDiskWarning $gameDir; if ($diskWarn) { Write-Host (T 'warn.prefix' $diskWarn) -ForegroundColor Yellow } }
     $build = Get-OsBuild
@@ -751,8 +905,9 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host (T 'note.prio1' $priority) -ForegroundColor Yellow
         Write-Host (T 'note.prio2') -ForegroundColor Yellow
     }
+    # AMD-only rule (#386: RDNA wave64): only meaningful when the card is AMD.
     $wave = [string]$envs['LARP_HOST_MAX_WAVE']
-    if ($wave.Trim() -eq '32') {
+    if ($gpu.IsAmd -and $wave.Trim() -eq '32') {
         Write-Host (T 'warn.wave1') -ForegroundColor Yellow
         Write-Host (T 'warn.wave2') -ForegroundColor Yellow
     }
@@ -760,13 +915,16 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host '  LnwZaTH' -ForegroundColor Red
     Write-Host (T 'row.gpu' $gpu.Name $gpu.Driver $gpu.VramGB)
     Write-Host (T 'row.target' $plan.Summary)
-    Write-Host (T 'row.preset' $preset.Label $cfg['resolution'])
+    Write-Host (T 'row.preset' (T ('preset.' + $presetKey)) $cfg['resolution'])
+    Write-Host (T 'row.upscaler' $(if ($upscaler -eq 'dlss') { 'DLSS' } else { 'FSR' }) $preset.Profile $(if ($gpu.IsNvidia) { T 'row.reflex' } elseif ($antilag -eq 'on') { 'Anti-Lag 2' } else { '-' }))
     Write-Host (T 'row.memory' $(if ($stream) { "$stream MB" } else { T 'sb.engine_default' }) $sb.Why $(if ($envs['LARP_KEPT_MIPS_MB']) { $envs['LARP_KEPT_MIPS_MB'] } else { T 'row.default' }) $(if ($envs['LARP_OWNERLESS_VIEWS']) { $envs['LARP_OWNERLESS_VIEWS'] } else { T 'row.default' }))
     Write-Host (T 'row.game' $gameDir)
     Write-Host (T 'row.cpu' $Cpu.Name $Cpu.Cores $Cpu.Threads $Cpu.RamGB $priority $(if ($workers) { $workers } else { T 'cpu.engine_defaults' }))
     if (Get-CpuClassText $Cpu) { Write-Host (T 'row.cpu_class' (Get-CpuClassText $Cpu) $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { T 'cpu.engine_defaults' }) $(if ($envs['LARP_PLAY_WORKERS']) { T 'row.play_workers' $envs['LARP_PLAY_WORKERS'] } else { '' })) }
     foreach ($n in $tune.Notes) { Write-Host (T 'row.cpu_note' $n) -ForegroundColor DarkGray }
     Write-Host (T 'row.mode' $pm.Reason)
+    Write-Host (T 'row.cpu_assist' $(if ($assist.Active) { T 'assist.on' } else { T 'assist.off' }) $(if ($assist.Auto) { T 'assist.auto' } else { T 'assist.manual' }) $(if ($assist.Why.Count) { ($assist.Why | ForEach-Object { T ('assist.why_' + $_) }) -join ', ' } else { '-' }))
+    if ($assist.Active) { Write-Host (T 'assist.explain') -ForegroundColor DarkGray }
     Write-Host (T 'row.settings' $(if ($writeGame) { $settingsFile + (T 'row.settings_ini') } else { T 'row.settings_env' }))
     $managed = if ($writeGame) { Get-ManagedWrites $cfg $game $settingsFile } else { @{ Write = [ordered]@{}; Kept = @() } }
     $modeW = if ($writeGame -and $cfg['game_settings_policy'] -ne 'never') { Get-ModeWrites $cfg $pm.Mode $settingsFile } else { @{ Write = [ordered]@{}; Kept = @(); Set = @{}; Clear = @() } }
@@ -799,9 +957,9 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $launch = [ordered]@{
         schema = 'lnwzath-launch-1'; started = (Get-Date).ToString('s'); exe = (Split-Path -Leaf $exe)
         gpu = $gpu.Name; driver = $gpu.Driver; vram_gb = $gpu.VramGB; monitor_hz = $gpu.RefreshHz; windows_build = $build
-        preset = $cfg['preset']; resolution = $cfg['resolution']; max_fps = $cfg['max_fps']; fps_mode = $cfg['fps_mode']
+        preset = $presetKey; preset_chosen = $cfg['preset']; gpu_vendor = $gpu.Vendor; gpu_arch = $gpu.Arch; guard = $guard.Level; cpu_assist = $(if ($assist.Active) { 'on' } else { 'off' }); resolution = $cfg['resolution']; max_fps = $cfg['max_fps']; fps_mode = $cfg['fps_mode']
         frame_rate = $plan.FrameRate; frame_generation = $plan.FrameGen; frame_generator = $plan.Generator; multiplier = $plan.Multiplier
-        upscaler = 'fsr'; upscaler_mode = $preset.Scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
+        upscaler = $upscaler; upscaler_mode = $preset.Scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']
@@ -855,6 +1013,11 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         if (Test-Path -LiteralPath $consoleLog) { Copy-Item -LiteralPath $consoleLog -Destination (Join-Path $crash ("{0}-console.log" -f $stamp)) }
         Remove-OldItems $crash 20
         Write-Host (T 'end.crash' $crash) -ForegroundColor Yellow
+        # What to try for this exit code (device removed, out of memory, ...), saved beside the logs too.
+        $advice = Get-CrashAdvice $rc $gpu $Cpu
+        Write-Host ''
+        foreach ($l in $advice) { Write-Host ('  ' + $l) -ForegroundColor Cyan }
+        try { [IO.File]::WriteAllText((Join-Path $crash ("{0}-advice.txt" -f $stamp)), ($advice -join "`r`n"), (New-Object System.Text.UTF8Encoding($true))) } catch { }
         Read-Host (T 'press_enter') | Out-Null
     } elseif ($session) {
         Write-Host ''
@@ -931,7 +1094,9 @@ function Show-Launcher($cfg, $gpu) {
     $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n" + (T 'hdr.cores_threads' $Cpu.Cores $Cpu.Threads) + "$ram  |  " + (T 'hdr.driver' $gpu.Driver)
     $badge.Font = $F.Small; $badge.ForeColor = $C.Fg; $badge.BackColor = [System.Drawing.Color]::FromArgb(30, 30, 38)
     $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $P 498 26; $badge.Size = & $S 380 66
-    if ($gpu.IsAmd) { $badge.ForeColor = $C.Fg } else { $badge.ForeColor = $C.Warn }
+    # Badge: normal for a supported NVIDIA / AMD card, amber for a weak, unknown or unsupported one.
+    $script:guard = Get-HardwareGuard $gpu $Cpu
+    if ($gpu.Tier -eq 'supported') { $badge.ForeColor = $C.Fg } else { $badge.ForeColor = $C.Warn }
     $header.Controls.Add($badge)
     # Language: ไทย / English, in the header above the GPU/CPU badge; switches the window live.
     $langBox = New-Object System.Windows.Forms.ComboBox
@@ -1115,6 +1280,11 @@ function Show-ImportGame($owner, [string]$current) {
     [void](Set-T $tPace 'Text' 'tog.pacing')
     $tIntro = New-Toggle $cTog '' 16 86 ($cfg['skip_intro'] -eq '1')
     [void](Set-T $tIntro 'Text' 'tog.intro')
+    $script:assistAuto = ($cfg['cpu_assist'] -notin 'on', 'off')
+    $assist0 = Get-CpuAssist $cfg $Cpu $gpu
+    $tAssist = New-Toggle $cTog '' 220 38 $assist0.Active
+    [void](Set-T $tAssist 'Text' $(if ($script:assistAuto -and $assist0.Detected) { 'tog.cpu_assist_auto' } else { 'tog.cpu_assist' }))
+    $tAssist.Add_Click({ $script:assistAuto = $false; $tAssist.Text = T 'tog.cpu_assist'; & $refresh })
     $tBorder = New-Toggle $cTog '' 220 86 ($cfg['display_mode'] -eq 'borderless')
     [void](Set-T $tBorder 'Text' 'tog.borderless')
     $tCache = New-Toggle $cTog '' 16 110 ($cfg['clear_cache_on_change'] -eq '1')
@@ -1178,6 +1348,59 @@ function Show-ImportGame($owner, [string]$current) {
     }
     $openLogs = Set-T (New-FlatButton $perfBar '' 530 6 130 30) 'Text' 'btn.open_logs'
     $analyzeBtn = Set-T (New-FlatButton $perfBar '' 668 6 170 30) 'Text' 'btn.analyze'
+    # PC check (GPU, driver, NVIDIA shader heap, GPU scheduling, RAM / page file, disk, overlays).
+    $pcCheckBtn = Set-T (New-FlatButton $cTog '' 236 120 168 34) 'Text' 'btn.pc_check'
+    $pcCheckBtn.ForeColor = $C.Accent2
+    # Anti-Lag 2 is AMD-only; on NVIDIA the engine's Reflex is on by default.
+    $tAnti.Enabled = [bool]$gpu.IsAmd
+    function Show-PcCheck {
+        $dlg = New-Object System.Windows.Forms.Form
+        $dlg.Text = T 'pc.title'; $dlg.ClientSize = & $S 780 560; $dlg.StartPosition = 'CenterParent'; $dlg.BackColor = $C.Bg; $dlg.ForeColor = $C.Fg
+        $dlg.FormBorderStyle = 'FixedDialog'; $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false; $dlg.Font = $F.Ui
+        $dlg.Add_HandleCreated({ try { [LnwDwm]::Dark($dlg.Handle) } catch { } })
+        $head = New-Object System.Windows.Forms.Label; $head.Text = T 'pc.heading'; $head.Font = $F.Cap; $head.ForeColor = $C.Muted
+        $head.AutoSize = $true; $head.Location = & $P 20 14; $dlg.Controls.Add($head)
+        $list = New-Object System.Windows.Forms.Panel; $list.Location = & $P 20 40; $list.Size = & $S 740 410; $list.AutoScroll = $true; $list.BackColor = $C.Card
+        $dlg.Controls.Add($list)
+        $foot = New-Object System.Windows.Forms.Label; $foot.AutoSize = $false; $foot.Location = & $P 20 456; $foot.Size = & $S 740 44
+        $foot.Font = $F.Small; $foot.ForeColor = $C.Muted; $dlg.Controls.Add($foot)
+        $fixBtn = New-FlatButton $dlg '' 20 508 330 36; $fixBtn.Visible = $false; $fixBtn.ForeColor = $C.Accent2
+        $closeBtn = New-FlatButton $dlg (T 'imp.close') 640 508 120 36
+        $closeBtn.Add_Click({ $dlg.Close() })
+        $fill = {
+            $list.Controls.Clear()
+            $dlg.Cursor = 'WaitCursor'
+            $rows = Get-PcChecks $gpu $Cpu (Find-Exe) $folder.Text
+            $dlg.Cursor = 'Default'
+            $y = 8; $bad = 0
+            foreach ($r in $rows) {
+                $mark = switch ($r.State) { 'ok' { [string][char]0x2714 } 'fail' { [string][char]0x2716 } 'warn' { '!' } default { 'i' } }
+                $col = switch ($r.State) { 'ok' { $C.Ok } 'fail' { $C.Bad } 'warn' { $C.Warn } default { $C.Muted } }
+                if ($r.State -in 'fail', 'warn') { $bad++ }
+                $m = New-Object System.Windows.Forms.Label; $m.Text = $mark; $m.ForeColor = $col; $m.Font = $F.Seg; $m.AutoSize = $false; $m.Size = & $S 24 24; $m.Location = & $P 8 $y
+                $t = New-Object System.Windows.Forms.Label; $t.Text = $r.Text; $t.ForeColor = $C.Fg; $t.Font = $F.Small; $t.AutoSize = $false
+                $t.MaximumSize = & $S 680 0; $t.AutoSize = $true; $t.Location = & $P 36 ($y + 3)
+                $list.Controls.Add($m); $list.Controls.Add($t)
+                $y += [math]::Max(28, $t.PreferredHeight + 10)
+            }
+            $foot.Text = if ($bad) { T 'pc.foot_bad' $bad } else { T 'pc.foot_ok' }
+            $foot.ForeColor = if ($bad) { $C.Warn } else { $C.Ok }
+            $exe = Find-Exe
+            if ($gpu.IsNvidia -and $exe) {
+                $want = Get-NvHeapWanted $gpu
+                $fixBtn.Text = T 'pc.fix_heap' $want; $fixBtn.Tag = $want; $fixBtn.Visible = $true
+            }
+        }
+        $fixBtn.Add_Click({
+                $exe = Find-Exe; if (-not $exe) { return }
+                $ok = Set-NvShaderHeap $exe ([int]$fixBtn.Tag)
+                [void][System.Windows.Forms.MessageBox]::Show($(if ($ok) { T 'pc.heap_done' $fixBtn.Tag } else { T 'pc.heap_failed' $fixBtn.Tag $exe }), 'LnwZaTH', 'OK', $(if ($ok) { 'Information' } else { 'Warning' }))
+                & $fill
+            })
+        $dlg.Add_Shown({ & $fill })
+        [void]$dlg.ShowDialog($form)
+    }
+    $pcCheckBtn.Add_Click({ Show-PcCheck })
 
     # ---------------- status bar
     $status = New-Object System.Windows.Forms.Panel
@@ -1193,6 +1416,7 @@ function Show-ImportGame($owner, [string]$current) {
 
     # ================= Game settings / Advanced: the settings.ini editor
     $tip = New-Object System.Windows.Forms.ToolTip; $tip.AutoPopDelay = 20000
+    $tip.SetToolTip($tAssist, (T 'assist.explain'))
     $NotSet = '(not set)'
     function Get-EditorFile { return (Get-SettingsPath @{ game_dir = $folder.Text; title_id = $cfg['title_id'] }) }
     function Get-RowValue($row) { $t = $row.Control.Text.Trim(); if ($t -eq $NotSet -or $t -eq '') { return $null }; return $t }
@@ -1447,16 +1671,30 @@ function Show-ImportGame($owner, [string]$current) {
         elseif ($folder.Text) { $gameStatus.Text = [string][char]0x2716 + '  ' + (T 'game.not_found' $GameExeName); $gameStatus.ForeColor = $C.Bad }
         else { $gameStatus.Text = T 'game.choose' $GameExeName; $gameStatus.ForeColor = $C.Muted }
         $openLink.Enabled = [bool]$folder.Text
-        $fsrOk = Test-FsrDlls
-        $fsrLabel.Text = if ($fsrOk) { T 'fsr.ready' } else { T 'fsr.missing' }
-        $fsrLabel.ForeColor = if ($fsrOk) { $C.Ok } else { $C.Warn }
+        # Upscaler runtime of this card: DLSS (bin\dlss) on NVIDIA RTX, FSR (bin\fsr) otherwise.
+        $rk = (Resolve-Preset $keys[$presetBox.SelectedIndex] $gpu $script:guard).Key
+        $ups = Get-Upscaler $Presets[$rk] $gpu
+        if ($gpu.IsNvidia) {
+            $dOk = Test-DlssDll
+            $fsrLabel.Text = if ($dOk) { T 'dlss.ready' } else { T 'dlss.missing' }
+            $fsrLabel.ForeColor = if ($dOk) { $C.Ok } else { $C.Warn }
+        } else {
+            $fsrOk = Test-FsrDlls
+            $fsrLabel.Text = if ($fsrOk) { T 'fsr.ready' } else { T 'fsr.missing' }
+            $fsrLabel.ForeColor = if ($fsrOk) { $C.Ok } else { $C.Warn }
+        }
         Set-Segment $fpsBtns $script:fpsIndex
         Set-Segment $modeBtns $script:modeIndex
         $mode = if ($script:modeIndex -eq 1) { 'native' } else { 'framegen' }
-        $plan = Get-FpsPlan $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine']
+        $plan = Get-FpsPlan $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine'] $rk
+        $asCfg = @{ cpu_assist = $(if ($script:assistAuto) { 'auto' } elseif ($tAssist.Checked) { 'on' } else { 'off' }) }
+        $asNow = Get-CpuAssist $asCfg $Cpu $gpu
+        $asPlan = Get-AssistPlan $asNow $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine'] $rk
+        if ($asPlan) { $plan = $asPlan }
         $perfBox.Enabled = $tPerf.Checked
         Set-Segment $pmBtns $script:pmIndex
         $pmr = Resolve-PerfMode $ModeNames[$script:pmIndex]
+        if ($asNow.Active) { $pmr = @{ Mode = 'cpu-assist'; Reason = (T 'assist.reason'); SuggestFps = '' } }
         $pmReason.Text = $pmr.Reason
         $tip.SetToolTip($pmReason, $pmr.Reason)
         $pmApply.Enabled = [bool]$pmr.SuggestFps -and $FpsChoices[$script:fpsIndex] -ne $pmr.SuggestFps
@@ -1465,13 +1703,15 @@ function Show-ImportGame($owner, [string]$current) {
         $planLabel.Text = [string][char]0x2192 + '  ' + $plan.Summary
         $planLabel.ForeColor = if ($plan.Experimental) { $C.Warn } else { $C.Ok }
         $tLift.Enabled = ($mode -eq 'native')
-        $presetShort = $Presets[$keys[$presetBox.SelectedIndex]].Short
+        $presetShort = $(if ($ups -eq 'dlss') { 'DLSS ' } else { 'FSR ' }) + ($Presets[$rk].Short -replace '^(DLSS|FSR) ', '')
+        if ($keys[$presetBox.SelectedIndex] -eq 'auto') { $presetShort = (T ('preset.' + $rk)) + '  |  ' + $presetShort }
         $target = if ($FpsChoices[$script:fpsIndex] -eq 'unlimited') { T 'play.unlimited' } else { "$($FpsChoices[$script:fpsIndex]) FPS" }
         $script:playSub = '{0}  |  {1}  |  {2}' -f $target, $Resolutions[$resBox.SelectedIndex], $presetShort
         $exe = Find-Exe
         $play.Enabled = $ok -and [bool]$exe
         $statusText.Text = if (-not $exe) { T 'status.no_exe' }
         elseif (-not $ok) { T 'status.pick_folder' }
+        elseif ($script:guard.Level -ne 'ok') { (T ('guard.level_' + $script:guard.Level)) + "`r`n" + (T 'status.ready' $plan.Summary) }
         else { (T 'status.ready' $plan.Summary) + "`r`n" + (T 'status.game' $folder.Text) }
         $statusText.ForeColor = if ($play.Enabled) { $C.Fg } else { $C.Warn }
         $play.Invalidate()
@@ -1545,7 +1785,16 @@ function Show-ImportGame($owner, [string]$current) {
     $openLink.Add_LinkClicked({ if (Test-Path -LiteralPath $folder.Text) { Start-Process explorer.exe -ArgumentList ('"' + $folder.Text + '"') } })
     $script:launch = $false
     $play.Add_Click({ $script:launch = $true; $form.Close() })
-    $form.Add_Shown({ if (-not $folder.Text) { $browse.PerformClick() } })
+    $form.Add_Shown({
+            # Weak or unsupported PC: one clear message (Thai / English) per card, then the window works as usual.
+            $sig = '{0}|{1}|{2}' -f $script:guard.Level, $gpu.Name, $Cpu.RamGB
+            if ($script:guard.Level -ne 'ok' -and $cfg['guard_seen'] -ne $sig) {
+                $icon = if ($script:guard.Level -eq 'unsupported') { 'Warning' } else { 'Information' }
+                [void][System.Windows.Forms.MessageBox]::Show(((T ('guard.level_' + $script:guard.Level)) + "`r`n`r`n" + (Format-GuardText $script:guard) + "`r`n`r`n" + (T 'guard.tip')), 'LnwZaTH', 'OK', $icon)
+                $cfg['guard_seen'] = $sig; try { Save-Ini $cfg } catch { }
+            }
+            if (-not $folder.Text) { $browse.PerformClick() }
+        })
     & $refresh
     & $showPage
     & $showVerdict
@@ -1563,6 +1812,7 @@ function Show-ImportGame($owner, [string]$current) {
     $cfg['display_mode'] = if ($tBorder.Checked) { 'borderless' } else { 'windowed' }
     $cfg['clear_cache_on_change'] = if ($tCache.Checked) { '1' } else { '0' }
     $cfg['lift_30fps'] = if ($tLift.Checked) { '1' } else { '0' }
+    $cfg['cpu_assist'] = if ($script:assistAuto) { 'auto' } elseif ($tAssist.Checked) { 'on' } else { 'off' }
     $cfg['perf_log'] = if (-not $tPerf.Checked) { 'off' } elseif ($perfBox.SelectedIndex -eq 1) { 'detailed' } else { 'light' }
     $cfg['perf_mode'] = $ModeNames[$script:pmIndex]
     $cfg['compile_workers'] = $wList[$optWorkers.SelectedIndex]
@@ -1583,9 +1833,10 @@ $cfg = Read-Ini
 if ($Language) { $cfg['language'] = $Language }
 [void](Set-LnwLanguage $cfg['language'])
 $cfg['language'] = Get-LnwLanguage
-$gpu = Get-RadeonInfo
+$gpu = Get-GpuInfo
 $Cpu = Get-CpuInfo
-if ($firstRun -and $gpu.VramGB -gt 0 -and $gpu.VramGB -lt 12) { $cfg['preset'] = 'lowvram-8gb' }
+# First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, RX 9060 XT, 8 GB, low-end).
+if ($firstRun) { $cfg['preset'] = 'auto' }
 if ($GameDir) { $cfg['game_dir'] = $GameDir.TrimEnd('\') }
 if ($Preset) { $cfg['preset'] = $Preset }
 if ($Resolution) { $cfg['resolution'] = $Resolution }
@@ -1611,7 +1862,18 @@ try {
         exit (Start-Game $cfg $gpu $ClearCache.IsPresent)
     } else {
         if ($ChangeFolder) { $s = Select-GameFolder $cfg['game_dir']; if ($s) { $cfg['game_dir'] = $s } }
-        if (Show-Launcher $cfg $gpu) { exit (Start-Game $cfg $gpu $ClearCache.IsPresent) }
+        # A PC where the window cannot open (no .NET WinForms, broken display driver) falls
+        # back to console mode with the same settings instead of ending with an error.
+        $go = $false
+        try { $go = Show-Launcher $cfg $gpu }
+        catch {
+            Write-Host (T 'err.gui_fallback' $_.Exception.Message) -ForegroundColor Yellow
+            $script:NoGui = $true
+            if (-not (Test-GameDir $cfg['game_dir'])) { $sel = Read-Host (T 'folder.readhost' $GameExeName); if (Test-GameDir $sel) { $cfg['game_dir'] = $sel.TrimEnd('\') } }
+            $go = Test-GameDir $cfg['game_dir']
+            if (-not $go) { throw (T 'folder.not_found_throw' $GameExeName $cfg['game_dir']) }
+        }
+        if ($go) { exit (Start-Game $cfg $gpu $ClearCache.IsPresent) }
         exit 0
     }
 } catch {

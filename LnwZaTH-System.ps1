@@ -1,0 +1,283 @@
+﻿<#
+  LnwZaTH: hardware detection, PC check, NVIDIA shader heap and crash advice.
+  Dot-sourced by LnwZaTH.ps1 after lang\LnwZaTH-Lang.ps1 (uses T and $Root).
+  Everything here only READS the PC, except Set-NvShaderHeap, which runs the
+  engine's own "nv-profile --mb" as Administrator when the user clicks for it.
+  Nothing here downloads anything.
+#>
+
+# ---------------------------------------------------------------- GPU
+# PCI vendor ids in PNPDeviceID: NVIDIA 10DE, AMD 1002, Intel 8086.
+function Get-GpuVendor($vc) {
+    $id = [string]$vc.PNPDeviceID; $name = [string]$vc.Name; $comp = [string]$vc.AdapterCompatibility
+    if ($id -match 'VEN_10DE' -or $name -match 'NVIDIA|GeForce|RTX|Quadro' -or $comp -match 'NVIDIA') { return 'nvidia' }
+    if ($id -match 'VEN_1002' -or $name -match 'Radeon|AMD' -or $comp -match 'Advanced Micro Devices|AMD') { return 'amd' }
+    if ($id -match 'VEN_8086' -or $name -match 'Intel' -or $comp -match 'Intel') { return 'intel' }
+    return 'other'
+}
+
+# Architecture from the marketing name (enough for the rules the launcher applies).
+function Get-GpuArch([string]$vendor, [string]$name) {
+    switch ($vendor) {
+        'nvidia' {
+            if ($name -match 'RTX\s*50\d\d') { return 'blackwell' }
+            if ($name -match 'RTX\s*40\d\d|RTX\s*\d{4}\s*Ada') { return 'ada' }
+            if ($name -match 'RTX\s*30\d\d|RTX\s*A\d{4}') { return 'ampere' }
+            if ($name -match 'RTX\s*20\d\d|GTX\s*16\d\d|TITAN RTX') { return 'turing' }
+            if ($name -match 'GTX|GT\s|Quadro|MX\d') { return 'old' }
+            return 'nvidia'
+        }
+        'amd' {
+            if ($name -match 'RX\s*9\d\d\d') { return 'rdna4' }
+            if ($name -match 'RX\s*7\d\d\d') { return 'rdna3' }
+            if ($name -match 'RX\s*6\d\d\d') { return 'rdna2' }
+            if ($name -match 'RX\s*5\d\d\d') { return 'rdna1' }
+            if ($name -match 'RX\s*\d{3}\b|Vega|R[579]\s|FirePro') { return 'gcn' }
+            if ($name -match '\d{3}M\b|Radeon\(TM\)\s*Graphics|Radeon Graphics|Vega \d') { return 'igpu' }
+            return 'amd'
+        }
+        'intel' { if ($name -match 'Arc\(TM\)\s*[AB]\d|Arc\s*[AB]\d') { return 'arc' }; return 'igpu' }
+    }
+    return 'other'
+}
+
+# The card the game will use (discrete first, then the most memory), with vendor
+# rules. Never throws: a PC where WMI fails gets an "unknown" card and a warning.
+function Get-GpuInfo {
+    $info = @{ Name = 'Unknown GPU'; Driver = '?'; VramGB = 0; Vendor = 'other'; Arch = 'other'; IsAmd = $false; IsNvidia = $false; IsIntel = $false
+        Integrated = $false; RefreshHz = 0; Count = 0; Others = @(); Tier = 'unknown'; DriverNv = '' }
+    try {
+        $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta Virtual|Citrix|DisplayLink' })
+        $info.Count = $gpus.Count
+        $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+        $regs = @(Get-ChildItem -LiteralPath $class -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue })
+        $cands = foreach ($g in $gpus) {
+            $vendor = Get-GpuVendor $g; $arch = Get-GpuArch $vendor ([string]$g.Name)
+            # Win32_VideoController.AdapterRAM is 32-bit (caps at 4 GB): the 64-bit value is in the driver key.
+            $vram = 0
+            foreach ($p in $regs) { if ($p -and $p.DriverDesc -eq $g.Name -and $p.'HardwareInformation.qwMemorySize') { $vram = [math]::Round([double]$p.'HardwareInformation.qwMemorySize' / 1GB); break } }
+            if (-not $vram -and $g.AdapterRAM) { $vram = [math]::Round([double][uint32]$g.AdapterRAM / 1GB) }
+            $integrated = ($arch -eq 'igpu')
+            $score = $(if (-not $integrated -and $vendor -in 'nvidia', 'amd') { 3 } elseif (-not $integrated) { 2 } else { 1 }) * 1000 + $vram
+            [pscustomobject]@{ G = $g; Vendor = $vendor; Arch = $arch; Vram = $vram; Integrated = $integrated; Score = $score }
+        }
+        $pick = @($cands | Sort-Object Score -Descending) | Select-Object -First 1
+        if ($pick) {
+            $info.Name = [string]$pick.G.Name; $info.Driver = [string]$pick.G.DriverVersion; $info.VramGB = $pick.Vram
+            $info.Vendor = $pick.Vendor; $info.Arch = $pick.Arch; $info.Integrated = $pick.Integrated
+            $info.IsAmd = ($pick.Vendor -eq 'amd'); $info.IsNvidia = ($pick.Vendor -eq 'nvidia'); $info.IsIntel = ($pick.Vendor -eq 'intel')
+            $info.RefreshHz = [int]$pick.G.CurrentRefreshRate
+            $info.Others = @($cands | Where-Object { $_ -ne $pick } | ForEach-Object { [string]$_.G.Name })
+            # NVIDIA's own version: the last five digits of the Windows driver version (32.0.15.6094 -> 560.94).
+            if ($info.IsNvidia -and $info.Driver -match '^\d+\.\d+\.(\d+)\.(\d+)$') {
+                $digits = $Matches[1] + $Matches[2].PadLeft(4, '0')
+                if ($digits.Length -ge 5) { $last5 = $digits.Substring($digits.Length - 5); $info.DriverNv = '{0}.{1}' -f $last5.Substring(0, 3), $last5.Substring(3) }
+            }
+        }
+    } catch { }
+    $info.Tier = Get-GpuTier $info
+    return $info
+}
+
+# supported : what the engine targets (RTX 20+ / RDNA 2+ with 6 GB or more)
+# weak      : may start, expect low FPS / crashes (under 6 GB, Intel Arc, unknown)
+# unsupported: integrated graphics or a card without D3D12 mesh shaders / SM 6.6
+#             (GTX 10 and older, RX 5000 and older): the launcher still lets you try.
+function Get-GpuTier($gpu) {
+    if ($gpu.Integrated -or $gpu.Arch -in 'old', 'gcn', 'rdna1', 'igpu') { return 'unsupported' }
+    if ($gpu.Vendor -eq 'other' -or $gpu.Name -eq 'Unknown GPU') { return 'unknown' }
+    if ($gpu.IsIntel -or ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 6)) { return 'weak' }
+    return 'supported'
+}
+
+# ---------------------------------------------------------------- CPU / RAM extras
+$LnwCpuFeatures = @'
+using System.Runtime.InteropServices;
+public static class LnwCpuFeat {
+    [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint f);
+    // PF_AVX2_INSTRUCTIONS_AVAILABLE = 40
+    public static bool Avx2() { try { return IsProcessorFeaturePresent(40); } catch { return true; } }
+}
+'@
+function Test-Avx2 {
+    try { if (-not ('LnwCpuFeat' -as [type])) { Add-Type -TypeDefinition $LnwCpuFeatures }; return [LnwCpuFeat]::Avx2() } catch { return $true }
+}
+
+function Get-MemoryInfo {
+    $m = @{ TotalGB = 0; FreeGB = 0; PagefileAuto = $null; PagefileMB = 0; CommitLimitGB = 0 }
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $m.TotalGB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 1); $m.FreeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
+        $m.CommitLimitGB = [math]::Round($os.TotalVirtualMemorySize / 1MB, 1)
+    } catch { }
+    try { $m.PagefileAuto = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).AutomaticManagedPagefile } catch { }
+    try { $m.PagefileMB = [int](@(Get-CimInstance Win32_PageFileUsage -ErrorAction Stop) | Measure-Object AllocatedBaseSize -Sum).Sum } catch { }
+    return $m
+}
+
+# ---------------------------------------------------------------- low-end guard
+# What the launcher does on a weak PC: a level (ok / weak / unsupported), the messages
+# to show (string-table keys + args) and the preset it suggests. Never blocks: the
+# user may always try.
+function Get-HardwareGuard($gpu, $cpu) {
+    $g = @{ Level = 'ok'; Msgs = New-Object System.Collections.ArrayList; Preset = '' }
+    $raise = { param($lvl) if ($lvl -eq 'unsupported' -or ($lvl -eq 'weak' -and $g.Level -eq 'ok')) { $g.Level = $lvl } }
+    switch ($gpu.Tier) {
+        'unsupported' { & $raise 'unsupported'; [void]$g.Msgs.Add(@('guard.gpu_unsupported', $gpu.Name)) }
+        'weak' { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.gpu_weak', $gpu.Name, $gpu.VramGB)) }
+        'unknown' { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.gpu_unknown')) }
+    }
+    if ($cpu.RamGB -gt 0 -and $cpu.RamGB -lt 12) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.ram_low', $cpu.RamGB)) }
+    elseif ($cpu.RamGB -gt 0 -and $cpu.RamGB -lt 16) { [void]$g.Msgs.Add(@('guard.ram_16', $cpu.RamGB)) }
+    if ($cpu.Threads -gt 0 -and $cpu.Threads -lt 8) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.cpu_weak', $cpu.Cores, $cpu.Threads)) }
+    if (-not (Test-Avx2)) { & $raise 'weak'; [void]$g.Msgs.Add(@('guard.no_avx2')) }
+    if ($g.Level -ne 'ok' -or ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 8)) { $g.Preset = 'lowend' }
+    return $g
+}
+function Format-GuardText($guard) {
+    $lines = foreach ($m in $guard.Msgs) { if ($m.Count -gt 1) { T $m[0] @($m[1..($m.Count - 1)]) } else { T $m[0] } }
+    return ($lines -join "`r`n")
+}
+
+# ---------------------------------------------------------------- NVIDIA shader heap
+# The engine's "nv-profile" (no arguments) only READS the driver profile, no admin needed.
+# NVIDIA keeps compiled pipelines in a 512 MiB heap by default; filling it ends in
+# 0x887A0005 device-removed crashes (upstream umbrella #3281, #841; the fix every
+# RTX 40 report used: 2048 MiB on 12 GB cards, 1024 MiB on 8-10 GB).
+function Get-NvHeapWanted($gpu) { if ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { return 1024 } else { return 2048 } }
+function Get-NvShaderHeap([string]$exe) {
+    $r = @{ Known = $false; MB = 0; Duplicate = $false; Text = '' }
+    if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return $r }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $exe; $psi.Arguments = 'nv-profile'; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $outTask = $p.StandardOutput.ReadToEndAsync(); $errTask = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch { }; return $r }
+        $text = $outTask.Result + "`n" + $errTask.Result
+        $r.Text = $text.Trim()
+        $own = [IO.Path]::GetFileName($exe)
+        $line = @($text -split "`r?`n" | Where-Object { $_ -match [regex]::Escape($own) -and $_ -match 'shader heap' }) | Select-Object -First 1
+        if (-not $line) { $line = @($text -split "`r?`n" | Where-Object { $_ -match 'shader heap' }) | Select-Object -First 1 }
+        if ($line -match 'shader heap (\d+) MiB') { $r.Known = $true; $r.MB = [int]$Matches[1] }
+        elseif ($line -match 'not set') { $r.Known = $true; $r.MB = 512 }
+        $r.Duplicate = ($text -match 'did not identify the same profile')
+    } catch { }
+    return $r
+}
+# Runs "<exe> nv-profile --mb N" elevated (Windows shows its UAC prompt). $true when it ran and exited 0.
+function Set-NvShaderHeap([string]$exe, [int]$mb) {
+    try {
+        $p = Start-Process -FilePath $exe -ArgumentList @('nv-profile', '--mb', [string]$mb) -Verb RunAs -Wait -PassThru -WindowStyle Hidden
+        return ($p.ExitCode -eq 0)
+    } catch { return $false }
+}
+
+# ---------------------------------------------------------------- PC check
+# Rows: @{ State = ok|warn|fail|info; Text }. Read-only; the dialog offers the one fix
+# the launcher can make itself (the NVIDIA shader heap) and says how to fix the rest.
+function Get-PcChecks($gpu, $cpu, [string]$exe, [string]$gameDir) {
+    $rows = New-Object System.Collections.ArrayList
+    $add = { param($state, $key) $a = @($args); [void]$rows.Add(@{ State = $state; Text = $(if ($a.Count) { T $key $a } else { T $key }) }) }
+    # GPU
+    $vram = if ($gpu.VramGB) { $gpu.VramGB } else { '?' }
+    switch ($gpu.Tier) {
+        'supported' { & $add 'ok' 'chk.gpu_ok' $gpu.Name $vram (T ('arch.' + $gpu.Arch)) }
+        'weak' { & $add 'warn' 'chk.gpu_weak' $gpu.Name $vram }
+        'unsupported' { & $add 'fail' 'chk.gpu_unsupported' $gpu.Name }
+        default { & $add 'warn' 'chk.gpu_unknown' }
+    }
+    if ($gpu.Others.Count) { & $add 'info' 'chk.gpu_others' ($gpu.Others -join ', ') $gpu.Name }
+    if ($gpu.IsNvidia) { & $add 'info' 'chk.driver_nv' $(if ($gpu.DriverNv) { $gpu.DriverNv } else { $gpu.Driver }) }
+    else { & $add 'info' 'chk.driver' $gpu.Driver }
+    # Hardware-accelerated GPU scheduling (DLSS frame generation needs it; FSR FG works without).
+    $hags = $null
+    try { $hags = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name HwSchMode -ErrorAction Stop).HwSchMode } catch { }
+    if ($hags -eq 2) { & $add 'ok' 'chk.hags_on' }
+    elseif ($gpu.IsNvidia) { & $add 'warn' 'chk.hags_off_nv' }
+    else { & $add 'info' 'chk.hags_off' }
+    # NVIDIA shader heap
+    if ($gpu.IsNvidia) {
+        $want = Get-NvHeapWanted $gpu
+        if (-not $exe) { & $add 'info' 'chk.heap_no_exe' $want }
+        else {
+            $h = Get-NvShaderHeap $exe
+            if (-not $h.Known) { & $add 'warn' 'chk.heap_unknown' $want }
+            elseif ($h.MB -ge $want) { & $add 'ok' 'chk.heap_ok' $h.MB }
+            else { & $add 'fail' 'chk.heap_low' $h.MB $want }
+            if ($h.Duplicate) { & $add 'warn' 'chk.heap_duplicate' }
+        }
+    }
+    # Upscaler / frame-generation runtimes the user placed in bin\ (the launcher never downloads them).
+    $dlss = Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlss.dll')
+    $dlssg = Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlssg.dll')
+    $fsr = Test-Path -LiteralPath (Join-Path $Root 'bin\fsr\amd_fidelityfx_loader_dx12.dll')
+    if ($gpu.IsNvidia) {
+        if ($dlss) { & $add 'ok' 'chk.dlss_ok' } else { & $add 'warn' 'chk.dlss_missing' }
+        if ($gpu.Arch -in 'ada', 'blackwell') { if ($dlssg) { & $add 'ok' 'chk.dlssg_ok' } else { & $add 'info' 'chk.dlssg_missing' } }
+    }
+    if ($fsr) { & $add 'ok' 'chk.fsr_ok' } elseif ($gpu.IsAmd) { & $add 'warn' 'chk.fsr_missing' } else { & $add 'info' 'chk.fsr_missing_nv' }
+    if (-not (Test-Path -LiteralPath (Join-Path $Root 'bin\shader-replace'))) { & $add 'warn' 'chk.shader_replace_missing' }
+    # Memory and page file
+    $mem = Get-MemoryInfo
+    if ($mem.TotalGB -gt 0) {
+        $state = if ($mem.TotalGB -lt 12) { 'fail' } elseif ($mem.TotalGB -lt 15) { 'warn' } else { 'ok' }
+        & $add $state 'chk.ram' $mem.TotalGB $mem.FreeGB
+    }
+    if ($mem.PagefileAuto -eq $true) { & $add 'ok' 'chk.pagefile_auto' }
+    elseif ($mem.PagefileMB -le 0) { & $add $(if ($mem.TotalGB -le 32) { 'fail' } else { 'warn' }) 'chk.pagefile_none' }
+    elseif ($mem.PagefileMB -lt 16384 -and $mem.TotalGB -le 16) { & $add 'warn' 'chk.pagefile_small' ([math]::Round($mem.PagefileMB / 1024)) }
+    else { & $add 'ok' 'chk.pagefile_set' ([math]::Round($mem.PagefileMB / 1024)) }
+    # CPU
+    if (-not (Test-Avx2)) { & $add 'warn' 'chk.no_avx2' }
+    if ($cpu.Threads -gt 0) { & $add $(if ($cpu.Threads -lt 8) { 'warn' } else { 'ok' }) 'chk.cpu' $cpu.Name $cpu.Cores $cpu.Threads }
+    # Windows
+    $build = 0; try { $build = [int](Get-CimInstance Win32_OperatingSystem).BuildNumber } catch { }
+    if ($build -ge 22000) { & $add 'ok' 'chk.windows' $build } elseif ($build -ge 19041) { & $add 'warn' 'chk.windows_old' $build } elseif ($build -gt 0) { & $add 'fail' 'chk.windows_too_old' $build }
+    # Disk space: the shader cache grows to several GB.
+    try {
+        $drive = New-Object System.IO.DriveInfo((Split-Path -Qualifier $Root))
+        $free = [math]::Round($drive.AvailableFreeSpace / 1GB)
+        & $add $(if ($free -lt 10) { 'fail' } elseif ($free -lt 25) { 'warn' } else { 'ok' }) 'chk.disk_free' $drive.Name $free
+    } catch { }
+    if ($gameDir -and (Test-Path -LiteralPath $gameDir)) {
+        $dw = Get-GameDiskWarning $gameDir
+        if ($dw) { [void]$rows.Add(@{ State = 'warn'; Text = $dw }) } else { & $add 'ok' 'chk.game_disk' }
+    } else { & $add 'warn' 'chk.no_game' }
+    if (-not $exe) { & $add 'fail' 'chk.no_exe' }
+    # Overlays and controller remappers that are known to break or slow down the layer.
+    $known = @{ 'RTSS' = 'RivaTuner'; 'MSIAfterburner' = 'MSI Afterburner'; 'DS4Windows' = 'DS4Windows'; 'reWASD' = 'reWASD'; 'Overwolf' = 'Overwolf'; 'x360ce' = 'x360ce' }
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $known.ContainsKey($_.ProcessName) } | ForEach-Object { $known[$_.ProcessName] } | Select-Object -Unique)
+    if ($running.Count) { & $add 'warn' 'chk.overlays' ($running -join ', ') } else { & $add 'ok' 'chk.no_overlays' }
+    return $rows
+}
+
+# ---------------------------------------------------------------- crash advice
+# Exit code -> what to try, in the current language. Codes: DXGI device removed /
+# hung / reset, access violation, fail-fast (often out of memory), out of commit.
+function Get-CrashAdvice([int]$rc, $gpu, $cpu) {
+    $hex = '0x{0:X8}' -f ([uint32]([int64]$rc -band 0xFFFFFFFF))
+    $out = New-Object System.Collections.ArrayList
+    [void]$out.Add((T 'crash.code' $rc $hex))
+    switch ($hex) {
+        { $_ -in '0x887A0005', '0x887A0006', '0x887A0007', '0x887A0020' } {
+            [void]$out.Add((T 'crash.device_removed'))
+            if ($gpu.IsNvidia) {
+                [void]$out.Add((T 'crash.nv_heap' (Get-NvHeapWanted $gpu)))
+                [void]$out.Add((T 'crash.nv_profiles'))
+                [void]$out.Add((T 'crash.nv_fg'))
+            } elseif ($gpu.IsAmd) { [void]$out.Add((T 'crash.amd_driver')) }
+            [void]$out.Add((T 'crash.lower_preset'))
+            [void]$out.Add((T 'crash.temps'))
+        }
+        '0xC0000005' { [void]$out.Add((T 'crash.access')); [void]$out.Add((T 'crash.cache')) }
+        { $_ -in '0xC0000409', '0xC0000017', '0xC00000FD', '0x000005AF' } {
+            [void]$out.Add((T 'crash.memory'))
+            if ($cpu.RamGB -gt 0 -and $cpu.RamGB -le 16) { [void]$out.Add((T 'crash.memory_16')) }
+        }
+        default { [void]$out.Add((T 'crash.generic')) }
+    }
+    [void]$out.Add((T 'crash.pc_check'))
+    return @($out)
+}

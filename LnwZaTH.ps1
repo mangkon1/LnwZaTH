@@ -118,6 +118,7 @@ $IniKeys = [ordered]@{
     play_workers = 'auto'; card_times = '0'; present_queue = '0'; unclean_exit_check = '1'
     kept_mips_mb = '256'; ownerless_views = '1048576'; disk_check = '1'
     language = ''; nv_heap_check = '1'; experience = ''
+    gpu_vendor = ''   # round 8: nvidia | amd | common (asked once); empty = not asked yet
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -233,7 +234,10 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
             $pick = $auto[$maxFps]
         } else {
             # auto on AMD (RX 9060 XT): real cap it mostly holds, times the generator.
-            $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(30, 3); '120' = @(40, 3); '144' = @(40, 4); 'unlimited' = @(60, 2) }
+            # round 8: auto stays at 2x on AMD too. Reports for the RX 9060 XT show about 21-32 real FPS
+            # and about 39-60 displayed with 2x; 3x/4x (MVFG) over a base that rarely holds 30-40
+            # would show 90-120 only on paper, with added latency. 3x+ stays a manual choice.
+            $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(40, 2); '120' = @(40, 2); '144' = @(40, 2); 'unlimited' = @(60, 2) }
             $pick = $auto[$maxFps]
         }
         $m = $pick[1]
@@ -1114,6 +1118,7 @@ function Update-Bindings {
                 $b.Tip.SetToolTip($b.C, (T $b.K))
             } else {
                 $b.C.($b.P) = if ($b.A -and $b.A.Count) { T $b.K @($b.A) } else { T $b.K }
+                if ($b.Help) { $b.C.($b.P) = Add-HelpNote ([string]$b.C.($b.P)) $b.Help }
             }
         } catch { }
     }
@@ -1384,6 +1389,74 @@ function Get-ExperienceGroups($cfg, $gpu, $guard, $cpu) {
 
 # Advanced window: the round-6 launcher, kept whole behind one button. Its first tab is the manual
 # tuning; changing it switches the main screen's experience to 'custom'.
+
+
+# Round 8: "what it helps" note after a label, e.g. "Resolution   (Image size)"; empty when no note.
+function Get-HelpNote([string]$key) {
+    $k = 'help.' + $key
+    foreach ($l in @((Get-LnwLanguage), 'en')) { if ($script:LnwStrings[$l].ContainsKey($k)) { return '(' + $script:LnwStrings[$l][$k] + ')' } }
+    return ''
+}
+# Binds a control's label to a string key plus its "what it helps" note (kept on language change).
+function Set-TH($ctrl, [string]$key) {
+    [void]$script:LnwBindings.Add(@{ C = $ctrl; P = 'Text'; K = $key; A = @(); Help = $key })
+    $ctrl.Text = Add-HelpNote (T $key) $key
+    return $ctrl
+}
+function Add-HelpNote([string]$text, [string]$key) {
+    $n = Get-HelpNote $key
+    if ($n) { return ($text + '  ' + $n) } else { return $text }
+}
+
+# ================================================================ round 8: GPU vendor choice and "what it helps" notes
+# The vendor whose settings the launcher and the settings editors show: nvidia | amd | common.
+# Saved as gpu_vendor in LnwZaTH.ini; asked once, the first time the launcher opens.
+function Get-DetectedVendor($gpu) {
+    if ($gpu.IsNvidia) { return 'nvidia' }
+    if ($gpu.IsAmd) { return 'amd' }
+    return 'common'
+}
+function Get-SettingsVendor($cfg, $gpu) {
+    if ($cfg['gpu_vendor'] -in 'nvidia', 'amd', 'common') { return [string]$cfg['gpu_vendor'] }
+    return Get-DetectedVendor $gpu
+}
+# settings.ini keys that only one vendor's cards use.
+$VendorOnlyKeys = @{ reflex = 'nvidia'; nvapi_cvv = 'nvidia'; antilag2 = 'amd' }
+function Test-KeyForVendor([string]$key, [string]$vendor) {
+    if (-not $VendorOnlyKeys.ContainsKey($key)) { return $true }
+    return ($VendorOnlyKeys[$key] -eq $vendor)
+}
+# settings.ini keys the engine writes into the game's settings block but for which no reader was
+# found in the game's code (engine settings.rs: "no reader of it was found"): hidden from the editors.
+$DeadSettingsKeys = @('desired_fps', 'graphics_quality_preset', 'texture_quality', 'sharpen_intensity')
+
+function Show-VendorPick($owner, $cfg, $gpu) {
+    Initialize-LnwUi
+    $detected = Get-DetectedVendor $gpu
+    $current = Get-SettingsVendor $cfg $gpu
+    $dlg = New-DarkForm ('LnwZaTH - ' + (T 'vendor.title')) 560 330
+    if ($owner) { $dlg.StartPosition = 'CenterParent' }
+    $h = New-Label $dlg 28 22 504 34 $Fonts.CardTitle $Theme.Fg; [void](Set-T $h 'Text' 'vendor.question')
+    $sub = New-Label $dlg 28 58 504 40 $Fonts.Small $Theme.Muted
+    $sub.Text = if ($detected -eq 'common') { T 'vendor.detected_other' $gpu.Name } else { T 'vendor.detected' $gpu.Name }
+    $script:vendorChoice = $current
+    $btns = @{}
+    $opts = @(@('nvidia', 'vendor.nvidia', 28), @('amd', 'vendor.amd', 200), @('common', 'vendor.common', 372))
+    foreach ($o in $opts) {
+        $b = New-FlatButton $dlg (T $o[1]) $o[2] 110 160 64; $b.Font = $Fonts.Seg; $b.Tag = $o[0]
+        $b.Add_Click({ param($ctl) $script:vendorChoice = [string]$ctl.Tag; foreach ($x in $btns.Values) { $sel = ([string]$x.Tag -eq $script:vendorChoice); $x.BackColor = if ($sel) { $Theme.Sel } else { $Theme.Field }; $x.FlatAppearance.BorderColor = if ($sel) { $Theme.Accent } else { $Theme.Line } } })
+        $btns[$o[0]] = $b
+    }
+    foreach ($x in $btns.Values) { $sel = ([string]$x.Tag -eq $current); $x.BackColor = if ($sel) { $Theme.Sel } else { $Theme.Field }; $x.FlatAppearance.BorderColor = if ($sel) { $Theme.Accent } else { $Theme.Line } }
+    $note = New-Label $dlg 28 190 504 60 $Fonts.Small $Theme.Muted; [void](Set-T $note 'Text' 'vendor.note')
+    $ok = New-FlatButton $dlg (T 'vendor.ok') 372 266 160 40; $ok.Font = $Fonts.Seg; $ok.BackColor = $Theme.Accent; $ok.FlatAppearance.BorderColor = $Theme.Accent
+    $ok.Add_Click({ param($ctl) $ctl.FindForm().DialogResult = 'OK'; $ctl.FindForm().Close() })
+    $dlg.AcceptButton = $ok
+    [void]$dlg.ShowDialog($owner)
+    $dlg.Dispose()
+    return [string]$script:vendorChoice
+}
+
 function Show-Advanced($cfg, $gpu, $owner) {
     Initialize-LnwUi
     $savedBindings = $script:LnwBindings
@@ -1480,7 +1553,20 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $navBtns = New-Segments $form 24 120 600 28 @((T 'tab.manual'), (T 'tab.game'), (T 'tab.advanced'), (T 'tab.cpu'))
     for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $navBtns[$i]; P = 'Text'; K = @('tab.manual', 'tab.game', 'tab.advanced', 'tab.cpu')[$i] }) }
     foreach ($b in $navBtns) { $b.Font = $Fonts.Small }
+    # Round 8: graphics card brand (NVIDIA / AMD / other); changeable here, saves gpu_vendor.
+    $vendorBtn = New-FlatButton $form '' 640 120 236 28; $vendorBtn.Font = $Fonts.Small
+    $showVendorBtn = { $vendorBtn.Text = (T 'vendor.change') + ':  ' + (T ('vendor.short_' + $script:settingsVendor)) + '   ' + [char]0x25BE }
+    & $showVendorBtn
+    $vendorBtn.Add_Click({
+            $pick = Show-VendorPick $form $cfg $gpu
+            if ($pick -in 'nvidia', 'amd', 'common' -and $pick -ne $script:settingsVendor) {
+                $script:settingsVendor = $pick; $cfg['gpu_vendor'] = $pick; try { Save-Ini $cfg } catch { }
+                & $showVendorBtn; & $applyVendor
+                foreach ($ed in @($edGame, $edAdv)) { if ($ed.Loaded) { Import-Editor $ed } }
+            }
+        })
     $cardHost = $pageMain
+    $script:settingsVendor = Get-SettingsVendor $cfg $gpu
 
     # ---------------- card: game folder (left top)
     $cGame = New-Card 'card.game_folder' 24 2 420 150
@@ -1515,35 +1601,37 @@ function Show-Advanced($cfg, $gpu, $owner) {
     # ---------------- card: graphics (left bottom)
     $cGfx = New-Card 'card.graphics' 24 166 420 176
     $keys = @($Presets.Keys)
-    [void](Set-T (New-Caption $cGfx '' 16 36) 'Text' 'lbl.preset')
+    $cap = Set-TH (New-Caption $cGfx '' 16 36) 'lbl.preset'
     $presetBox = New-Combo $cGfx 16 54 388 @($keys | ForEach-Object { T ('preset.' + $_) }) ([array]::IndexOf($keys, $cfg['preset']))
     [void]$script:LnwBindings.Add(@{ C = $presetBox; P = 'Items'; K = @($keys | ForEach-Object { 'preset.' + $_ }) })
-    [void](Set-T (New-Caption $cGfx '' 16 94) 'Text' 'lbl.resolution')
+    $cap = Set-TH (New-Caption $cGfx '' 16 94) 'lbl.resolution'
     $resBox = New-Combo $cGfx 16 112 186 @('1080p', (T 'res.recommended'), '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
     [void]$script:LnwBindings.Add(@{ C = $resBox; P = 'Items'; K = @('1080p', 'res.recommended', '4K') })
-    [void](Set-T (New-Caption $cGfx '' 218 94) 'Text' 'lbl.frame_generation')
+    $cap = Set-TH (New-Caption $cGfx '' 218 94) 'lbl.frame_generation'
     $fgBox = New-Combo $cGfx 218 112 186 @((T 'fg.auto'), (T 'fg.off'), '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
     [void]$script:LnwBindings.Add(@{ C = $fgBox; P = 'Items'; K = @('fg.auto', 'fg.off', '2x', '3x', '4x') })
 
     # ---------------- card: quick toggles (right bottom)
     $cTog = New-Card 'card.quick' 456 166 420 176
     $tAnti = New-Toggle $cTog '' 16 38 ($cfg['antilag2'] -eq '1')
-    [void](Set-T $tAnti 'Text' 'tog.antilag')
+    [void](Set-TH $tAnti 'tog.antilag')
     $tPace = New-Toggle $cTog '' 16 62 ($cfg['even_pacing'] -eq '1')
-    [void](Set-T $tPace 'Text' 'tog.pacing')
+    [void](Set-TH $tPace 'tog.pacing')
     $tIntro = New-Toggle $cTog '' 16 86 ($cfg['skip_intro'] -eq '1')
-    [void](Set-T $tIntro 'Text' 'tog.intro')
+    [void](Set-TH $tIntro 'tog.intro')
     $script:assistAuto = ($cfg['cpu_assist'] -notin 'on', 'off')
     $assist0 = Get-CpuAssist $cfg $Cpu $gpu
     $tAssist = New-Toggle $cTog '' 220 38 $assist0.Active
-    [void](Set-T $tAssist 'Text' $(if ($script:assistAuto -and $assist0.Detected) { 'tog.cpu_assist_auto' } else { 'tog.cpu_assist' }))
-    $tAssist.Add_Click({ $script:assistAuto = $false; $tAssist.Text = T 'tog.cpu_assist'; & $refresh })
+    $assistKey0 = $(if ($script:assistAuto -and $assist0.Detected) { 'tog.cpu_assist_auto' } else { 'tog.cpu_assist' })
+    [void]$script:LnwBindings.Add(@{ C = $tAssist; P = 'Text'; K = $assistKey0; A = @(); Help = 'tog.cpu_assist' })
+    $tAssist.Text = Add-HelpNote (T $assistKey0) 'tog.cpu_assist'
+    $tAssist.Add_Click({ $script:assistAuto = $false; $tAssist.Text = Add-HelpNote (T 'tog.cpu_assist') 'tog.cpu_assist'; & $refresh })
     $tBorder = New-Toggle $cTog '' 220 86 ($cfg['display_mode'] -eq 'borderless')
-    [void](Set-T $tBorder 'Text' 'tog.borderless')
+    [void](Set-TH $tBorder 'tog.borderless')
     $tCache = New-Toggle $cTog '' 16 110 ($cfg['clear_cache_on_change'] -eq '1')
-    [void](Set-T $tCache 'Text' 'tog.cache')
+    [void](Set-TH $tCache 'tog.cache')
     $tLift = New-Toggle $cTog '' 16 134 ($cfg['lift_30fps'] -eq '1')
-    [void](Set-T $tLift 'Text' 'tog.lift')
+    [void](Set-TH $tLift 'tog.lift')
     $tLift.ForeColor = $Theme.Warn
 
     # ---------------- play button
@@ -1591,7 +1679,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
             $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent2)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($perfBar)
-    $tPerf = Set-T (New-Toggle $perfBar '' 16 11 ($cfg['perf_log'] -ne 'off')) 'Text' 'tog.perf_log'
+    $tPerf = Set-TH (New-Toggle $perfBar '' 16 11 ($cfg['perf_log'] -ne 'off')) 'tog.perf_log'
     $perfBox = New-Combo $perfBar 160 7 200 @((T 'perf.light'), (T 'perf.detailed')) $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
     [void]$script:LnwBindings.Add(@{ C = $perfBox; P = 'Items'; K = @('perf.light', 'perf.detailed') })
     $perfInfo = New-Object System.Windows.Forms.Label
@@ -1603,8 +1691,13 @@ function Show-Advanced($cfg, $gpu, $owner) {
     # PC check (GPU, driver, NVIDIA shader heap, GPU scheduling, RAM / page file, disk, overlays).
     $pcCheckBtn = Set-T (New-FlatButton $pageMain '' 708 371 152 34) 'Text' 'btn.pc_check'; $pcCheckBtn.BringToFront()
     $pcCheckBtn.ForeColor = $Theme.Accent2
-    # Anti-Lag 2 is AMD-only; on NVIDIA the engine's Reflex is on by default.
-    $tAnti.Enabled = [bool]$gpu.IsAmd
+    # Anti-Lag 2 is AMD-only; on NVIDIA the engine's Reflex is on by default. Shown for the chosen brand (round 8).
+    # Present queue: on by default on NVIDIA (present_queue=1 changes nothing there), off on AMD unless set.
+    $applyVendor = {
+        $tAnti.Visible = ($script:settingsVendor -eq 'amd'); $tAnti.Enabled = [bool]$gpu.IsAmd
+        $optPq.Visible = ($script:settingsVendor -ne 'nvidia')
+    }
+    & $applyVendor
     $pcCheckBtn.Add_Click({ [void](Show-PcCheck $form $folder.Text) })
 
     # ---------------- status bar
@@ -1654,13 +1747,26 @@ function Show-Advanced($cfg, $gpu, $owner) {
         $row = [pscustomobject]@{ Key = $key; Current = $null; Original = $null; HasOrig = $hasOrig; Control = $null; Name = $null; Mark = $null; Panel = $null; Search = '' }
         if ($cur.Contains($key)) { $row.Current = $cur[$key].Value }
         if ($hasOrig -and $orig -and $orig.Contains($key)) { $row.Original = $orig[$key].Value }
-        $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $Sz 806 30; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $Theme.Card
-        $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.Size = & $Sz 330 26; $name.Location = & $Pt 10 3; $name.TextAlign = 'MiddleLeft'
+        $hn = Get-HelpNote $key
+        $rh = if ($hn) { 44 } else { 30 }
+        $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $Sz 806 $rh; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $Theme.Card
+        $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.Size = & $Sz 330 $(if ($hn) { 22 } else { 26 }); $name.Location = & $Pt 10 3; $name.TextAlign = 'MiddleLeft'
         $name.Text = if ($meta) { '{0}   [{1}]' -f (Get-CatalogLabel $key $meta.Label), $key } else { $key }; $name.ForeColor = $Theme.Fg; $pn.Controls.Add($name)
+        if ($hn) {
+            $hl = New-Object System.Windows.Forms.Label; $hl.AutoSize = $false; $hl.Size = & $Sz 330 18; $hl.Location = & $Pt 12 24; $hl.TextAlign = 'TopLeft'
+            $hl.Font = $Fonts.Tiny; $hl.ForeColor = $Theme.Accent2; $hl.Text = $hn; $hl.UseMnemonic = $false; $pn.Controls.Add($hl)
+        }
         $cb = New-Object System.Windows.Forms.ComboBox
         $cb.FlatStyle = 'Flat'; $cb.BackColor = $Theme.Field; $cb.ForeColor = $Theme.Fg; $cb.Location = & $Pt 345 3; $cb.Size = & $Sz 200 26
         $items = New-Object System.Collections.Generic.List[string]; $items.Add($NotSet); $items.Add('default')
-        if ($meta) { foreach ($v in $meta.Values) { if (-not $items.Contains($v)) { $items.Add($v) } } }
+        $vals = if ($meta) { @($meta.Values) } else { @() }
+        # Round 8: only the chosen brand's frame generators (dlss = NVIDIA; fsr, mvfg = AMD/Intel/any).
+        if ($key -eq 'frame_generator') {
+            if ($script:settingsVendor -eq 'nvidia') { $vals = @($vals | Where-Object { $_ -ne 'mvfg' }) }
+            elseif ($script:settingsVendor -eq 'amd') { $vals = @($vals | Where-Object { $_ -ne 'dlss' }) }
+        }
+        foreach ($v in $vals) { if (-not $items.Contains($v)) { $items.Add($v) } }
+        if ($key -eq 'upscaler' -and $script:settingsVendor -eq 'amd') { foreach ($d in @($items | Where-Object { $_ -eq 'dlss' -and $_ -cne [string]$row.Current })) { [void]$items.Remove($d) } }
         foreach ($v in @($row.Current, $row.Original)) { if ($null -ne $v -and -not $items.Contains($v)) { $items.Add($v) } }
         foreach ($v in $items) { [void]$cb.Items.Add($v) }
         $cb.DropDownStyle = if (-not $free -and $meta -and $meta.Values.Count -gt 0) { 'DropDownList' } else { 'DropDown' }
@@ -1686,6 +1792,10 @@ function Show-Advanced($cfg, $gpu, $owner) {
         }
         $ed.Flow.Controls.Add($pn); $ed.Rows.Add($row)
     }
+    function Test-KeyShown([string]$key) {
+        if ($key -in $DeadSettingsKeys) { return $false }
+        return (Test-KeyForVendor $key $script:settingsVendor)
+    }
     function Import-Editor($ed) {
         $ed.File = Get-EditorFile
         $doc = Read-SettingsFile $ed.File
@@ -1699,16 +1809,17 @@ function Show-Advanced($cfg, $gpu, $owner) {
             $n = 0
             foreach ($k in @($cur.Keys) + @($orig.Keys | Where-Object { -not $cur.Contains($_) })) {
                 if ($Catalog.Contains($k)) { continue }
+                if ($k -in $DeadSettingsKeys) { continue }
                 Add-SettingRow $ed $k $cur $orig $hasOrig; $n++
             }
             if ($n -eq 0) { Add-GroupHeader $ed (T 'ed.adv_none') }
             Add-GroupHeader $ed (T 'ed.adv_all')
-            foreach ($k in $Catalog.Keys) { Add-SettingRow $ed $k $cur $orig $hasOrig $true }
+            foreach ($k in $Catalog.Keys) { if (Test-KeyShown $k) { Add-SettingRow $ed $k $cur $orig $hasOrig $true } }
         } else {
             $groups = [ordered]@{ picture = (T 'ed.grp_picture'); untested = (T 'ed.grp_untested'); layer = (T 'ed.grp_layer') }
             foreach ($g in $groups.Keys) {
                 Add-GroupHeader $ed $groups[$g]
-                foreach ($k in $Catalog.Keys) { if ($Catalog[$k].Section -eq $g) { Add-SettingRow $ed $k $cur $orig $hasOrig } }
+                foreach ($k in $Catalog.Keys) { if ($Catalog[$k].Section -eq $g -and (Test-KeyShown $k)) { Add-SettingRow $ed $k $cur $orig $hasOrig } }
             }
         }
         $ed.Flow.ResumeLayout()
@@ -1825,7 +1936,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $cOpt = New-Card 'cpu.options' 24 166 852 362
     # $caption and $note are string-table keys; $itemKeys: a key for a translated item, or the literal text.
     function New-OptRow($y, $caption, $itemKeys, $index, $note) {
-        [void](Set-T (New-Caption $cOpt '' 16 $y) 'Text' $caption)
+        $oc = Set-TH (New-Caption $cOpt '' 16 $y) $caption
         $cb = New-Combo $cOpt 16 ($y + 18) 300 @($itemKeys | ForEach-Object { T $_ }) $index
         [void]$script:LnwBindings.Add(@{ C = $cb; P = 'Items'; K = $itemKeys })
         $n = Set-T (New-Object System.Windows.Forms.Label) 'Text' $note; $n.Font = $Fonts.Small; $n.ForeColor = $Theme.Muted; $n.AutoSize = $false; $n.Size = & $Sz 510 34; $n.Location = & $Pt 328 ($y + 14); $cOpt.Controls.Add($n)
@@ -1838,11 +1949,11 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $optPrio = New-OptRow 172 'opt.prio' @('opt.prio_normal', 'opt.prio_above', 'opt.prio_high') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'opt.prio_note'
     $optDs = New-OptRow 218 'opt.ds' @('opt.ds_auto', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'opt.ds_note'
     $optFast = New-Toggle $cOpt '' 16 270 ($cfg['fast_first_compile'] -eq '1')
-    [void](Set-T $optFast 'Text' 'opt.fast_first')
+    [void](Set-TH $optFast 'opt.fast_first')
     $optCard = New-Toggle $cOpt '' 16 296 ($cfg['card_times'] -eq '1')
-    [void](Set-T $optCard 'Text' 'opt.card_times')
+    [void](Set-TH $optCard 'opt.card_times')
     $optPq = New-Toggle $cOpt '' 16 322 ($cfg['present_queue'] -eq '1')
-    [void](Set-T $optPq 'Text' 'opt.present_queue')
+    [void](Set-TH $optPq 'opt.present_queue')
 
     # ================= navigation
     $script:pageIndex = 0
@@ -1940,6 +2051,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
                 $b.Tip.SetToolTip($b.C, (T $b.K))
             } else {
                 $b.C.($b.P) = if ($b.A -and $b.A.Count) { T $b.K @($b.A) } else { T $b.K }
+                if ($b.Help) { $b.C.($b.P) = Add-HelpNote ([string]$b.C.($b.P)) $b.Help }
             }
         }
         & $setBadge
@@ -2255,6 +2367,12 @@ function Show-Launcher($cfg, $gpu) {
                 $icon = if ($script:guard.Level -eq 'unsupported') { 'Warning' } else { 'Information' }
                 [void][System.Windows.Forms.MessageBox]::Show($form, ((T ('guard.level_' + $script:guard.Level)) + "`r`n`r`n" + (Format-GuardText $script:guard) + "`r`n`r`n" + (T 'guard.tip')), 'LnwZaTH', 'OK', $icon)
                 $cfg['guard_seen'] = $sig; try { Save-Ini $cfg } catch { }
+            }
+            # Round 8: ask once which graphics card brand's settings to show (the detected one preselected).
+            if ($cfg['gpu_vendor'] -notin 'nvidia', 'amd', 'common') {
+                $pick = Show-VendorPick $form $cfg $gpu
+                $cfg['gpu_vendor'] = if ($pick -in 'nvidia', 'amd', 'common') { $pick } else { Get-SettingsVendor $cfg $gpu }
+                try { Save-Ini $cfg } catch { }
             }
             # NVIDIA shader heap (read-only check; it runs the engine once, so after the window shows).
             if ($gpu.IsNvidia -and $cfg['nv_heap_check'] -ne '0') {

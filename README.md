@@ -93,7 +93,7 @@ cards never look alike:
 - an 8 GB card on a 60 Hz screen also gets one card, because all three choices run the same;
 - on an 8 GB card with a 90 Hz screen, Smoothest and Best looking both give 60 FPS, so they share one card (two cards in all).
 
-Each card's first line is the frame rate and frame generation ("Up to 120 FPS · Frame Gen 3x",
+Each card's first line is the frame rate and frame generation ("Up to 80 FPS · Frame Gen 2x",
 "30 FPS · No Frame Gen"), the second the output size and picture (Lighter / Good / Sharp /
 Sharpest picture). A merged card is named after what it gives: the highest frame rate is
 Smoothest, the best picture Best looking.
@@ -133,6 +133,8 @@ The PC present path is **not** a cap: sync interval 0 with tearing allowed, so V
 **Settings go to `settings.ini`, so the F10 menu stays usable.** The engine lets a `LARP_*` variable win over `settings.ini` *and locks that row of the F10 menu*. The launcher therefore writes `frame_rate`, `resolution`, `upscaler`, `upscaler_mode`, `frame_generation`, `frame_generator` and `antilag2` into `data\<title id>\settings.ini` just before the game starts (a one-time backup is kept as `settings.ini.lnwzath-backup`). The title id is read from `MicrosoftGame.config` (or `title_id=` in `LnwZaTH.ini`). Only engine-only options stay as variables. PLAY writes an option only when you changed that choice in the launcher since its last write (`game_settings_policy=changed`), so a value you set in F10 or the **Game settings** tab is kept, and the console shows `kept : key = value`. `always` / `never` are the other policies. Set `write_game_settings=0` for the old env-variable behaviour (locks the F10 rows).
 
 **Max FPS modes (honest numbers: shown = real x N)**
+
+*Round 8:* with **Frame generation = auto** both NVIDIA RTX 40/50 and AMD (RX 9060 XT) now stay at **2x** (real cap 30 or 40, so up to 60 or 80 displayed). Public reports for the RX 9060 XT show about 21-32 real FPS and about 39-60 displayed with 2x, so 90 or 120 displayed is not a realistic target; 3x/4x (MVFG) stay available as a manual choice. The card labels say "Up to" because the real cap is not always held. See `engine/docs/lnwzath-viability-r8.md`.
 
 | Max FPS | Frame Gen mode (recommended) | Native mode (experimental) |
 |---|---|---|

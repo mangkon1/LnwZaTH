@@ -18,6 +18,17 @@ picture|antilag2|AMD Anti-Lag 2|off,on|LARP_ANTILAG2|The driver starts each fram
 picture|texture_detail|Texture detail|full,1 level down,2 levels down|LARP_TEXTURE_DETAIL|Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).
 picture|nvapi_cvv|NVAPI CPU-Visible VRAM (CVV)|off,on|LARP_CVV|Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.
 picture|first_person|First-person view|off,on|LARP_FIRST_PERSON|The view from the character's eyes, on foot and driving (the title has it, no control of its reaches it). F7 switches it too. Game build 1.0.2.1 only.
+picture|hdr|HDR10 output|off,on|LARP_HDR|The picture as HDR10 on a display Windows has in HDR mode; the title then makes its own HDR picture. Off is the SDR picture. Set once at start.
+picture|hdr_paper_white|HDR paper white (nits)|80,100,120,150,203,250,300,400,500|LARP_HDR_PAPER_WHITE|How bright the SDR parts (the HUD and the menus) are on an HDR10 output.
+picture|hdr_peak_nits|HDR peak brightness (nits)|400,600,800,1000,1500,2000,4000|LARP_HDR_MAX_NITS|The display's peak brightness as the title is told it, which its HDR tone mapping aims at. Default is what the display reports.
+picture|fov_third_on_foot|FOV: third person, on foot|80,85,90,95,100,105,110,115,120||Width of the view behind the character on foot, in horizontal degrees at 16:9. Game build 1.0.2.1 only.
+picture|fov_third_vehicle|FOV: third person, vehicle|80,85,90,95,100,105,110,115,120||Width of the view behind a vehicle you are in, in horizontal degrees at 16:9. Game build 1.0.2.1 only.
+picture|fov_first_on_foot|FOV: first person, on foot|80,85,90,95,100,105,110,115,120||Width of the first-person view on foot, in horizontal degrees at 16:9. Game build 1.0.2.1 only.
+picture|fov_first_vehicle|FOV: first person, vehicle|80,85,90,95,100,105,110,115,120||Width of the first-person view in a vehicle, in horizontal degrees at 16:9. Game build 1.0.2.1 only.
+picture|vignette|Vignette|off,on||The darkened corners and edges of the picture. Off removes them. Game build 1.0.2.1 only.
+picture|film_grain|Film grain|off,on||Experimental: the noise over the picture. Off removes it. Not yet confirmed in game. Game build 1.0.2.1 only.
+picture|lens_flares|Lens flares|off,on||Experimental: the flares bright lights and the sun leave on the lens. Off removes them. Not yet confirmed in game. Game build 1.0.2.1 only.
+picture|weather_fix|Weather fix|off,on|LARP_WEATHER_FIX|Experimental: puts right the title's stuck weather. Set once at start. Game build 1.0.2.1 only.
 picture|crowd_density|Crowd density|0%,10%,25%,40%,50%,65%,75%,85%,100%,125%,150%|LARP_CROWD_DENSITY|Scales ambient pedestrian and scenario spawn density live (0% to 150%) to cut CPU AI and draw load. CPU assist sets 65%. Game build 1.0.2.1 only.
 picture|traffic_density|Traffic density|0%,10%,25%,40%,50%,65%,75%,85%,100%,125%,150%|LARP_TRAFFIC_DENSITY|Scales road and parked vehicle spawn density live (0% to 150%) to cut CPU simulation and draw load. CPU assist sets 75%. Game build 1.0.2.1 only.
 picture|scaling_mode|Render scale (title's)|1/1,1/2,2/3,3/4,4/5,5/6,7/8,9/10,11/12,14/15,29/30||The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.
@@ -27,10 +38,8 @@ picture|motion_blur_limit|Motion blur limit|4,8,12,16,24,32||Longest blur, the l
 picture|motion_blur_scale|Motion blur scale|0.25,0.5,0.75,1,1.5,2||Strength of the motion blur, a factor on its length (the title's default is 1).
 picture|gamma|Gamma|0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30||The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).
 picture|sync_interval|Sync interval|1,2,3,4||Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.
-untested|desired_fps|Desired frame rate|30,40,60||A frame rate the title keeps beside the cap; no reader of it was found.
 untested|directional_shadow_quality|Sun shadow quality|low,medium,high,ultra||Quality of the sun's shadows.
 untested|global_illumination_quality|Global illumination quality|low,medium,high,ultra||Quality of the global illumination.
-untested|graphics_quality_preset|Graphics quality preset|0,1,2,3||The title's graphics preset number; no reader of it was found.
 untested|lighting_quality|Lighting quality|low,medium,high,ultra||Quality of the lighting.
 untested|local_shadow_quality|Local shadow quality|low,medium,high,ultra||Quality of the shadows of local lights.
 untested|mirror_quality|Mirror quality|low,medium,high,ultra||Quality of mirror reflections.
@@ -38,7 +47,6 @@ untested|particle_quality|Particle quality|low,medium,high,ultra||Quality of par
 untested|reflection_quality|Reflection quality|low,medium,high,ultra||Quality of reflections.
 untested|subsurface_scatter_quality|Subsurface scattering|low,medium,high,ultra||Quality of subsurface scattering (skin and the like).
 untested|tessellation|Tessellation|low,medium,high,ultra||Tessellation level.
-untested|texture_quality|Texture quality|low,medium,high,ultra||Texture quality; no reader of it was found.
 untested|volumetrics_quality|Volumetrics quality|low,medium,high,ultra||Quality of volumetric effects (fog, light shafts).
 untested|water_quality|Water quality|low,medium,high,ultra||Quality of water.
 untested|async_compute_enabled|Asynchronous compute|off,on||Lets the title run work on its asynchronous compute queue.
@@ -84,7 +92,6 @@ untested|shadow_grass_shadows|Grass shadows|low,medium,high,ultra||Quality of gr
 untested|shadow_long_shadows|Long shadows|off,on||Long shadows.
 untested|shadow_particle_shadows|Particle shadows|off,on||Shadows of particles.
 untested|shadow_soft_shadows|Soft shadows|low,medium,high,ultra||Soft shadows.
-untested|sharpen_intensity|Sharpening strength (adv.)|0,0.25,0.5,0.75,1,1.25,1.5,2||A second sharpening strength, of the advanced part; no reader of it was found.
 untested|ssro_sample_count|Screen-space samples|1,2,4,8||Samples of the screen-space reflection and occlusion.
 untested|transfer_queues_enabled|Transfer queues|off,on||Lets the title use its transfer queues.
 untested|tree_quality|Tree quality|low,medium,high,ultra||Quality of trees.

@@ -63,3 +63,19 @@ realistic range on a good PC**, less in heavy scenes. 120 displayed FPS needs 40
 - Card labels keep **"Up to"**: the number is the ceiling (real cap x multiplier), reached only
   where the CPU holds the real cap. Typical displayed rates in busy scenes are lower (see table).
 - No card promises 90 or 120 FPS any more with auto settings.
+
+## Follow-up (round 8 test 2)
+
+The frame plan (`Get-FpsPlan`) reads the card from `$script:gpu`, which the launcher never set. Every
+card therefore got the AMD auto plan: 3x for Max FPS 90/120 (up to 90 or 120 displayed) in the
+rounds before round 8, and 2x after round 8 made the AMD table 2x. The earlier simulation set that
+variable itself, which is why it showed NVIDIA at 2x while the real launcher did not.
+`$script:gpu` is now set to the detected card, so:
+- RTX 40/50 auto: 2x (real cap 30 or 40, up to 60 or 80 displayed);
+- RTX 20/30 auto: no frame generation (engine docs), as intended;
+- AMD auto: 2x.
+
+Ceilings now match this table: Smoothest / Balanced up to 80 displayed (40 x 2), Best looking up to
+60 (30 x 2), CPU-limited PCs up to 60 (30 x 2 with CPU assist). The values written to
+`settings.ini` (`frame_rate`, `frame_generation`) equal the card text divided by the multiplier.
+3x/4x remain a manual choice in Advanced.

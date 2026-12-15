@@ -134,7 +134,7 @@ The PC present path is **not** a cap: sync interval 0 with tearing allowed, so V
 
 **Max FPS modes (honest numbers: shown = real x N)**
 
-*Round 8:* with **Frame generation = auto** both NVIDIA RTX 40/50 and AMD (RX 9060 XT) now stay at **2x** (real cap 30 or 40, so up to 60 or 80 displayed). Public reports for the RX 9060 XT show about 21-32 real FPS and about 39-60 displayed with 2x, so 90 or 120 displayed is not a realistic target; 3x/4x (MVFG) stay available as a manual choice. The card labels say "Up to" because the real cap is not always held. See `engine/docs/lnwzath-viability-r8.md`.
+*Round 8:* with **Frame generation = auto** both NVIDIA RTX 40/50 and AMD (RX 9060 XT) now stay at **2x** (real cap 30 or 40, so up to 60 or 80 displayed). Public reports for the RX 9060 XT show about 21-32 real FPS and about 39-60 displayed with 2x, so 90 or 120 displayed is not a realistic target; 3x/4x (MVFG) stay available as a manual choice. *Round 8 test 2:* the frame plan read the card from a variable that was never set, so every card, NVIDIA included, got the AMD plan (3x for 90/120 before round 8). It now reads the detected card, so RTX 40/50 use their own 2x plan and RTX 20/30 leave frame generation off with auto. The card labels say "Up to" because the real cap is not always held. See `engine/docs/lnwzath-viability-r8.md`.
 
 | Max FPS | Frame Gen mode (recommended) | Native mode (experimental) |
 |---|---|---|

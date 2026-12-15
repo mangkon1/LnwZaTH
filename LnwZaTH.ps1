@@ -2399,6 +2399,9 @@ if ($Language) { $cfg['language'] = $Language }
 [void](Set-LnwLanguage $cfg['language'])
 $cfg['language'] = Get-LnwLanguage
 $gpu = Get-GpuInfo
+# Round 8 follow-up: Get-FpsPlan reads $script:gpu for the card's frame-generation rules
+# (NVIDIA RTX 40/50 vs RTX 20/30 vs AMD). It was never set, so every card got the AMD plan.
+$script:gpu = $gpu
 $Cpu = Get-CpuInfo
 # First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, RX 9060 XT, 8 GB, low-end).
 if ($firstRun) { $cfg['preset'] = 'auto' }

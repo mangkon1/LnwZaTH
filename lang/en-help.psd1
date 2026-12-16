@@ -151,4 +151,10 @@ You can change this later in Advanced.
     'vendor.short_amd' = 'AMD'
     'vendor.short_common' = 'Other'
     'help.tog.cpu_assist_auto' = 'Less CPU load'
+    'exp.fps_steady' = 'Steady {0} FPS'
+    'an.steady_head' = 'Steadiness (frame times; higher score = steadier):'
+    'an.steady_cols' = 'Run|Avg FPS|1% low|0.1% low|Std ms|p99 ms|F2F ms|Stut/min|Score'
+    'an.steady_none' = 'No frame times found in {0} (a session folder or a CSV with MsBetweenPresents / frame_ms).'
+    'an.steady_note' = 'Stutter = a frame over 2x the median. F2F = average change between consecutive frames. Score 0-100: 50 for 1% low vs average, 30 for spread, 20 for stutters. Measure both runs with the same tool and the same scene.'
+    'an.steady_old' = '(This session was logged by an older engine: no spread or stutter figures; score not available.)'
 }

@@ -7,9 +7,17 @@
     .\LnwZaTH-Analyze.ps1                 # the newest session
     .\LnwZaTH-Analyze.ps1 -Session <dir>  # a given session
     .\LnwZaTH.cmd -Analyze                # same as the first, from the launcher
+
+  Steadiness (round 9): average FPS, 1% / 0.1% low, frame-time spread (std) and p99, stutters
+  (frames over 2x the median) and a 0-100 stability score, for an A/B of two runs:
+    .\LnwZaTH-Analyze.ps1 -Compare <dir|csv>              # newest session vs another
+    .\LnwZaTH-Analyze.ps1 -FrameTimes a.csv -Compare b.csv # two frame-time captures
+  A <csv> is a frame-time capture (PresentMon / CapFrameX: MsBetweenPresents; or a column named
+  frame_ms / FrameTime / msBetweenPresents). Measure both runs with the same tool for a fair A/B.
 #>
 [CmdletBinding()]
-param([string]$Session, [int]$SkipSeconds = 30, [ValidateSet('', 'th', 'en')] [string]$Language = '')
+param([string]$Session, [int]$SkipSeconds = 30, [ValidateSet('', 'th', 'en')] [string]$Language = '',
+    [string]$FrameTimes = '', [string]$Compare = '')
 . (Join-Path $PSScriptRoot 'lang\LnwZaTH-Lang.ps1')
 # Language: -Language, else language= in LnwZaTH.ini, else Thai on a Thai Windows.
 $langWanted = $Language
@@ -23,6 +31,88 @@ if (-not $langWanted) {
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
+
+# ---------------- steadiness (round 9): same formulas as the engine's summary.json (perflog.rs)
+# Stability score 0..100: 50 points for 1% low / average, 30 for frame-time spread (std / mean;
+# 0.5 or more scores 0), 20 for stutters a minute (30 or more scores 0).
+function Get-StabilityScore([double]$avgFps, [double]$low1, [double]$meanMs, [double]$stdMs, [double]$perMin) {
+    if ($avgFps -le 0 -or $meanMs -le 0) { return 0.0 }
+    $c = { param($x) [math]::Max(0.0, [math]::Min(1.0, $x)) }
+    $lows = & $c ($low1 / $avgFps); $spread = & $c (1.0 - ($stdMs / $meanMs) / 0.5); $stut = & $c (1.0 - $perMin / 30.0)
+    return [math]::Round(100.0 * (0.5 * $lows + 0.3 * $spread + 0.2 * $stut), 0)
+}
+# From a list of frame times (ms).
+function Get-Steadiness([double[]]$ms, [string]$label) {
+    $a = @($ms | Where-Object { $_ -gt 0 -and $_ -lt 5000 })
+    if ($a.Count -lt 10) { return $null }
+    $n = $a.Count; $sum = 0.0; $sq = 0.0; $d = 0.0
+    for ($i = 0; $i -lt $n; $i++) { $sum += $a[$i]; $sq += $a[$i] * $a[$i]; if ($i -gt 0) { $d += [math]::Abs($a[$i] - $a[$i - 1]) } }
+    $mean = $sum / $n; $std = [math]::Sqrt([math]::Max(0.0, $sq / $n - $mean * $mean))
+    $sorted = [double[]]($a | Sort-Object)
+    $median = $sorted[[math]::Floor($n / 2)]
+    $p99 = $sorted[[math]::Min($n - 1, [math]::Ceiling($n * 0.99) - 1)]
+    $slow = { param($share) $k = [math]::Max(1, [math]::Ceiling($n * $share)); $t = 0.0; for ($i = $n - $k; $i -lt $n; $i++) { $t += $sorted[$i] }; 1000.0 / ($t / $k) }
+    $stutters = @($a | Where-Object { $_ -gt 2 * $median }).Count
+    $minutes = [math]::Max(1.0 / 60, $sum / 60000.0)
+    $avgFps = 1000.0 / $mean; $low1 = & $slow 0.01; $low01 = & $slow 0.001
+    return [pscustomobject]@{
+        label = $label; frames = $n; avg_fps = $avgFps; low_1pct_fps = $low1; low_01pct_fps = $low01
+        mean_ms = $mean; std_ms = $std; p99_ms = $p99; f2f_ms = ($d / [math]::Max(1, $n - 1)); stutters = $stutters
+        stutters_per_min = ($stutters / $minutes); score = (Get-StabilityScore $avgFps $low1 $mean $std ($stutters / $minutes))
+    }
+}
+# A frame-time capture (CSV): the first column of known name.
+function Read-FrameTimes([string]$file) {
+    $rows = @(Import-Csv -LiteralPath $file)
+    if ($rows.Count -eq 0) { return @() }
+    $col = $null
+    foreach ($c in @('MsBetweenPresents', 'msBetweenPresents', 'MsBetweenDisplayChange', 'FrameTime', 'frame_ms', 'frametime', 'ms')) { if ($rows[0].PSObject.Properties.Name -contains $c) { $col = $c; break } }
+    if (-not $col) { return @() }
+    $nf = [Globalization.CultureInfo]::InvariantCulture
+    return [double[]]@($rows | ForEach-Object { $d = 0.0; if ([double]::TryParse([string]$_.$col, [Globalization.NumberStyles]::Float, $nf, [ref]$d)) { $d } else { 0.0 } })
+}
+# From a session folder: the engine's summary.json (exact, every real frame) when it has the
+# steadiness block, else what the per-second CSV allows (no std / stutters: older engine).
+function Get-SessionSteadiness([string]$dir) {
+    $sf = Join-Path $dir 'summary.json'
+    if (-not (Test-Path -LiteralPath $sf)) { return $null }
+    try { $j = Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json } catch { return $null }
+    $st = $j.steadiness
+    $o = [pscustomobject]@{
+        label = (Split-Path -Leaf $dir); frames = [double]$j.frames; avg_fps = [double]$j.avg_fps; low_1pct_fps = [double]$j.low_1pct_fps; low_01pct_fps = [double]$j.low_01pct_fps
+        mean_ms = [double]::NaN; std_ms = [double]::NaN; p99_ms = [double]$j.frame_ms.p99; f2f_ms = [double]::NaN; stutters = [double]::NaN; stutters_per_min = [double]::NaN; score = [double]::NaN
+    }
+    if ($st) {
+        $o.mean_ms = [double]$st.frame_ms_mean; $o.std_ms = [double]$st.frame_ms_std; $o.f2f_ms = [double]$st.frame_to_frame_ms
+        $o.stutters = [double]$st.stutters; $o.stutters_per_min = [double]$st.stutters_per_min; $o.score = [double]$st.stability_score
+    }
+    return $o
+}
+function Get-AnySteadiness([string]$path) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return $null }
+    if ((Get-Item -LiteralPath $path).PSIsContainer) { return (Get-SessionSteadiness $path) }
+    return (Get-Steadiness (Read-FrameTimes $path) (Split-Path -Leaf $path))
+}
+function Format-SteadyTable($list) {
+    $nf = [Globalization.CultureInfo]::InvariantCulture
+    $f = { param($x, $d) if ($null -eq $x -or [double]::IsNaN([double]$x)) { '-' } else { ([double]$x).ToString("F$d", $nf) } }
+    $lines = @((T 'an.steady_head'))
+    $lines += ('{0,-28} {1,8} {2,8} {3,8} {4,8} {5,8} {6,8} {7,8} {8,6}' -f (T 'an.steady_cols').Split('|'))
+    foreach ($o in $list) {
+        if (-not $o) { continue }
+        $lab = [string]$o.label; if ($lab.Length -gt 28) { $lab = $lab.Substring(0, 28) }
+        $lines += ('{0,-28} {1,8} {2,8} {3,8} {4,8} {5,8} {6,8} {7,8} {8,6}' -f $lab, (& $f $o.avg_fps 1), (& $f $o.low_1pct_fps 1), (& $f $o.low_01pct_fps 1), (& $f $o.std_ms 2), (& $f $o.p99_ms 1), (& $f $o.f2f_ms 2), (& $f $o.stutters_per_min 1), (& $f $o.score 0))
+    }
+    return $lines
+}
+
+# A/B of two frame-time captures (or a capture and a session), no session report.
+if ($FrameTimes) {
+    $a = Get-AnySteadiness $FrameTimes
+    if (-not $a) { return @((T 'an.steady_none' $FrameTimes)) }
+    $list = @($a); if ($Compare) { $b = Get-AnySteadiness $Compare; if ($b) { $list += $b } else { return @((T 'an.steady_none' $Compare)) } }
+    return @((Format-SteadyTable $list) + '' + (T 'an.steady_note'))
+}
 if (-not $Session) {
     $perf = Join-Path $Root 'logs\perf'
     if (Test-Path -LiteralPath $perf) {
@@ -119,6 +209,16 @@ Say (T 'an.frame' (F $avgMs 2), (F $p99 2), (F $cpu 2), (F $gpu 2), (F $busy 0))
 Say (T 'an.draws' (F $draws 0), (F $drawsPeak 0))
 Say (T 'an.vram' (F $vramPeak 0), (F $budget 0), $overSec, (F $vramCreep 0), $(if ($vramRising) { T 'an.climbing' } else { '' }))
 Say (T 'an.hitches' $hitches, (F ($hitches / $minutes)), $compileHitches, $compSec)
+# Round 9: steadiness of this session (and the A/B run when -Compare is given).
+$steady = Get-SessionSteadiness $Session
+if ($steady) {
+    $steadyList = @($steady)
+    if ($Compare) { $cmp = Get-AnySteadiness $Compare; if ($cmp) { $steadyList += $cmp } else { Say (T 'an.steady_none' $Compare) } }
+    Say ''
+    foreach ($l in (Format-SteadyTable $steadyList)) { Say $l }
+    if ([double]::IsNaN([double]$steady.score)) { Say (T 'an.steady_old') }
+    Say ''
+}
 Say (T 'an.limited' (F (100 * $capped / $n) 0), (F (100 * $gpuBound / $n) 0), (F (100 * $cpuBound / $n) 0))
 if ($heavy.Count -gt 0) {
     Say (T 'an.heavy' $heavy.Count, (F (Avg ($heavy | ForEach-Object { $_.fps }))), (F (Avg ($heavy | ForEach-Object { $_.cpu })) 2))
@@ -206,6 +306,13 @@ $json = [ordered]@{
     vram_peak_mb = $(if ($vramPeak -gt 0) { [math]::Round($vramPeak) } else { $null }); vram_budget_mb = $(if ($budget -gt 0) { [math]::Round($budget) } else { $null })
     vram_creep_mb = $(if ([double]::IsNaN($vramCreep)) { $null } else { [math]::Round($vramCreep) }); vram_rising = $vramRising; vram_near_full = [bool]$vramNearFull
     vram_advice = $vramAdvice
+    # Round 9: steadiness (Get-SteadyBase in the launcher reads real_fps_p5 and stutters_per_min).
+    real_fps_p5 = [math]::Round($fpsLow, 1)
+    low_01pct_fps = $(if ($steady) { [math]::Round([double]$steady.low_01pct_fps, 1) } else { $null })
+    frame_ms_std = $(if ($steady -and -not [double]::IsNaN([double]$steady.std_ms)) { [math]::Round([double]$steady.std_ms, 2) } else { $null })
+    frame_ms_p99 = $(if ($steady) { [math]::Round([double]$steady.p99_ms, 1) } else { $null })
+    stutters_per_min = $(if ($steady -and -not [double]::IsNaN([double]$steady.stutters_per_min)) { [math]::Round([double]$steady.stutters_per_min, 1) } else { $null })
+    stability_score = $(if ($steady -and -not [double]::IsNaN([double]$steady.score)) { [double]$steady.score } else { $null })
 }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.json'), ($json | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) } catch { }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.txt'), (($out -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch { }

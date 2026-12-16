@@ -249,15 +249,15 @@ pub(crate) extern "system" fn wait(
         std::thread::sleep(limit);
         TIMEOUT
     } else {
-        std::thread::sleep(wait);
+        // LnwZaTH: high-resolution timer + spin tail with LARP_PRECISE_PACING=1 (crate::pacing).
+        crate::pacing::sleep(wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
         if even {
             // The begin kept on the even schedule when on time (the sleep's few hundred
             // microseconds over do not add up), moved to now when late.
             let now = Instant::now();
             let mut begun = LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
-            let target = begun.map_or(now, |b| b + clock_interval());
-            *begun = Some(if now.saturating_duration_since(target) < Duration::from_millis(2) { target } else { now });
+            *begun = Some(crate::pacing::next_begin(*begun, now, clock_interval(), Duration::from_millis(2)));
         }
         S_OK
     };

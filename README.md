@@ -151,6 +151,16 @@ The PC present path is **not** a cap: sync interval 0 with tearing allowed, so V
 - **Lift 30 FPS scenes** (`LARP_FRAME_RATE_ALL=1`, Native only, experimental) also lifts the scenes the game paces at 30.
 - Use a FreeSync monitor with at least the target refresh rate. Above the monitor's refresh, extra frames tear or aren't shown.
 
+## Steady FPS (round 9)
+
+LnwZaTH aims for **steady** frame times at the same picture rather than a higher peak:
+
+- **Steady frame lock** (quick toggle, on): even frame pacing plus a precise frame wait in the engine (high-resolution timer and a short spin, `LARP_PRECISE_PACING`), so frames begin on time.
+- **Caps the PC holds**: auto frame generation starts at 30 real FPS x 2 = 60 shown. It moves to 40 x 2 = 80 only after a logged session showed 40 held in its slow seconds. The shown rate never goes above the screen's refresh, and on screens under 100 Hz it divides it. Advanced, frame generation 2x still picks 40 x 2 by hand.
+- **Numbers to compare**: the analyzer reports average FPS, 1% and 0.1% lows, frame-time std and p99, stutters (frames over 2x the median) and a 0-100 stability score. A/B two runs: `LnwZaTH-Analyze.ps1 -Compare <session or PresentMon csv>`, or two captures: `-FrameTimes a.csv -Compare b.csv`.
+
+Details, the audit and what is measured or not: `engine/docs/lnwzath-steady-r9.md`.
+
 ## Performance log and analyzer
 
 Turn on **Performance log** in the launcher (on by default, *Light*), play, then press **Analyze last session** (or run `LnwZaTH.cmd -Analyze`).
@@ -165,7 +175,7 @@ logs\perf\20261209_213000_rx9060xt16-quality\
 logs\crash\         crash bundles (zip-logs) and the console log of the run that crashed
 ```
 
-`perf.csv` columns: `t_s, frames, fps, shown_fps, avg_ms, p99_ms, max_ms, hitches, cpu_ms` (CPU preparing), `gpu_wait_ms, gpu_busy_pct, vram_used_mb, vram_target_mb, vram_budget_mb, over_target_looks` (stream-budget hits), `pipelines_waiting` (shaders compiling), `draws, dropped_draws, fg_x`.
+`perf.csv` columns: `t_s, frames, fps, shown_fps, avg_ms, p99_ms, max_ms, hitches, cpu_ms` (CPU preparing), `gpu_wait_ms, gpu_busy_pct, vram_used_mb, vram_target_mb, vram_budget_mb, over_target_looks` (stream-budget hits), `pipelines_waiting` (shaders compiling), `draws, dropped_draws, fg_x, std_ms, stutters` (round 9).
 
 Low overhead by design: the engine notes each frame's time in memory and writes one row a second from its own thread, buffered (flush every 5 s, summary every 30 s and on a device removal). No per-frame disk writes, the CSV is capped at 16 MB, and only the last `perf_log_keep` sessions (10) are kept. *Detailed* adds per-pass GPU times to `console.log` every 5 s (`LARP_CARD_TIMES=1`), which costs a little more.
 

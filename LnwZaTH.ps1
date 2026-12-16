@@ -119,6 +119,7 @@ $IniKeys = [ordered]@{
     kept_mips_mb = '256'; ownerless_views = '1048576'; disk_check = '1'
     language = ''; nv_heap_check = '1'; experience = ''
     gpu_vendor = ''   # round 8: nvidia | amd | common (asked once); empty = not asked yet
+    precise_pacing = '1'   # round 9: with even_pacing, the engine's precise frame wait (LARP_PRECISE_PACING)
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -153,7 +154,7 @@ function Read-Ini {
     if ($map['cpu_priority'] -notin @('normal', 'abovenormal', 'high')) { $map['cpu_priority'] = 'normal' }
     if ($map['cpu_cores'] -notin $CoreModes) { $map['cpu_cores'] = 'auto' }
     if ($map['play_workers'] -notin $PlayWorkerChoices) { $map['play_workers'] = 'auto' }
-    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
+    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check', 'precise_pacing')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
     if ($map['kept_mips_mb'] -notmatch '^(\d+|default)$') { $map['kept_mips_mb'] = '256' }
     if ($map['ownerless_views'] -notmatch '^(\d+|default)$') { $map['ownerless_views'] = '1048576' }
     if ($map['stream_budget'] -notmatch '^(\d+|auto|default)?$') { $map['stream_budget'] = '' }
@@ -181,6 +182,22 @@ function Save-Ini($cfg) {
 #     for 30/60 on console, so physics/animation may misbehave above 60.
 function Get-Base([double]$want) {
     $b = $BaseSteps[0]; foreach ($x in $BaseSteps) { if ($x -le $want) { $b = $x } }; return $b
+}
+# Round 9 (steady FPS first): the real cap auto frame generation sits on is the one this PC
+# HOLDS, not its peak. 30 unless the last analysed session ran at a cap of 40 or more and its slow
+# seconds (5th percentile of real FPS) still kept ~40 with few stutters. The shown rate (cap x
+# multiplier) must also fit the screen: never above the refresh rate, and on a screen under 100 Hz
+# (often fixed refresh, no VRR) a whole divisor of it, so every picture stays on screen equally long.
+# A higher cap stays one click away: Advanced, frame generation 2x (the plan then takes 40 x 2).
+function Get-SteadyBase([double]$want, [int]$mult, [int]$hz) {
+    if ($mult -lt 1) { $mult = 1 }
+    if ($hz -le 0) { $hz = 60 }
+    $base = 30
+    $v = Get-LastVerdict
+    if ($v -and $null -ne $v.real_fps_p5 -and [double]$v.real_fps_p5 -ge 38 -and ($null -eq $v.stutters_per_min -or [double]$v.stutters_per_min -le 6)) { $base = 40 }
+    $shown = $base * $mult
+    if ($base -gt 30 -and ($shown -gt $want -or $shown -gt $hz -or ($hz -lt 100 -and ($hz % $shown) -ne 0))) { $base = 30 }
+    return $base
 }
 # Frame generators by card (round 6):
 #  NVIDIA RTX 40 / 50 : DLSS frame generation for 2x when bin\dlss has nvngx_dlssg.dll, else FSR FG.
@@ -241,6 +258,11 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
             $pick = $auto[$maxFps]
         }
         $m = $pick[1]
+        # Round 9: the 40-real-FPS rows of the auto tables become "what this PC holds" (Get-SteadyBase).
+        if ($pick[1] -ge 2 -and $pick[0] -eq 40) {
+            $hz0 = if ($g0 -and $g0.RefreshHz -gt 0) { [int]$g0.RefreshHz } else { 60 }
+            $pick = @((Get-SteadyBase $max $pick[1] $hz0), $pick[1])
+        }
     }
     if ($m -gt 1 -and (& $capTwo (& $genFor $m))) { $m = 2 }
     if ($m -le 1) {
@@ -353,7 +375,9 @@ function Get-CpuAssist($cfg, $cpu, $gpu) {
     }
     # The real cap the CPU holds: 40 when the last session's real FPS kept ~40, 60 at ~60, else 30.
     $r.Base = 30
-    if ($v -and $v.real_fps) { foreach ($b in @(40, 60)) { if ([double]$v.real_fps -ge 0.95 * $b) { $r.Base = $b } } }
+    # Round 9: the slow seconds (real_fps_p5) when the analysis has them, so the cap is one it holds.
+    $held = if ($v -and $null -ne $v.real_fps_p5) { [double]$v.real_fps_p5 } elseif ($v -and $v.real_fps) { [double]$v.real_fps } else { $null }
+    if ($null -ne $held) { foreach ($b in @(40, 60)) { if ($held -ge 0.95 * $b) { $r.Base = $b } } }
     elseif ($cpu.Threads -ge 8 -and $why -notcontains 'old_gen') { $r.Base = 40 }
     return $r
 }
@@ -812,7 +836,12 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         $envs['LARP_FRAME_GENERATION'] = $plan.FrameGen; $envs['LARP_ANTILAG2'] = if ($antilag -eq 'on') { '1' } else { '0' }
         if ($plan.FrameGen -ne 'off') { $envs['LARP_FRAME_GENERATOR'] = $plan.Generator }
     }
-    if ($cfg['even_pacing'] -eq '1') { $envs['LARP_EVEN_PACING'] = '1' }
+    if ($cfg['even_pacing'] -eq '1') {
+        $envs['LARP_EVEN_PACING'] = '1'
+        # Round 9: steady frame lock. The engine's frame wait on a high-resolution timer plus a short
+        # spin, so frames begin on time to well under a millisecond (precise_pacing=0 turns it off).
+        if ($cfg['precise_pacing'] -ne '0') { $envs['LARP_PRECISE_PACING'] = '1' }
+    }
     if ($cfg['skip_intro'] -eq '1') { $envs['LARP_SKIP_INTRO'] = '1' }
     if ($plan.HighModes) { $envs['LARP_HIGH_REFRESH_MODES'] = '1' }
     if ($cfg['lift_30fps'] -eq '1' -and [int]$plan.FrameRate -gt 60) { $envs['LARP_FRAME_RATE_ALL'] = '1' }
@@ -970,7 +999,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         cpu_class = $(Get-CpuClassText $Cpu); p_cores = $Cpu.PCores; e_cores = $Cpu.ECores; larp_cores = $envs['LARP_CORES']; play_workers = $envs['LARP_PLAY_WORKERS']
         background_cores = $envs['LARP_BACKGROUND_CORES']; present_queue = $cfg['present_queue']; card_times = $envs['LARP_CARD_TIMES']
         settings_written = @($managed.Write.Keys); settings_kept = $managed.Kept
-        even_pacing = $cfg['even_pacing']; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
+        even_pacing = $cfg['even_pacing']; precise_pacing = $envs['LARP_PRECISE_PACING']; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
         perf_log = $cfg['perf_log']; plan = $plan.Summary
     }
     $launchFile = if ($session) { Join-Path $session 'launch.json' } else { $null }
@@ -1335,7 +1364,8 @@ function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
     $upsText = "$upsName " + [string]$p.Scale
     $upsRank = $lvl
     $total = [int]$plan.FrameRate * [math]::Max(1, [int]$plan.Multiplier)
-    $fps = if ($plan.Multiplier -gt 1) { T 'exp.fps_upto' $total } else { T 'exp.fps' $plan.FrameRate }
+    # Round 9: with the steady frame lock (even pacing) the card says the rate is held, not a peak.
+    $fps = if ($c['even_pacing'] -eq '1') { T 'exp.fps_steady' $total } elseif ($plan.Multiplier -gt 1) { T 'exp.fps_upto' $total } else { T 'exp.fps' $plan.FrameRate }
     $fgText = if ($plan.Multiplier -gt 1) { T 'exp.fg_on' ([string]$plan.Multiplier) } else { T 'exp.fg_off' }
     $res = if ($c['resolution'] -eq '4k') { '4K' } else { $c['resolution'] }
     $dot = [string][char]0x00B7

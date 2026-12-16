@@ -2576,6 +2576,9 @@ fn set_own_thread_priority(normal: bool) -> bool {
         GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
     };
     let priority = if normal { THREAD_PRIORITY_NORMAL } else { THREAD_PRIORITY_BELOW_NORMAL };
+    // LnwZaTH round 10 (`LARP_THREAD_QOS=1`, hybrid CPUs): EcoQoS while below normal in
+    // play, none when raised (a draw waits for it) or held at the menu.
+    crate::qos::background(!normal);
     // SAFETY: a plain call on our own thread's pseudo handle.
     unsafe { SetThreadPriority(GetCurrentThread(), priority) != 0 }
 }
@@ -2584,7 +2587,8 @@ fn set_own_thread_priority(normal: bool) -> bool {
 fn register_worker(i: usize) {
     use windows_sys::Win32::Foundation::{DuplicateHandle, HANDLE};
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_LIMITED_INFORMATION,
+        GetCurrentProcess, GetCurrentThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_INFORMATION,
+        THREAD_SET_LIMITED_INFORMATION,
     };
     let Some(slot) = WORKER_HANDLES.get(i) else { return };
     let mut handle: HANDLE = std::ptr::null_mut();
@@ -2596,7 +2600,8 @@ fn register_worker(i: usize) {
             GetCurrentThread(),
             GetCurrentProcess(),
             &mut handle,
-            THREAD_SET_LIMITED_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION,
+            // (THREAD_SET_INFORMATION: LnwZaTH round 10 clears a raised worker's EcoQoS.)
+            THREAD_SET_LIMITED_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION | THREAD_SET_INFORMATION,
             0,
             0,
         )
@@ -2722,6 +2727,7 @@ fn boost_maker(p: &Pending) {
         handle != 0
             && unsafe {
                 use windows_sys::Win32::System::Threading::{SetThreadPriority, THREAD_PRIORITY_NORMAL};
+                crate::qos::raise_handle(handle as windows_sys::Win32::Foundation::HANDLE);
                 SetThreadPriority(handle as windows_sys::Win32::Foundation::HANDLE, THREAD_PRIORITY_NORMAL) != 0
             }
     });

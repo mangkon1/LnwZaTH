@@ -287,6 +287,10 @@ fn parse_mode(value: Option<&std::ffi::OsStr>) -> Mode {
 /// bound to, and has the layer's frame threads bound as they start. Called
 /// once, before any title code runs.
 pub fn start() {
+    // LnwZaTH round 10: thread QoS (`LARP_THREAD_QOS=1`, `larp_gpu::qos`): whether the host's
+    // cores are of more than one class, then the process's own EcoQoS off.
+    larp_gpu::qos::set_hybrid(classed_cores().is_ok_and(|cores| slower_class_mask(&cores) != 0));
+    larp_gpu::qos::process_start();
     if efficient_cores().is_some() {
         larp_gpu::pipeline::on_worker_place(background_thread);
     }
@@ -411,6 +415,16 @@ thread_local! {
 /// [`background_thread`] for a DirectStorage worker at a request, when the title went into
 /// play or back to its hold since its last one.
 pub fn background_job() {
+    // LnwZaTH round 10: EcoQoS in play on a hybrid CPU (`LARP_THREAD_QOS=1`).
+    if larp_gpu::qos::on() && larp_gpu::qos::hybrid() {
+        thread_local! { static QOS_PLACED: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
+        let in_play = !larp_gpu::pipeline::holding_input();
+        let now = if in_play { 2 } else { 1 };
+        if QOS_PLACED.get() != now {
+            QOS_PLACED.set(now);
+            larp_gpu::qos::background(in_play);
+        }
+    }
     if efficient_cores().is_none() {
         return;
     }
@@ -456,6 +470,7 @@ fn current_thread() -> *mut c_void {
 /// Binds the calling thread, one that runs title code, where the title's
 /// threads run (the module's text). Called first by such a thread.
 pub fn title_thread() {
+    larp_gpu::qos::hot_thread();
     bind(current_thread(), Side::Title);
 }
 
@@ -500,12 +515,15 @@ pub extern "system" fn CreateThread(
 ) -> *mut c_void {
     let create = host!("kernel32.dll", "CreateThread": extern "system" fn(*const c_void, usize, *const c_void, *mut c_void, u32, *mut u32) -> *mut c_void);
     if bound_to().is_none() {
-        return create(attributes, stack, start, parameter, flags, id);
+        let thread = create(attributes, stack, start, parameter, flags, id);
+        larp_gpu::qos::hot_thread_handle(thread);
+        return thread;
     }
     let thread = create(attributes, stack, start, parameter, flags | CREATE_SUSPENDED, id);
     if thread.is_null() {
         return thread;
     }
+    larp_gpu::qos::hot_thread_handle(thread);
     bind(thread, Side::Title);
     if flags & CREATE_SUSPENDED == 0 {
         host!("kernel32.dll", "ResumeThread": extern "system" fn(*mut c_void) -> u32)(thread);

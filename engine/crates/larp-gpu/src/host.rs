@@ -2423,6 +2423,8 @@ pub fn on_frame_thread(start: fn()) {
 /// threads (pipeline compiles, writers, watchers, the window) do not call
 /// it.
 pub(crate) fn frame_thread() {
+    // LnwZaTH round 10: EcoQoS off for the layer's frame threads (`LARP_THREAD_QOS=1`).
+    crate::qos::hot_thread();
     if let Some(start) = ON_FRAME_THREAD.get() {
         start();
     }

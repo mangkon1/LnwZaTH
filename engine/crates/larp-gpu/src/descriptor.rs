@@ -932,6 +932,7 @@ impl Views {
         self.index.remove(&view);
         self.list[i as usize].1 = ((generation + 1) & GENERATIONS).max(1);
         self.free.push(i);
+        view_cache::bump();
     }
 
     fn entry_made(&mut self, view: View) -> [u32; 2] {
@@ -987,7 +988,98 @@ fn words_for(view: View) -> [u32; 2] {
         }
         _ => {}
     }
+    if view_cache::on() && view_cache::cacheable(&view) {
+        return view_cache::words(view, |v| VIEWS.lock().unwrap_or_else(|e| e.into_inner()).entry(v));
+    }
     VIEWS.lock().unwrap_or_else(|e| e.into_inner()).entry(view)
+}
+
+/// LnwZaTH round 10: a per-thread cache of table entries (`LARP_VIEW_CACHE=1`).
+///
+/// [`words_for`] takes [`VIEWS`]' global lock for every view of a resource
+/// object and every sampler, from every thread that writes descriptors. The
+/// answer for a view only changes when its entry is taken out of the table
+/// ([`forget`] of one of its resources, [`Views::free_ownerless`]); both
+/// bump [`EPOCH`] under the lock, after the entry's generation changed. A
+/// thread keeps the words it was given per view and drops them all when it
+/// sees another epoch, so a hit returns exactly what the table holds for
+/// the view: the words of a lookup made under the lock no later than the
+/// epoch load, which is all a locked lookup promises too (another thread may
+/// take the entry out the moment the lock is let go; the generation in the
+/// record then reads as no view, the same either way). Views without a
+/// resource (constant buffers, placed memory that did not fit a record) are
+/// not kept: their entries are capped and freed all the time. At most
+/// [`view_cache::MOST`] views per thread.
+mod view_cache {
+    use super::View;
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+
+    pub(super) const MOST: usize = 8192;
+    pub(super) static EPOCH: AtomicU64 = AtomicU64::new(0);
+    static MODE: AtomicU8 = AtomicU8::new(0);
+
+    pub(super) fn on() -> bool {
+        match MODE.load(Ordering::Relaxed) {
+            1 => false,
+            2 => true,
+            _ => {
+                let on = std::env::var("LARP_VIEW_CACHE").is_ok_and(|v| v.trim() == "1");
+                MODE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
+                if on {
+                    tracing::info!("views: per-thread entry cache on (LARP_VIEW_CACHE=1)");
+                }
+                on
+            }
+        }
+    }
+
+    /// Views of resource objects and samplers: entries freed only by [`super::forget`].
+    pub(super) fn cacheable(view: &View) -> bool {
+        matches!(view, View::Shader(..) | View::Unordered(..) | View::Sampler(..) | View::ConsoleSampler(..))
+    }
+
+    /// Bumped under [`super::VIEWS`]' lock whenever an entry leaves the table.
+    pub(super) fn bump() {
+        EPOCH.fetch_add(1, Ordering::Release);
+    }
+
+    thread_local! {
+        static CACHE: RefCell<(u64, BTreeMap<View, [u32; 2]>)> = const { RefCell::new((0, BTreeMap::new())) };
+    }
+
+    pub(super) fn words(view: View, lookup: impl FnOnce(View) -> [u32; 2]) -> [u32; 2] {
+        let epoch = EPOCH.load(Ordering::Acquire);
+        let hit = CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.0 != epoch {
+                c.1.clear();
+                c.0 = epoch;
+            }
+            c.1.get(&view).copied()
+        });
+        if let Some(words) = hit {
+            return words;
+        }
+        let words = lookup(view.clone());
+        CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            // Kept only if no entry left the table since the epoch was read before the lookup.
+            if c.0 == epoch && EPOCH.load(Ordering::Acquire) == epoch {
+                if c.1.len() >= MOST {
+                    c.1.clear();
+                }
+                c.1.insert(view, words);
+            }
+        });
+        words
+    }
+
+    #[cfg(test)]
+    pub(super) fn clear_for_test() {
+        CACHE.with(|c| c.borrow_mut().1.clear());
+    }
 }
 
 /// For the memory line: the distinct views kept ([`Views`]), those of them
@@ -1466,6 +1558,7 @@ pub(crate) fn forget(resource: usize) {
         views.index.remove(&view);
         // (Below the bits that say a record is no table entry.)
         views.list[i as usize].1 = ((generation + 1) & GENERATIONS).max(1);
+        view_cache::bump();
         // The view's other resource (a counter) keeps a stale entry, which
         // `forget` of that resource skips.
         views.free.push(i);
@@ -1932,6 +2025,35 @@ static FUNCTIONS: Table<24> = {
 #[cfg(test)]
 mod tests {
     use super::{SHAPES, due, fill_text, normalize_placed_desc, shape_of};
+
+    #[test]
+    fn view_cache_hits_until_an_entry_leaves_the_table() {
+        use super::{View, view_cache};
+        use std::sync::atomic::Ordering;
+        view_cache::clear_for_test();
+        let view = View::Shader(0x7777_0000_0040, Some([7; 10]));
+        let calls = std::cell::Cell::new(0u32);
+        let table = std::cell::Cell::new([5u32, 1]);
+        let look = |_: View| {
+            calls.set(calls.get() + 1);
+            table.get()
+        };
+        let before = view_cache::EPOCH.load(Ordering::Acquire);
+        assert_eq!(view_cache::words(view.clone(), look), [5, 1]);
+        assert_eq!(view_cache::words(view.clone(), look), [5, 1]);
+        // (Other tests may take entries out meanwhile: then the second was a miss too.)
+        if view_cache::EPOCH.load(Ordering::Acquire) == before {
+            assert_eq!(calls.get(), 1, "the second lookup is a hit");
+        }
+        // The entry leaves the table (its generation moves on): the cached words go.
+        table.set([5, 2]);
+        view_cache::bump();
+        let n = calls.get();
+        assert_eq!(view_cache::words(view.clone(), look), [5, 2]);
+        assert_eq!(calls.get(), n + 1, "after an entry left, the table is asked again");
+        assert!(view_cache::cacheable(&view));
+        assert!(!view_cache::cacheable(&View::Constant(0x1000, 256)));
+    }
 
     #[test]
     fn fill_line_is_due_once_per_interval() {

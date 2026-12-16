@@ -296,7 +296,22 @@ $top = ($shares.GetEnumerator() | Sort-Object Value -Descending | Select-Object 
 $verdict = if ($top.Value -lt 50) { 'mixed' } else { $top.Key }
 $verdictText = T ('verdict.' + $verdict)
 $limitedPrefix = ((T 'an.limited' '0', '0', '0') -split '0')[0]
-for ($i = 0; $i -lt $out.Count; $i++) { if ($limitedPrefix -and $out[$i].StartsWith($limitedPrefix)) { $out.Insert($i + 1, (T 'verdict.prefix' $verdictText).ToUpperInvariant()); break } }
+# Round 10: bottleneck and what the launcher does with spare GPU next launch (gpu_headroom):
+# up = CPU-bound or at the cap with the GPU under 70% busy, VRAM fine, few stutters; down = GPU-bound,
+# the GPU over 92% busy or VRAM tight; hold otherwise (Update-HeadroomStep mirrors this).
+$stut = if ($steady -and -not [double]::IsNaN([double]$steady.stutters_per_min)) { [double]$steady.stutters_per_min } else { 0 }
+$vramTight = [bool]($vramRising -or $vramNearFull)
+$hasBusy = -not [double]::IsNaN($busy)
+$headroom = if ($verdict -eq 'gpu' -or ($hasBusy -and $busy -ge 92) -or $vramTight) { 'down' }
+    elseif ($verdict -in 'cpu', 'cap' -and $hasBusy -and $busy -lt 70 -and $stut -le 10) { 'up' } else { 'hold' }
+$bnKey = switch ($verdict) {
+    'cpu' { if ($headroom -eq 'up') { 'an.bn_cpu' } else { 'an.bn_cpu_busy' } }
+    'cap' { if ($headroom -eq 'up') { 'an.bn_cap' } else { 'an.bn_cap_busy' } }
+    'gpu' { 'an.bn_gpu' }
+    default { 'an.bn_mixed' }
+}
+$bnText = T $bnKey
+for ($i = 0; $i -lt $out.Count; $i++) { if ($limitedPrefix -and $out[$i].StartsWith($limitedPrefix)) { $out.Insert($i + 1, (T 'verdict.prefix' $verdictText).ToUpperInvariant()); $out.Insert($i + 2, $bnText); break } }
 $json = [ordered]@{
     schema = 'lnwzath-analysis-1'; session = $name; verdict = $verdict; verdict_text = $verdictText
     cap_pct = [math]::Round($shares.cap); gpu_pct = [math]::Round($shares.gpu); cpu_pct = [math]::Round($shares.cpu)
@@ -313,6 +328,8 @@ $json = [ordered]@{
     frame_ms_p99 = $(if ($steady) { [math]::Round([double]$steady.p99_ms, 1) } else { $null })
     stutters_per_min = $(if ($steady -and -not [double]::IsNaN([double]$steady.stutters_per_min)) { [math]::Round([double]$steady.stutters_per_min, 1) } else { $null })
     stability_score = $(if ($steady -and -not [double]::IsNaN([double]$steady.score)) { [double]$steady.score } else { $null })
+    # Round 10: bottleneck (cpu / gpu / none / mixed) and the spare-GPU step for next launch.
+    bottleneck = $(switch ($verdict) { 'cap' { 'none' } default { $verdict } }); headroom = $headroom; bottleneck_text = $bnText
 }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.json'), ($json | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false))) } catch { }
 try { [IO.File]::WriteAllText((Join-Path $Session 'analysis.txt'), (($out -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false))) } catch { }

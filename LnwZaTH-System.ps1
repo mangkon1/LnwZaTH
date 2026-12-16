@@ -131,6 +131,50 @@ function Test-VeryOldCpu($cpu) {
     if ($n -match 'AMD' -and $n -match 'Phenom|Athlon|FX-|A[468]-\d|Opteron|Sempron') { return $true }
     return $false
 }
+# ---------------------------------------------------------------- CPU tier (round 10)
+# How much CPU a game frame gets, beyond the thread count: core generation (IPC), SMT, E-cores
+# and a stacked cache (X3D). From the processor name (no benchmark is run). Score = IPC x
+# (P-cores + 0.3 x SMT threads + 0.2 x E-cores), P-cores up to 8, the rest up to 8 each.
+# IPC by core family, relative to Intel Skylake..Comet Lake (6th-10th gen) = 1.0:
+#   Intel 2nd-5th gen 0.75-0.9, 11th gen 1.15, 12th gen 1.35, 13th/14th 1.4, Core Ultra 200 1.45;
+#   AMD Zen/Zen+ (Ryzen 1000/2000, 3000G APUs) 0.85-0.9, Zen 2 (3000) 1.0, Zen 3 (5000) 1.25,
+#   Zen 4 (7000/8000) 1.4, Zen 5 (9000) 1.5; X3D (large stacked L3, which games use well) x1.15.
+# Tiers: entry < 5 (the guard's weak CPUs), low < 8.5 (CPU-bound next to a strong card),
+# mid < 12, high above. Reference: i5-9400F 6.0 low, i5-10400F 7.8 low, Ryzen 5 3600 7.8 low,
+# Ryzen 5 5600 9.8 mid, i5-12400F 10.5 mid, i5-12600K 11.6 mid, Ryzen 7 7800X3D 16.7 high.
+function Get-CpuTier($cpu) {
+    $n = [string]$cpu.Name
+    $r = @{ Tier = 'mid'; Score = 0.0; Ipc = 1.0; Family = ''; X3D = $false }
+    $ipc = 1.0; $fam = ''
+    if ($n -match 'Ultra\s*\d\s*2\d\d') { $ipc = 1.45; $fam = 'core-ultra-2' }
+    elseif ($n -match 'Ultra\s*\d\s*1\d\d') { $ipc = 1.35; $fam = 'core-ultra-1' }
+    elseif ($n -match 'i[3579]-(1[0-4])\d{3}') {
+        $g = [int]$Matches[1]
+        $ipc = switch ($g) { 10 { 1.0 } 11 { 1.15 } 12 { 1.35 } default { 1.4 } }
+        $fam = "intel-$g"
+    } elseif ($n -match 'i[3579]-([2-9])\d{3}') {
+        $g = [int]$Matches[1]
+        $ipc = switch ($g) { 2 { 0.75 } 3 { 0.78 } 4 { 0.85 } 5 { 0.9 } default { 1.0 } }
+        $fam = "intel-$g"
+    } elseif ($n -match 'Ryzen\s+\d+\s+(PRO\s+)?(\d)(\d)\d\d') {
+        $series = [int]$Matches[2]
+        $apu = $n -match 'Ryzen\s+\d+\s+(PRO\s+)?\d{4}G'
+        $ipc = switch ($series) { 1 { 0.85 } 2 { 0.9 } 3 { if ($apu) { 0.9 } else { 1.0 } } 4 { 1.2 } 5 { 1.25 } 6 { 1.25 } 7 { 1.4 } 8 { 1.4 } 9 { 1.5 } default { 1.0 } }
+        $fam = "ryzen-$series"
+    }
+    if ($n -match 'X3D') { $ipc *= 1.15; $r.X3D = $true }
+    $cores = [int]$cpu.Cores; $threads = [int]$cpu.Threads
+    if ($cpu.Hybrid -and $cpu.PCores -gt 0) {
+        $p = [int]$cpu.PCores; $smt = [math]::Max(0, [int]$cpu.PThreads - $p); $e = [int]$cpu.ECores
+    } else {
+        $p = $cores; $smt = [math]::Max(0, $threads - $cores); $e = 0
+    }
+    if ($p -le 0) { $p = [math]::Max(1, $threads) }
+    $score = $ipc * ([math]::Min($p, 8) + 0.3 * [math]::Min($smt, 8) + 0.2 * [math]::Min($e, 8))
+    $r.Score = [math]::Round($score, 1); $r.Ipc = [math]::Round($ipc, 2); $r.Family = $fam
+    $r.Tier = if ($score -lt 5) { 'entry' } elseif ($score -lt 8.5) { 'low' } elseif ($score -lt 12) { 'mid' } else { 'high' }
+    return $r
+}
 function Get-HardwareGuard($gpu, $cpu) {
     $g = @{ Level = 'ok'; Msgs = New-Object System.Collections.ArrayList; Preset = '' }
     $raise = { param($lvl) if ($lvl -eq 'unsupported' -or ($lvl -eq 'weak' -and $g.Level -eq 'ok')) { $g.Level = $lvl } }
@@ -150,6 +194,11 @@ function Get-HardwareGuard($gpu, $cpu) {
     if ($g.Level -ne 'ok' -or ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 8)) { $g.Preset = 'lowend' }
     $strongGpu = -not $gpu.Integrated -and $gpu.Tier -eq 'supported' -and -not ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 8)
     $g.CpuLimited = [bool]($g.Preset -ne 'lowend' -and $strongGpu -and $cpu.Threads -gt 0 -and $cpu.Threads -lt 8)
+    # Round 10: the CPU tier (generation / IPC / cache, not only threads). CpuBound: a strong card
+    # next to a low-tier CPU. It turns on the engine's CPU-side helpers and lets spare GPU time go
+    # into picture; the settings cuts of CPU assist stay tied to CpuLimited (few threads) as before.
+    $g.CpuTier = Get-CpuTier $cpu
+    $g.CpuBound = [bool]($g.Preset -ne 'lowend' -and $strongGpu -and ($g.CpuLimited -or $g.CpuTier.Tier -in 'entry', 'low'))
     return $g
 }
 function Format-GuardText($guard) {

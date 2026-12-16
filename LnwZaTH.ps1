@@ -120,6 +120,9 @@ $IniKeys = [ordered]@{
     language = ''; nv_heap_check = '1'; experience = ''
     gpu_vendor = ''   # round 8: nvidia | amd | common (asked once); empty = not asked yet
     precise_pacing = '1'   # round 9: with even_pacing, the engine's precise frame wait (LARP_PRECISE_PACING)
+    # round 10 (CPU-bound PCs): engine CPU helpers and spare-GPU picture
+    list_lock = 'auto'; view_cache = 'auto'; thread_qos = '1'
+    gpu_headroom = 'auto'; headroom_step = '0'; headroom_max = '3'; headroom_session = ''; headroom_key = ''
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -154,7 +157,11 @@ function Read-Ini {
     if ($map['cpu_priority'] -notin @('normal', 'abovenormal', 'high')) { $map['cpu_priority'] = 'normal' }
     if ($map['cpu_cores'] -notin $CoreModes) { $map['cpu_cores'] = 'auto' }
     if ($map['play_workers'] -notin $PlayWorkerChoices) { $map['play_workers'] = 'auto' }
-    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check', 'precise_pacing')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
+    if ($map['list_lock'] -notin @('auto', 'light', 'std')) { $map['list_lock'] = 'auto' }
+    if ($map['view_cache'] -notin @('auto', 'on', 'off')) { $map['view_cache'] = 'auto' }
+    if ($map['gpu_headroom'] -notin @('auto', 'off')) { $map['gpu_headroom'] = 'auto' }
+    foreach ($k in @('headroom_step', 'headroom_max')) { if ($map[$k] -notmatch '^[0-3]$') { $map[$k] = $IniKeys[$k] } }
+    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check', 'precise_pacing', 'thread_qos')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
     if ($map['kept_mips_mb'] -notmatch '^(\d+|default)$') { $map['kept_mips_mb'] = '256' }
     if ($map['ownerless_views'] -notmatch '^(\d+|default)$') { $map['ownerless_views'] = '1048576' }
     if ($map['stream_budget'] -notmatch '^(\d+|auto|default)?$') { $map['stream_budget'] = '' }
@@ -315,6 +322,82 @@ function Get-Upscaler($preset, $gpu) {
 # and the in-game F10 menu edits the same file. A LARP_* variable for the same
 # option wins over the file AND locks that row of the F10 menu, so the launcher
 # writes these options to the file instead (write_game_settings=1).
+# ================================================================ spare GPU -> picture (round 10)
+# A CPU-bound PC with a strong card (RTX 4070, RX 9060 XT) leaves GPU time unused. That time goes
+# into a sharper upscaler step (render size), never into CPU-heavy settings: the frame costs the
+# CPU the same at any render size. One step per analysed session (headroom_step, 0..3), up while
+# the last session was CPU-bound or at its cap with the GPU under 70% busy, few stutters and VRAM
+# fine; down when it was GPU-bound (or VRAM got tight), and the step that was too much is not
+# tried again (headroom_max) until the preset, resolution or card changes. Never below the
+# preset's own step: the picture only goes up.
+# Ceiling by memory: 16 GB RAM with DLAA/native gave page-in crashes (README "PC check"), so under
+# 24 GB the ladder stops at 'quality'; 'native' (DLAA / FSR native AA) needs 32 GB RAM, a 12 GB+
+# card and the Series X profile (Series S has no native 1080p DLAA, troubleshooting docs).
+$ScaleLadder = @('ultra performance', 'performance', 'balanced', 'quality', 'ultra quality', 'native')
+function Get-ScaleCeiling($preset, $gpu, $cpu) {
+    $ram = [double]$cpu.RamGB; $vram = [double]$gpu.VramGB
+    if ($ram -le 0 -or $ram -lt 24 -or ($vram -gt 0 -and $vram -lt 10)) { return 'quality' }
+    if ($ram -lt 32 -or $vram -lt 12 -or $preset.Profile -ne 'series-x') { return 'ultra quality' }
+    return 'native'
+}
+function Get-EffectiveScale($preset, $cfg, $gpu, $cpu) {
+    $base = [string]$preset.Scale
+    $i = [array]::IndexOf($ScaleLadder, $base)
+    if ($i -lt 0 -or $cfg['gpu_headroom'] -eq 'off') { return $base }
+    $step = 0; [void][int]::TryParse([string]$cfg['headroom_step'], [ref]$step)
+    if ($step -le 0) { return $base }
+    $cap = [array]::IndexOf($ScaleLadder, (Get-ScaleCeiling $preset $gpu $cpu))
+    $j = [math]::Min($i + $step, [math]::Max($i, $cap))
+    return $ScaleLadder[$j]
+}
+# What the last analysed session says for the next one; changes cfg (saved by the caller) once per
+# session. Returns @{ Changed; Action = up|down|hold|'' }.
+function Get-HeadroomRoom($cfg, $gpu, $guard, $cpu) {
+    $p = $Presets[(Resolve-Preset $cfg['preset'] $gpu $guard).Key]
+    $i = [array]::IndexOf($ScaleLadder, [string]$p.Scale)
+    if ($i -lt 0) { return 0 }
+    return [math]::Max(0, [array]::IndexOf($ScaleLadder, (Get-ScaleCeiling $p $gpu $cpu)) - $i)
+}
+function Update-HeadroomStep($cfg, $gpu, $guard, $cpu) {
+    $r = @{ Changed = $false; Action = '' }
+    if ($cfg['gpu_headroom'] -eq 'off' -or ($guard -and $guard.Preset -eq 'lowend')) { return $r }
+    $key = '{0}|{1}|{2}' -f $cfg['preset'], $cfg['resolution'], $gpu.Name
+    if ($cfg['headroom_key'] -ne $key) {
+        $cfg['headroom_key'] = $key; $cfg['headroom_step'] = '0'; $cfg['headroom_max'] = '3'; $r.Changed = $true
+    }
+    $v = Get-LastVerdict
+    if (-not $v -or -not $v.session -or [string]$v.session -eq $cfg['headroom_session']) { return $r }
+    $cfg['headroom_session'] = [string]$v.session; $r.Changed = $true
+    # Steps past the memory ceiling change nothing, so the step never counts past it.
+    $room = Get-HeadroomRoom $cfg $gpu $guard $cpu
+    $step = [math]::Min([int]$cfg['headroom_step'], $room); $max = [int]$cfg['headroom_max']
+    $busy = if ($null -ne $v.gpu_busy_pct) { [double]$v.gpu_busy_pct } else { -1 }
+    $vramBad = [bool]($v.vram_near_full -or $v.vram_rising)
+    $stutter = if ($null -ne $v.stutters_per_min) { [double]$v.stutters_per_min } else { 0 }
+    $verdict = [string]$v.verdict
+    if ($verdict -eq 'gpu' -or $busy -ge 92 -or $vramBad) {
+        if ($step -gt 0) { $max = $step - 1; $step--; $r.Action = 'down' } else { $r.Action = 'hold' }
+    } elseif ($verdict -in 'cpu', 'cap' -and $busy -ge 0 -and $busy -lt 70 -and $stutter -le 10 -and $step -lt [math]::Min($max, $room)) {
+        $step++; $r.Action = 'up'
+    } else { $r.Action = 'hold' }
+    $cfg['headroom_step'] = [string][math]::Max(0, [math]::Min(3, $step)); $cfg['headroom_max'] = [string][math]::Max(0, [math]::Min(3, $max))
+    return $r
+}
+# The main window's one line on the bottleneck (empty: nothing to say).
+function Get-BottleneckLine($cfg, $gpu, $guard, $cpu) {
+    $v = Get-LastVerdict
+    $up = ($cfg['gpu_headroom'] -ne 'off' -and [math]::Min([int]$cfg['headroom_step'], (Get-HeadroomRoom $cfg $gpu $guard $cpu)) -gt 0)
+    if ($v -and $v.verdict -eq 'cpu') { if ($up) { return (T 'main.bn_cpu_pic') } else { return (T 'main.bn_cpu') } }
+    # GPU-bound: 'lowered' only when perf_mode auto (Resolve-PerfMode: gpu-light) or a sharper step was taken back.
+    if ($v -and $v.verdict -eq 'gpu') {
+        $light = ($cfg['perf_mode'] -eq 'auto') -or ([int]$cfg['headroom_max'] -lt 3 -and $cfg['headroom_session'] -eq [string]$v.session)
+        if ($light) { return (T 'main.bn_gpu') } else { return (T 'main.bn_gpu_hold') }
+    }
+    if ($v -and $v.verdict -eq 'cap' -and $up) { return (T 'main.bn_cap_pic') }
+    if (-not $v -and $guard -and $guard.CpuBound) { return (T 'main.bn_cpu_tier' $guard.CpuTier.Score) }
+    return ''
+}
+
 function Get-TitleId($cfg) {
     if ($cfg['title_id'] -match '^[0-9A-Fa-f]{1,8}$') { return ('{0:X8}' -f [Convert]::ToUInt32($cfg['title_id'], 16)) }
     $manifest = if ($cfg['game_dir']) { Join-Path $cfg['game_dir'] 'MicrosoftGame.config' } else { '' }
@@ -398,7 +481,7 @@ function Get-AssistPlan($assist, [string]$maxFps, [string]$mode, [string]$fg, [s
 function Get-AssistEnv($cfg, $cpu) {
     $e = [ordered]@{ LARP_EVEN_PACING = '1' }
     if ($cfg['play_workers'] -eq 'auto') { $e['LARP_PLAY_WORKERS'] = $(if ($cpu.Threads -le 6) { '2' } else { '3' }) }
-    if ($cfg['dstorage_workers'] -eq 'auto' -and $cpu.Threads -le 8) { $e['LARP_DSTORAGE_WORKERS'] = '4' }
+    if ($cfg['dstorage_workers'] -eq 'auto' -and $cpu.Threads -le 8) { $e['LARP_DSTORAGE_WORKERS'] = $(if ($cpu.Threads -le 6) { '3' } else { '4' }) }
     return $e
 }
 
@@ -570,9 +653,19 @@ function Get-CpuTune($cfg, $cpu) {
         elseif ($cpu.PThreads -lt 14) { $r.Notes += (T 'tune.pe_guard' $cpu.PThreads) }
     } else { $r.Env['LARP_CORES'] = $cores }
     $pw = $cfg['play_workers']
+    # Round 10: fewer background workers in play where they would take cores from the frame's
+    # threads: 2 on CPUs with 6 threads or fewer, 3 on a low-tier 6-core / 12-thread CPU
+    # (i5-10400F, Ryzen 5 3600), 4 on the other 6-core / 12-thread ones (12400F class).
+    $tier = (Get-CpuTier $cpu).Tier
     if ($pw -eq 'auto') {
-        if ($cpu.ClassId -eq 'six-core' -and $cpu.Threads -le 12) { $r.Env['LARP_PLAY_WORKERS'] = '4'; $r.Notes += (T 'tune.auto_play4') }
+        if ($cpu.Threads -gt 0 -and $cpu.Threads -le 6) { $r.Env['LARP_PLAY_WORKERS'] = '2'; $r.Notes += (T 'tune.auto_play_n' 2) }
+        elseif ($cpu.ClassId -eq 'six-core' -and $cpu.Threads -le 12) {
+            $n = if ($tier -in 'entry', 'low') { '3' } else { '4' }
+            $r.Env['LARP_PLAY_WORKERS'] = $n; $r.Notes += (T 'tune.auto_play_n' $n)
+        }
     } elseif ($pw -ne 'off') { $r.Env['LARP_PLAY_WORKERS'] = $pw }
+    # DirectStorage decompression: 3 workers on 6 threads or fewer (the engine's own cap is by RAM).
+    if ($cfg['dstorage_workers'] -eq 'auto' -and $cpu.Threads -gt 0 -and $cpu.Threads -le 6) { $r.Env['LARP_DSTORAGE_WORKERS'] = '3' }
     return $r
 }
 
@@ -776,6 +869,11 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($rp.Note) { Write-Host $rp.Note -ForegroundColor Cyan }
     $presetKey = $rp.Key
     $preset = $Presets[$presetKey]
+    # Round 10: spare GPU time into a sharper upscaler step (from the last analysed session).
+    $hr = Update-HeadroomStep $cfg $gpu $guard $Cpu
+    if ($hr.Changed -and -not $DryRun) { Save-Ini $cfg }
+    $scale = Get-EffectiveScale $preset $cfg $gpu $Cpu
+    if ($scale -ne [string]$preset.Scale) { Write-Host (T 'hr.applied' $preset.Scale $scale) -ForegroundColor Cyan }
     $upscaler = Get-Upscaler $preset $gpu
     $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
     $assist = Get-CpuAssist $cfg $Cpu $gpu
@@ -811,7 +909,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         resolution = $ResolutionSizes[$cfg['resolution']]
         frame_rate = $plan.FrameRate
         upscaler = $upscaler
-        upscaler_mode = $preset.Scale
+        upscaler_mode = $scale
         frame_generation = $plan.FrameGen
         antilag2 = $antilag
     }
@@ -832,7 +930,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if (-not $writeGame) {
         # Legacy: the same choices as variables. They win over settings.ini and LOCK those F10 rows.
         $envs['LARP_RESOLUTION'] = $cfg['resolution']; $envs['LARP_FRAME_RATE'] = $plan.FrameRate
-        $envs['LARP_UPSCALER'] = $upscaler; $envs['LARP_UPSCALER_SCALE'] = $preset.Scale
+        $envs['LARP_UPSCALER'] = $upscaler; $envs['LARP_UPSCALER_SCALE'] = $scale
         $envs['LARP_FRAME_GENERATION'] = $plan.FrameGen; $envs['LARP_ANTILAG2'] = if ($antilag -eq 'on') { '1' } else { '0' }
         if ($plan.FrameGen -ne 'off') { $envs['LARP_FRAME_GENERATOR'] = $plan.Generator }
     }
@@ -866,6 +964,13 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $tune = Get-CpuTune $cfg $Cpu
     foreach ($k in $tune.Env.Keys) { $envs[$k] = $tune.Env[$k] }
     if ($cfg['present_queue'] -eq '1') { $envs['LARP_PRESENT_QUEUE'] = '1' }
+    # Round 10 engine CPU helpers (engine/docs/lnwzath-cpu-plan.md). List lock: a lighter lock with
+    # the same exclusion (on unless list_lock=std). View cache: on for CPU-bound PCs (view_cache=on
+    # for every PC, off for none). Thread QoS: hot threads off EcoQoS, background work on EcoQoS on
+    # hybrid CPUs in play (thread_qos=0 turns it off). Timing only: nothing drawn changes.
+    if ($cfg['list_lock'] -ne 'std') { $envs['LARP_LIST_LOCK'] = 'light' }
+    if ($cfg['view_cache'] -eq 'on' -or ($cfg['view_cache'] -eq 'auto' -and $guard.CpuBound)) { $envs['LARP_VIEW_CACHE'] = '1' }
+    if ($cfg['thread_qos'] -eq '1') { $envs['LARP_THREAD_QOS'] = '1' }
     if ($cfg['card_times'] -eq '1') { $envs['LARP_CARD_TIMES'] = '1' }
     if ($cfg['dstorage_workers'] -ne 'auto') { $envs['LARP_DSTORAGE_WORKERS'] = $cfg['dstorage_workers'] }
     if ($cfg['fast_first_compile'] -eq '1') { $envs['LARP_PIPELINE_HOLD_PRIORITY'] = 'normal' }
@@ -892,7 +997,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     # Context for the engine's summary.json (read only by the performance log).
     $envs['LNWZATH_PRESET'] = $presetKey; $envs['LNWZATH_MAX_FPS'] = $cfg['max_fps']; $envs['LNWZATH_FPS_MODE'] = $cfg['fps_mode']
     $envs['LNWZATH_FRAME_RATE'] = $plan.FrameRate; $envs['LNWZATH_FRAME_GENERATION'] = $plan.FrameGen; $envs['LNWZATH_FRAME_GENERATOR'] = $plan.Generator
-    $envs['LNWZATH_UPSCALER'] = $upscaler; $envs['LNWZATH_UPSCALER_MODE'] = $preset.Scale; $envs['LNWZATH_RESOLUTION'] = $cfg['resolution']
+    $envs['LNWZATH_UPSCALER'] = $upscaler; $envs['LNWZATH_UPSCALER_MODE'] = $scale; $envs['LNWZATH_RESOLUTION'] = $cfg['resolution']
     $envs['LNWZATH_CONSOLE'] = $preset.Profile; $envs['LNWZATH_STREAM_BUDGET'] = $stream
     foreach ($k in @($cfg.Keys)) { if ($k -like 'env.LARP_*') { $envs[$k.Substring(4)] = $cfg[$k] } }
     # Never keep every graphics pipeline in RAM below 64 GB (engine docs; host commit runs out).
@@ -992,14 +1097,16 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         gpu = $gpu.Name; driver = $gpu.Driver; vram_gb = $gpu.VramGB; monitor_hz = $gpu.RefreshHz; windows_build = $build
         preset = $presetKey; preset_chosen = $cfg['preset']; gpu_vendor = $gpu.Vendor; gpu_arch = $gpu.Arch; guard = $guard.Level; cpu_assist = $(if ($assist.Active) { 'on' } else { 'off' }); resolution = $cfg['resolution']; max_fps = $cfg['max_fps']; fps_mode = $cfg['fps_mode']
         frame_rate = $plan.FrameRate; frame_generation = $plan.FrameGen; frame_generator = $plan.Generator; multiplier = $plan.Multiplier
-        upscaler = $upscaler; upscaler_mode = $preset.Scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
+        upscaler = $upscaler; upscaler_mode = $scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']
         cpu_class = $(Get-CpuClassText $Cpu); p_cores = $Cpu.PCores; e_cores = $Cpu.ECores; larp_cores = $envs['LARP_CORES']; play_workers = $envs['LARP_PLAY_WORKERS']
         background_cores = $envs['LARP_BACKGROUND_CORES']; present_queue = $cfg['present_queue']; card_times = $envs['LARP_CARD_TIMES']
         settings_written = @($managed.Write.Keys); settings_kept = $managed.Kept
-        even_pacing = $cfg['even_pacing']; precise_pacing = $envs['LARP_PRECISE_PACING']; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
+        even_pacing = $cfg['even_pacing']; precise_pacing = $envs['LARP_PRECISE_PACING'];
+        list_lock = $envs['LARP_LIST_LOCK']; view_cache = $envs['LARP_VIEW_CACHE']; thread_qos = $envs['LARP_THREAD_QOS']
+        cpu_tier = $guard.CpuTier.Tier; cpu_score = $guard.CpuTier.Score; cpu_bound = $guard.CpuBound; headroom_step = $cfg['headroom_step']; upscaler_mode_preset = $preset.Scale; antilag2 = $antilag; settings_via = $(if ($writeGame) { 'settings.ini' } else { 'env' })
         perf_log = $cfg['perf_log']; plan = $plan.Summary
     }
     $launchFile = if ($session) { Join-Path $session 'launch.json' } else { $null }
@@ -1358,10 +1465,13 @@ function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
     # Picture quality in plain words: FSR "Performance" is the lightest picture, "Quality" the sharpest.
     # Picture level 0..3: the upscaler mode, plus the console profile on NVIDIA (the balanced and
     # quality presets both use DLSS Quality; quality runs the Series X profile with more detail).
-    $lvl = switch ([string]$p.Scale) { 'quality' { 2 } 'balanced' { 1 } default { 0 } }
+    # Round 10: the step spare GPU time adds (Get-EffectiveScale), never below the preset's.
+    $effScale = Get-EffectiveScale $p $c $gpu $cpu
+    $lvl = switch ([string]$effScale) { 'native' { 5 } 'ultra quality' { 4 } 'quality' { 2 } 'balanced' { 1 } default { 0 } }
     if ($lvl -eq 2 -and $p.Profile -eq 'series-x') { $lvl = 3 }
-    $qualityWord = switch ($lvl) { 3 { T 'exp.q_sharp' } 2 { T 'exp.q_high' } 1 { T 'exp.q_good' } default { T 'exp.q_light' } }
-    $upsText = "$upsName " + [string]$p.Scale
+    if ($lvl -eq 4) { $lvl = 3 }
+    $qualityWord = switch ($lvl) { 5 { T 'exp.q_native' } 3 { T 'exp.q_sharp' } 2 { T 'exp.q_high' } 1 { T 'exp.q_good' } default { T 'exp.q_light' } }
+    $upsText = "$upsName " + [string]$effScale
     $upsRank = $lvl
     $total = [int]$plan.FrameRate * [math]::Max(1, [int]$plan.Multiplier)
     # Round 9: with the steady frame lock (even pacing) the card says the rate is held, not a peak.
@@ -1978,12 +2088,23 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $optCores = New-OptRow 126 'opt.cores' @('opt.cores_auto', 'opt.cores_fast', 'opt.cores_free', 'opt.cores_pe', 'opt.cores_ccd', 'opt.cores_title') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'opt.cores_note'
     $optPrio = New-OptRow 172 'opt.prio' @('opt.prio_normal', 'opt.prio_above', 'opt.prio_high') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'opt.prio_note'
     $optDs = New-OptRow 218 'opt.ds' @('opt.ds_auto', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'opt.ds_note'
-    $optFast = New-Toggle $cOpt '' 16 270 ($cfg['fast_first_compile'] -eq '1')
+    $optFast = New-Toggle $cOpt '' 16 266 ($cfg['fast_first_compile'] -eq '1')
     [void](Set-TH $optFast 'opt.fast_first')
-    $optCard = New-Toggle $cOpt '' 16 296 ($cfg['card_times'] -eq '1')
+    $optCard = New-Toggle $cOpt '' 16 290 ($cfg['card_times'] -eq '1')
     [void](Set-TH $optCard 'opt.card_times')
-    $optPq = New-Toggle $cOpt '' 16 322 ($cfg['present_queue'] -eq '1')
+    $optPq = New-Toggle $cOpt '' 16 314 ($cfg['present_queue'] -eq '1')
     [void](Set-TH $optPq 'opt.present_queue')
+    # Round 10: engine CPU helpers and spare-GPU picture (second column).
+    $optLock = New-Toggle $cOpt '' 440 266 ($cfg['list_lock'] -ne 'std')
+    [void](Set-TH $optLock 'opt.list_lock')
+    $optViews = New-Toggle $cOpt '' 440 290 ($cfg['view_cache'] -ne 'off')
+    [void](Set-TH $optViews 'opt.view_cache')
+    $optQos = New-Toggle $cOpt '' 440 314 ($cfg['thread_qos'] -eq '1')
+    [void](Set-TH $optQos 'opt.thread_qos')
+    $optHead = New-Toggle $cOpt '' 16 338 ($cfg['gpu_headroom'] -ne 'off')
+    [void](Set-TH $optHead 'opt.gpu_headroom')
+    # Two columns: a label never runs into the next column.
+    foreach ($t in @($optFast, $optCard, $optPq, $optHead, $optLock, $optViews, $optQos)) { $t.AutoEllipsis = $true; $t.MaximumSize = & $Sz 410 24 }
 
     # ================= navigation
     $script:pageIndex = 0
@@ -2150,6 +2271,10 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $cfg['play_workers'] = $yList[$optPlay.SelectedIndex]
     $cfg['card_times'] = if ($optCard.Checked) { '1' } else { '0' }
     $cfg['present_queue'] = if ($optPq.Checked) { '1' } else { '0' }
+    $cfg['list_lock'] = if ($optLock.Checked) { $(if ($cfg['list_lock'] -eq 'light') { 'light' } else { 'auto' }) } else { 'std' }
+    $cfg['view_cache'] = if ($optViews.Checked) { $(if ($cfg['view_cache'] -eq 'on') { 'on' } else { 'auto' }) } else { 'off' }
+    $cfg['thread_qos'] = if ($optQos.Checked) { '1' } else { '0' }
+    $cfg['gpu_headroom'] = if ($optHead.Checked) { 'auto' } else { 'off' }
     $cfg['dstorage_workers'] = $dList[$optDs.SelectedIndex]
     $cfg['fast_first_compile'] = if ($optFast.Checked) { '1' } else { '0' }
     # A manual change of anything the experience derives makes the main screen 'Custom'.
@@ -2166,6 +2291,8 @@ function Show-Launcher($cfg, $gpu) {
     $script:guard = Get-HardwareGuard $gpu $Cpu
     $script:recommended = Get-RecommendedExperience $gpu $script:guard
     if ($cfg['experience'] -notin ($Experiences + 'custom')) { Set-Experience $cfg $script:recommended $gpu $script:guard }
+    # Round 10: the last analysed session moves the spare-GPU picture step (once per session).
+    if ((Update-HeadroomStep $cfg $gpu $script:guard $Cpu).Changed) { Save-Ini $cfg }
     $script:heapLow = $false
     $dot = [string][char]0x00B7
 
@@ -2314,6 +2441,7 @@ function Show-Launcher($cfg, $gpu) {
         foreach ($x in $Experiences) { try { $script:expSummary[$x] = Get-ExperienceSummary $x $cfg $gpu $script:guard $Cpu } catch { } }
         $custom = ($cfg['experience'] -eq 'custom')
         if ($custom) { $customNote.Text = T 'main.custom_note'; $customNote.ForeColor = $Theme.Warn }
+        elseif ($bnLine = Get-BottleneckLine $cfg $gpu $script:guard $Cpu) { $customNote.Text = $bnLine; $customNote.ForeColor = $Theme.Accent2 }
         elseif ($script:guard.CpuLimited) { $customNote.Text = T 'main.cpu_limited'; $customNote.ForeColor = $Theme.Muted }
         else { $customNote.Text = '' }
         # Cards: only the ones that run differently on this PC; laid out evenly.

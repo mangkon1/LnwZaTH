@@ -121,3 +121,63 @@ the GPU under 75% busy.
   when the mode is off. Verified with a settings.ini round trip.
 - Limit: it cannot make the CPU faster; FG latency follows the real rate.
 
+
+## Round 10: CPU-bound PCs (strong card, CPU as the bottleneck)
+
+Reference PCs: RTX 4070 12 GB with an i5-9400F (6C/6T), i5-10400F, Ryzen 5 3600, Ryzen 5 5600
+or i5-12400F. Goal: when the CPU is the limit, spend less CPU per frame, keep the frame's
+threads on the best cores, and turn spare GPU time into picture, never the other way round.
+Nothing below was run in game. Engine: the `larp-gpu` and `larp-hle` unit tests were built for
+`x86_64-pc-windows-msvc` (cargo-xwin, static CRT) and run under Wine on the build box; the
+new tests pass and the only failures are the two shader-compiler tests that also fail there
+on round 9 (Wine has no DXC/D3DCompile back end). "Expected saving" figures are estimates
+from the code, not measurements.
+
+### Engine
+
+| Change | Toggle (env / ini) | Launcher default | Expected CPU saving | Risk |
+|---|---|---|---|---|
+| Light lock on each command list's draw state (`reclock.rs`): a compare-and-swap to take it and a release store to give it back, spin then yield under contention; same exclusion as the mutex, no poison handling (a panic in a recording call already ends the title) | `LARP_LIST_LOCK=light` / `list_lock` = auto, light, std | on (auto = light) for every PC | Small: one locked instruction and the poison check less per recorded command (`list::with_state` runs for each command). Some tens of microseconds per frame at a few thousand commands; well under 1% of a 33 ms CPU frame | Low. Unit test: 8 threads x 20 000 locked updates in both modes, none lost. `std` restores the old mutex |
+| Per-thread cache of descriptor view entries (`descriptor.rs`, `mod view_cache`): views of resources and samplers skip the global views lock when the thread already looked the view up; the cache is dropped when any entry leaves the table (an epoch bumped under the lock in `forget` and `free_ownerless`), at most 8192 views per thread | `LARP_VIEW_CACHE=1` / `view_cache` = auto, on, off | on for CPU-bound PCs only (auto: strong card + low/entry CPU tier, or fewer than 8 threads) | Depends on how many threads write descriptors at once: the global views lock is taken for every resource view and sampler the title makes. Saves the lock and the shared map lookup on a hit, and the waiting when threads collide. Unmeasured; estimated 0-3% of the frame's CPU time where several title threads write views | Medium-low. A hit returns the same words the locked lookup gives (argued in the module comment; a race test of the epoch rule is in `view_cache_hits_until_an_entry_leaves_the_table`). Not run in game, so it stays off on PCs that are not CPU-bound; `view_cache=on` turns it on everywhere, `off` nowhere |
+| Thread QoS (`qos.rs`): the process and the frame threads (title threads, the layer's frame threads) get EcoQoS off explicitly and timer-resolution requests honoured; on hybrid Intel CPUs, compile and DirectStorage workers get EcoQoS while in play, so Windows prefers E-cores for them; a compile worker a draw waits for is raised back | `LARP_THREAD_QOS=1` / `thread_qos` = 1, 0 | on | 0 on desktop CPUs with all cores alike (nothing is set for background threads there). On hybrid CPUs and laptops: keeps the frame threads from being slowed as background work and leaves P-cores to them. Unmeasured | Low. `SetThreadInformation` / `SetProcessInformation` with `ThreadPowerThrottling` / `ProcessPowerThrottling`: per process, no admin, nothing in the system or registry; Windows drops it when the process ends. Worst case: compile in play is slower on E-cores (the waited-for worker is raised) |
+| Merging the layer's own `ExecuteCommandLists` calls | none | not done | - | Not implemented. The title's lists are already sent as one call per submission (`send_lists` / `send_groups` in `host.rs`, split only at fence marks). The remaining single-list calls are the layer's upload and copy lists; each is followed by a clock `Signal`, and several rely on the state decay at an `ExecuteCommandLists` boundary ("every buffer starts it in the common state"). Merging them would move work across `Signal` / `Wait` / `UpdateTileMappings` and change resource states. No toggle was added for a change that was not made |
+
+Threads (launcher, `Get-CpuTune` / `Get-AssistEnv`): compile workers in play (`LARP_PLAY_WORKERS`)
+2 on CPUs with 6 threads or fewer, 3 on a low-tier 6-core / 12-thread CPU (i5-10400F,
+Ryzen 5 3600), 4 on the other 6-core / 12-thread ones (Ryzen 5 5600, i5-12400F);
+DirectStorage workers 3 on 6 threads or fewer. Hybrid Intel keeps `LARP_CORES=free`
+(round 5) plus the QoS above. Risk: a scene with many new shaders compiles more slowly in
+play; the frame waits up to 10 ms for a pipeline it needs (PR #4413) and that worker is raised.
+
+### Launcher
+
+- **CPU tier** (`Get-CpuTier`, `LnwZaTH-System.ps1`): a rough per-core speed by family from
+  the name (Intel 2nd-5th gen 0.75-0.9, 6th-10th 1.0, 11th 1.15, 12th 1.35, 13th-14th 1.4,
+  Core Ultra 1/2 1.35/1.45; Ryzen 1000 0.85, 2000 0.9, 3000 1.0 (APU 0.9), 4000 1.2,
+  5000/6000 1.25, 7000/8000 1.4, 9000 1.5; X3D x1.15) times cores (P-cores + 0.3 x SMT threads + 0.2 x
+  E-cores, each up to 8). Entry < 5, low < 8.5, mid < 12, high above. i5-9400F 6.0 low,
+  i5-10400F 7.8 low, Ryzen 5 3600 7.8 low, Ryzen 5 5600 9.8 mid, i5-12400F 10.5 mid,
+  i5-12600K 11.6 mid, Ryzen 7 5800X3D 15 high, 7800X3D 16.7 high. A rough class for defaults,
+  not a benchmark. The tier does not turn on the CPU-assist settings cuts (those keep their
+  round-6 rule); it drives the engine helpers above, the worker counts and the main-window line.
+- **Bottleneck**: the analyzer writes `bottleneck` (cpu / gpu / none / mixed), `headroom`
+  (up / down / hold) and a TH/EN line to `analysis.json` and the report. The main window shows
+  one line: "เครื่องนี้ติดที่ CPU — ปรับให้แล้ว" / "This PC is CPU-limited - adjusted for it", with
+  "...and the spare GPU now makes the picture sharper" when a step was taken, "ติดที่การ์ดจอ —
+  ลดภาระการ์ดแล้ว" when GPU-bound, and before any session on a CPU-bound PC "CPU รุ่นนี้มักเป็น
+  คอขวด (คะแนน n) — ปรับให้แล้ว".
+- **Spare GPU into picture** (`gpu_headroom=auto`, `Update-HeadroomStep`, `Get-EffectiveScale`):
+  after a session that was CPU-bound or at its cap with the GPU under 70% busy, few stutters
+  and VRAM fine, the next launch takes the upscaler one step sharper (quality -> ultra quality
+  -> native); a GPU-bound session (or GPU over 92% busy, or VRAM tight) takes one step back and
+  that step is not tried again until the preset, resolution or card changes. Never below the
+  preset's own step, so the picture only goes up. Ceiling by memory: under 24 GB RAM (or a card
+  under 10 GB) it stops at 'quality', because DLAA/native with 16 GB RAM gave page-in crashes;
+  'native' needs 32 GB RAM, a 12 GB+ card and the Series X profile. So a 16 GB PC gets no step
+  on the balanced/quality presets (they are already at 'quality'). Not done: a higher output
+  resolution (it changes the window/monitor setup, so it stays the user's choice).
+
+What is verified: the PowerShell parses, the card simulation
+(`4070 + 9400F / 10400F / 3600 / 5600 / 12400F / 12600K`, 16 and 32 GB, five sessions) gives the
+values above, the engine builds and its tests pass under Wine. What is not: any frame time,
+FPS or CPU-time change in game, on any of these PCs.

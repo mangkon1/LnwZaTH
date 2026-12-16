@@ -161,6 +161,17 @@ LnwZaTH aims for **steady** frame times at the same picture rather than a higher
 
 Details, the audit and what is measured or not: `engine/docs/lnwzath-steady-r9.md`.
 
+## CPU-bound PCs: strong card, CPU as the bottleneck (round 10)
+
+Many PCs pair a strong card (RTX 4070, RX 9060 XT) with a CPU that limits the frame rate (i5-9400F, i5-10400F, Ryzen 5 3600/5600, i5-12400F). LnwZaTH tries to use such a PC well without lowering the picture:
+
+- **Less CPU per frame** in the engine: a lighter lock on each command list (`LARP_LIST_LOCK`, on) and, on CPU-bound PCs, a per-thread cache of descriptor views (`LARP_VIEW_CACHE`).
+- **Threads**: the frame's threads are kept off Windows' power throttling and, on hybrid Intel CPUs, background work goes to E-cores while you play (`LARP_THREAD_QOS`, per process, no admin). CPUs with 6 threads or fewer get fewer background workers in play.
+- **Spare GPU into picture**: when the last analysed session was CPU-bound with the GPU under 70% busy, the next launch makes the upscaler one step sharper (never below the preset's own step; one step back if the card then becomes the limit). Under 24 GB RAM it stops at Quality, because DLAA/native with 16 GB gave crashes.
+- **One line in the main window**: e.g. "เครื่องนี้ติดที่ CPU — ปรับให้แล้ว" / "This PC is CPU-limited - adjusted for it". The analyzer writes the bottleneck (CPU / GPU / none) for each session.
+
+Toggles: Advanced > CPU tab (light list lock, view cache, game threads at full speed, spare GPU -> sharper picture) or `list_lock`, `view_cache`, `thread_qos`, `gpu_headroom` in `LnwZaTH.ini`. Not measured in game yet; details, expected savings and risks: `engine/docs/lnwzath-cpu-plan.md` ("Round 10").
+
 ## Performance log and analyzer
 
 Turn on **Performance log** in the launcher (on by default, *Light*), play, then press **Analyze last session** (or run `LnwZaTH.cmd -Analyze`).
@@ -216,9 +227,12 @@ The header shows the CPU, cores/threads and RAM. The **CPU & verdict** tab shows
 |---|---|---|
 | Shader-compile workers 2–8 | `LARP_PRELOAD_THREADS` | `engine/crates/larp-gpu/src/pipeline/make.rs` (worker count; the AMD cap of 8 applies only to the default, so the launcher clamps to 8 and to the engine's RAM cap) |
 | Game thread placement | `LARP_CORES` = fast / free / ccd / title; **P/E** = fast + `LARP_BACKGROUND_CORES=efficient` (compile and DirectStorage workers on E-cores once in play). Auto = free on hybrid Intel, else the engine default | `engine/crates/larp-hle/src/modules/placement.rs` |
-| Compile workers in play | `LARP_PLAY_WORKERS` (auto = 4 on 6-core / 12-thread CPUs) | `engine/crates/larp-gpu/src/pipeline/make.rs` |
+| Compile workers in play | `LARP_PLAY_WORKERS` (auto = 2 on 6 threads or fewer, 3 on a low-tier 6-core / 12-thread CPU, 4 on other 6-core / 12-thread CPUs) | `engine/crates/larp-gpu/src/pipeline/make.rs` |
 | Profile GPU passes | `LARP_CARD_TIMES=1` | per-pass GPU times in `console.log` |
 | Present on its own queue | `LARP_PRESENT_QUEUE=1` (experimental) | `engine/crates/larp-gpu/src/present_queue.rs` |
+| Light list lock | `LARP_LIST_LOCK=light` (on) | `engine/crates/larp-gpu/src/reclock.rs` |
+| View cache | `LARP_VIEW_CACHE=1` (auto: CPU-bound PCs) | `engine/crates/larp-gpu/src/descriptor.rs` |
+| Game threads at full speed | `LARP_THREAD_QOS=1` (on) | `engine/crates/larp-gpu/src/qos.rs` |
 | DirectStorage workers | `LARP_DSTORAGE_WORKERS` | `engine/crates/larp-hle/src/modules/dstorage.rs` |
 | Faster first compile | `LARP_PIPELINE_HOLD_PRIORITY=normal` | `engine/crates/larp-gpu/src/pipeline/make.rs` |
 | Process priority Normal / Above normal / High | Windows priority class, set by the launcher on `LnwZaTH.exe` once it starts. Keep Normal: the engine sets its own thread priorities, and a higher class lifts the compile workers too | `LnwZaTH.ps1` |

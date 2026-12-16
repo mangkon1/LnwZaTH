@@ -84,6 +84,8 @@ pub mod dxgi;
 pub mod fence;
 pub mod frame;
 mod pacing;
+mod reclock;
+pub mod qos;
 mod finals;
 pub mod cardzones;
 mod fillclose;

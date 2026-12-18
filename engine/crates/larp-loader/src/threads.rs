@@ -127,6 +127,7 @@ extern "C" fn detach_all() {
             id => break id,
         }
     };
+    larp_core::logging::shutdown();
     end_other_threads(&[watchdog]);
     for image in dlls.iter().chain(&exes) {
         // SAFETY: attached images are bound. A non-null third argument
@@ -144,6 +145,7 @@ extern "C" fn detach_all() {
 /// Ends this process when the title images do not detach in time. It does
 /// not use the heap or any lock: a thread that ended can hold them.
 fn end_process() {
+    larp_core::logging::wait_drained_lockfree(250);
     // SAFETY: ends this process, which is exiting anyway.
     unsafe {
         windows_sys::Win32::System::Threading::TerminateProcess(

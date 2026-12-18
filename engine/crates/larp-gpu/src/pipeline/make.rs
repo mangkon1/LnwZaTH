@@ -1138,7 +1138,11 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
         let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut said = Duration::from_secs(60);
         while p.made.get().is_none() {
+            boost_maker(p);
             held = done.wait_timeout(held, Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
+            if p.made.get().is_none() {
+                crate::drivercache::long_wait();
+            }
             if started.elapsed() >= said {
                 said *= 2;
                 tracing::warn!(

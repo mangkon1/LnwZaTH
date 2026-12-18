@@ -229,6 +229,13 @@ fn main() -> Result<()> {
     larp_core::logging::init();
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
+    struct LogFlushGuard;
+    impl Drop for LogFlushGuard {
+        fn drop(&mut self) {
+            larp_core::logging::flush();
+        }
+    }
+    let _log_flush = LogFlushGuard;
     let cli = Cli::parse();
     larp_core::i18n::initialize(cli.lang.as_deref());
     match cli.command {

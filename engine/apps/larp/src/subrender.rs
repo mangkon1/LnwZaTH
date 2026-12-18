@@ -619,13 +619,28 @@ fn tag_stub(s: &Subrender) -> Vec<u8> {
     stub
 }
 
+/// Default recording-thread count when `LARP_SUBRENDER_WORKERS` is unset.
+/// Scales with half the logical processors (`6` on <=12T CPUs such as i5-9400F,
+/// i5-10400F, Ryzen 5 3600/5600 and i5-12400F; `7` on 14T; `8` on >=16T) so 6-core
+/// CPUs are not oversubscribed by 8 recording threads.
+fn default_workers(most: usize, logical: usize) -> Option<usize> {
+    if most <= BUILT {
+        return None;
+    }
+    Some((logical / 2).clamp(BUILT + 1, most))
+}
+
 /// The recording threads to run, if more than the build's: what
-/// `LARP_SUBRENDER_WORKERS` asks for, else `most`.
-fn asked(most: usize) -> Option<usize> {
-    let Ok(text) = std::env::var("LARP_SUBRENDER_WORKERS") else {
-        return (most > BUILT).then_some(most);
+/// `LARP_SUBRENDER_WORKERS` asks for, else [`default_workers`].
+fn resolve_workers(asked: Option<&str>, most: usize, logical: usize) -> Option<usize> {
+    let Some(text) = asked else {
+        return default_workers(most, logical);
     };
-    match text.trim().parse::<usize>() {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        return default_workers(most, logical);
+    }
+    match trimmed.parse::<usize>() {
         Ok(n) if n == BUILT => None,
         Ok(n) if (BUILT + 1..=most).contains(&n) => Some(n),
         _ => {
@@ -633,6 +648,12 @@ fn asked(most: usize) -> Option<usize> {
             None
         }
     }
+}
+
+fn asked(most: usize) -> Option<usize> {
+    let logical = std::thread::available_parallelism().map_or(most * 2, std::num::NonZeroUsize::get);
+    let raw = std::env::var("LARP_SUBRENDER_WORKERS").ok();
+    resolve_workers(raw.as_deref(), most, logical)
 }
 
 /// Gives the title in the image at `base` the recording threads
@@ -794,4 +815,22 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     patch("async compute's switch", s.async_compute.rva, s.async_compute.old, &with_last(&s.async_compute, &[0]))?;
     patch("the count", s.count.rva, s.count.old, &with_last(&s.count, &(threads as u32).to_le_bytes()))?;
     Ok(s.replay.len())
+}
+
+#[cfg(test)]
+mod worker_count_tests {
+    use super::*;
+
+    #[test]
+    fn core_aware_default_workers_avoids_six_core_oversubscription() {
+        assert_eq!(default_workers(8, 6), Some(6));
+        assert_eq!(default_workers(8, 12), Some(6));
+        assert_eq!(default_workers(8, 14), Some(7));
+        assert_eq!(default_workers(8, 16), Some(8));
+        assert_eq!(default_workers(8, 24), Some(8));
+        assert_eq!(default_workers(5, 16), None);
+        assert_eq!(resolve_workers(Some("auto"), 8, 12), Some(6));
+        assert_eq!(resolve_workers(Some("8"), 8, 12), Some(8));
+        assert_eq!(resolve_workers(Some("5"), 8, 16), None);
+    }
 }

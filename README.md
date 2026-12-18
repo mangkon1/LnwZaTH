@@ -15,6 +15,12 @@ and applies the matching rules. This repository contains no game files.
 
 *The launcher on a Windows 11 notebook (Intel UHD only, so it says the card is not supported). [Thai](assets/launcher-main-th.png), [Advanced window](assets/launcher-advanced.png). Older mockups of the Advanced tabs: [Game settings](assets/settings-preview.png), [All keys](assets/advanced-preview.png), [CPU & verdict](assets/cpu-preview.png).*
 
+## Latest engine highlights (Round 11)
+
+- **NVIDIA RTX 4070:** Startup `DXCache` warm-map & proactive retrim on >1 s shader compilation waits (`drivercache.rs`, `pipeline/make.rs`).
+- **CPU & Audio:** Async background logging (`LARP_SYNC_LOG=1` escape hatch), core-aware subrender worker counts (6 on ≤12-thread CPUs, 7 on 14T, 8 on ≥16T), XMA audio threads pinned to P-cores & off EcoQoS (`LARP_AUDIO_CORES=fast`), and descriptor spin-yield.
+- **Frame pacing & stability:** Drift-free absolute frame-cap deadlines combined with high-resolution waitable-timer pacing (`pacing.rs`, `frame.rs`), bounded DirectStorage Win32 error 1450 retries, and allocation-free `0xC0000374` (`STATUS_HEAP_CORRUPTION`) crash capture.
+
 ## Quick start (Windows 11)
 
 1. Build once with **`build-LnwZaTH.cmd`** (puts `LnwZaTH.exe` in `bin\`), or unzip a

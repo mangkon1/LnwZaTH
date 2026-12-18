@@ -48,16 +48,21 @@ pub(crate) fn on() -> bool {
     config().on
 }
 
-/// Waits `wait`: precisely when on ([`on`]), else a plain sleep.
-pub(crate) fn sleep(wait: Duration) {
-    if wait.is_zero() {
-        return;
+/// Waits until absolute `deadline`: precisely when on ([`on`]), else a plain sleep.
+/// Returns the actual duration spent waiting (survives preemption between planning and waiting
+/// without adding drift).
+pub(crate) fn sleep_to(deadline: Instant) -> Duration {
+    let began = Instant::now();
+    let left = deadline.saturating_duration_since(began);
+    if left.is_zero() {
+        return Duration::ZERO;
     }
     if !on() {
-        std::thread::sleep(wait);
-        return;
+        std::thread::sleep(left);
+    } else {
+        sleep_until(deadline, config().tail);
     }
-    sleep_until(Instant::now() + wait, config().tail);
+    began.elapsed()
 }
 
 /// Sleeps on the timer until `tail` before `deadline`, then spins to it.

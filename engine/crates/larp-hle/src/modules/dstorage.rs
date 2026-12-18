@@ -1417,6 +1417,35 @@ fn read_into(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     stats::timed(Phase::Read, || read_from(request, out))
 }
 
+/// Reads `out.len()` bytes starting at `offset`, retrying up to 3 times on
+/// transient Win32 `ERROR_NO_SYSTEM_RESOURCES` (1450) under commit/paged-pool
+/// pressure during fast streaming before failing the request.
+fn read_exact_with(
+    out: &mut [u8],
+    offset: u64,
+    mut read: impl FnMut(&mut [u8], u64) -> std::io::Result<usize>,
+    mut backoff: impl FnMut(),
+) -> Result<(), HRESULT> {
+    const ERROR_NO_SYSTEM_RESOURCES: i32 = 1450;
+    let mut done = 0;
+    let mut retries = 0u32;
+    while done < out.len() {
+        match read(&mut out[done..], offset + done as u64) {
+            Ok(0) => return Err(END_OF_FILE),
+            Ok(n) => {
+                done += n;
+                retries = 0;
+            }
+            Err(error) if error.raw_os_error() == Some(ERROR_NO_SYSTEM_RESOURCES) && retries < 3 => {
+                retries += 1;
+                backoff();
+            }
+            Err(error) => return Err(from_win32(&error)),
+        }
+    }
+    Ok(())
+}
+
 fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     if request.options & MEMORY_SOURCE != 0 {
         // SAFETY: the title's source holds `out.len()` bytes until completion.
@@ -1427,17 +1456,12 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     let state = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
     let reader = state.reader();
     let file = reader.as_ref().unwrap_or(&state.file);
-    let mut done = 0;
-    let read = loop {
-        if done == out.len() {
-            break Ok(());
-        }
-        match file.seek_read(&mut out[done..], request.offset + done as u64) {
-            Ok(0) => break Err(END_OF_FILE),
-            Ok(n) => done += n,
-            Err(error) => break Err(from_win32(&error)),
-        }
-    };
+    let read = read_exact_with(
+        out,
+        request.offset,
+        |buf, at| file.seek_read(buf, at),
+        || std::thread::sleep(std::time::Duration::from_millis(5)),
+    );
     if let Some(reader) = reader {
         state.readers.lock().unwrap_or_else(|e| e.into_inner()).push(reader);
     }
@@ -2203,5 +2227,40 @@ mod queue_tests {
         );
         larp_gpu::mips::release(handle);
         release(q);
+    }
+}
+
+#[cfg(test)]
+mod retry_1450_tests {
+    use super::*;
+
+    #[test]
+    fn retries_error_1450_up_to_three_times_and_resumes_at_unread_byte() {
+        let mut out = [0u8; 8];
+        let mut calls = 0u32;
+        let mut backoffs = 0u32;
+        let res = read_exact_with(
+            &mut out,
+            100,
+            |buf, at| {
+                calls += 1;
+                if calls == 1 {
+                    buf[..4].copy_from_slice(&[1, 2, 3, 4]);
+                    assert_eq!(at, 100);
+                    Ok(4)
+                } else if calls <= 3 {
+                    assert_eq!(at, 104);
+                    Err(std::io::Error::from_raw_os_error(1450))
+                } else {
+                    assert_eq!(at, 104);
+                    buf[..4].copy_from_slice(&[5, 6, 7, 8]);
+                    Ok(4)
+                }
+            },
+            || backoffs += 1,
+        );
+        assert!(res.is_ok());
+        assert_eq!(out, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(backoffs, 2);
     }
 }

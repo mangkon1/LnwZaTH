@@ -115,13 +115,17 @@ pub fn report_crashes() {
 }
 
 /// What the vectored handler reports as it happens.
-const FATAL: [i32; 6] = [
+/// `STATUS_HEAP_CORRUPTION`: ntdll detected a damaged heap block.
+const HEAP_CORRUPTION: i32 = 0xC000_0374_u32 as i32;
+
+const FATAL: [i32; 7] = [
     EXCEPTION_ACCESS_VIOLATION,
     EXCEPTION_ILLEGAL_INSTRUCTION,
     EXCEPTION_PRIV_INSTRUCTION,
     EXCEPTION_INT_DIVIDE_BY_ZERO,
     EXCEPTION_STACK_OVERFLOW,
     EXCEPTION_BREAKPOINT,
+    HEAP_CORRUPTION,
 ];
 
 /// Console CPUs are Zen 2: titles use AMD-only instructions Intel CPUs
@@ -370,7 +374,20 @@ unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i32 {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
     // SAFETY: as above.
-    if FATAL.contains(&unsafe { (*(*info).ExceptionRecord).ExceptionCode }) {
+    let code = unsafe { (*(*info).ExceptionRecord).ExceptionCode };
+    if heap_report::reporting_on_this_thread() {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if code == HEAP_CORRUPTION {
+        // SAFETY: allocation-free stack-only report; the heap may be damaged.
+        unsafe { heap_report::report(info) };
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if heap_report::started() {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if FATAL.contains(&code) {
+        larp_core::logging::wait_drained_lockfree(250);
         // SAFETY: as above.
         unsafe { report("first-chance exception", info, false) };
         // SAFETY: as above.
@@ -1202,5 +1219,165 @@ mod clwb_loop_tests {
         assert!(unsafe { emulate_amd_only(&mut ptrs) });
         assert_eq!(ctx.0.Rip, code.0.as_ptr() as u64 + loop_bytes.len() as u64);
         assert_eq!(ctx.0.Rax, 0);
+    }
+}
+
+/// Allocation-free crash report for `STATUS_HEAP_CORRUPTION` (`0xC0000374`).
+/// Because the heap or its lock may be damaged, nothing here allocates or logs
+/// through `tracing`: every line is formatted into a stack buffer and written
+/// directly to `STD_ERROR_HANDLE` via `WriteFile`.
+mod heap_report {
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS;
+    use windows_sys::Win32::System::Threading::{GetCurrentThreadId, GetCurrentThreadStackLimits};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> HANDLE;
+        fn WriteFile(
+            file: HANDLE,
+            bytes: *const u8,
+            len: u32,
+            written: *mut u32,
+            overlapped: *mut std::ffi::c_void,
+        ) -> i32;
+    }
+    const STD_ERROR_HANDLE: u32 = -12_i32 as u32;
+
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    static REPORTER: AtomicU32 = AtomicU32::new(0);
+
+    pub(super) fn started() -> bool {
+        REPORTED.load(Ordering::Acquire)
+    }
+
+    pub(super) fn reporting_on_this_thread() -> bool {
+        let reporter = REPORTER.load(Ordering::Acquire);
+        // SAFETY: no arguments.
+        reporter != 0 && reporter == unsafe { GetCurrentThreadId() }
+    }
+
+    struct Line {
+        bytes: [u8; 256],
+        len: usize,
+    }
+
+    impl Line {
+        const fn new() -> Self {
+            Self { bytes: [0; 256], len: 0 }
+        }
+
+        fn finish(&mut self) -> &[u8] {
+            self.bytes[self.len] = b'\n';
+            &self.bytes[..=self.len]
+        }
+    }
+
+    impl std::fmt::Write for Line {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            let n = s.len().min(self.bytes.len() - 1 - self.len);
+            self.bytes[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+            self.len += n;
+            Ok(())
+        }
+    }
+
+    fn write_all(handle: HANDLE, mut bytes: &[u8]) {
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return;
+        }
+        while !bytes.is_empty() {
+            let mut written = 0u32;
+            // SAFETY: valid handle and byte slice.
+            let ok = unsafe {
+                WriteFile(handle, bytes.as_ptr(), bytes.len().min(u32::MAX as usize) as u32, &mut written, std::ptr::null_mut())
+            };
+            if ok == 0 || written == 0 {
+                break;
+            }
+            bytes = &bytes[written as usize..];
+        }
+    }
+
+    /// Reads `rsp + index * 8` only if the whole 8-byte word lies within `[low, high)`.
+    fn stack_word(rsp: usize, index: usize, low: usize, high: usize) -> Option<u64> {
+        let addr = rsp.checked_add(index.checked_mul(8)?)?;
+        let end = addr.checked_add(8)?;
+        if addr < low || end > high || low >= high {
+            return None;
+        }
+        // SAFETY: verified within the current thread's stack limits `[low, high)`.
+        Some(unsafe { (addr as *const u64).read_unaligned() })
+    }
+
+    pub(super) unsafe fn report(info: *const EXCEPTION_POINTERS) {
+        if REPORTED.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // SAFETY: no arguments.
+        let tid = unsafe { GetCurrentThreadId() };
+        REPORTER.store(tid, Ordering::Release);
+        larp_core::logging::wait_drained_lockfree(250);
+        // SAFETY: Win32 GetStdHandle with standard constant.
+        let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+        // SAFETY: caller verified non-null pointers.
+        let (record, ctx) = unsafe { (&*(*info).ExceptionRecord, &*(*info).ContextRecord) };
+        let mut low = 0usize;
+        let mut high = 0usize;
+        // SAFETY: writes current thread stack bounds.
+        unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
+        let mut line = Line::new();
+        let _ = write!(
+            line,
+            "CRASH: STATUS_HEAP_CORRUPTION (0xC0000374) tid={tid} rip=0x{:016x} rsp=0x{:016x} addr=0x{:016x}",
+            ctx.Rip, ctx.Rsp, record.ExceptionAddress as usize
+        );
+        write_all(stderr, line.finish());
+        let rsp = ctx.Rsp as usize;
+        for row in 0..4 {
+            let mut l = Line::new();
+            let _ = write!(l, "  stack+{:02x}:", row * 32);
+            let mut any = false;
+            for col in 0..4 {
+                if let Some(w) = stack_word(rsp, row * 4 + col, low, high) {
+                    let _ = write!(l, " {w:016x}");
+                    any = true;
+                }
+            }
+            if any {
+                write_all(stderr, l.finish());
+            }
+        }
+        REPORTER.store(0, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn line_truncates_safely_without_allocating() {
+            let mut line = Line::new();
+            for _ in 0..40 {
+                let _ = write!(line, "0123456789");
+            }
+            let out = line.finish();
+            assert_eq!(out.len(), 256);
+            assert_eq!(out[255], b'\n');
+        }
+
+        #[test]
+        fn stack_word_rejects_out_of_bounds() {
+            let buf = [0x1122_3344_5566_7788u64, 0x99aa_bbcc_ddee_ff00u64];
+            let base = buf.as_ptr() as usize;
+            let end = base + std::mem::size_of_val(&buf);
+            assert_eq!(stack_word(base, 0, base, end), Some(buf[0]));
+            assert_eq!(stack_word(base, 1, base, end), Some(buf[1]));
+            assert_eq!(stack_word(base, 2, base, end), None);
+            assert_eq!(stack_word(base.saturating_sub(8), 0, base, end), None);
+        }
     }
 }

@@ -398,6 +398,53 @@ fn slower_class_mask(cores: &[(u8, u64)]) -> u64 {
     cores.iter().filter(|core| core.0 < fastest).fold(0, |all, core| all | core.1)
 }
 
+fn fastest_class_mask(cores: &[(u8, u64)]) -> u64 {
+    let Some(fastest) = cores.iter().map(|core| core.0).max() else {
+        return 0;
+    };
+    let slower = slower_class_mask(cores);
+    if slower == 0 {
+        return 0;
+    }
+    cores.iter().filter(|core| core.0 == fastest).fold(0, |all, core| all | core.1)
+}
+
+/// Mode of `LARP_AUDIO_CORES`: `fast` (default: P-cores on hybrid CPUs) or `all` (no pin).
+fn audio_cores_fast(raw: Option<&str>) -> bool {
+    !matches!(raw.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("all" | "free" | "0" | "off"))
+}
+
+/// Keeps an audio thread off EcoQoS and (on hybrid CPUs with `LARP_AUDIO_CORES=fast`,
+/// default) pinned to P-cores so audio never stalls on E-cores. Opt-in `LARP_AUDIO_MMCSS=1`
+/// registers MMCSS "Pro Audio" (off by default to prevent hybrid/6C priority inversion).
+pub fn audio_thread() {
+    larp_gpu::qos::hot_thread();
+    let fast = audio_cores_fast(std::env::var("LARP_AUDIO_CORES").ok().as_deref());
+    let mut pinned = false;
+    if fast
+        && let Ok(cores) = classed_cores()
+    {
+        let mask = fastest_class_mask(&cores) as usize;
+        if mask != 0 {
+            let set = host!("kernel32.dll", "SetThreadAffinityMask": extern "system" fn(*mut c_void, usize) -> usize);
+            pinned = set(current_thread(), mask) != 0;
+        }
+    }
+    let mut mmcss = false;
+    if std::env::var("LARP_AUDIO_MMCSS").is_ok_and(|v| v.trim() == "1")
+        && let Some(address) = crate::host::function("avrt.dll", "AvSetMmThreadCharacteristicsW")
+    {
+        type SetCharacteristics = unsafe extern "system" fn(*const u16, *mut u32) -> *mut c_void;
+        // SAFETY: resolved System32 export with NUL-terminated UTF-16 class name.
+        unsafe {
+            let set: SetCharacteristics = std::mem::transmute(address);
+            let mut index = 0u32;
+            mmcss = !set(windows_sys::w!("Pro Audio"), &mut index).is_null();
+        }
+    }
+    tracing::info!(fast, pinned, mmcss, "audio thread: QoS and core placement");
+}
+
 /// Binds the calling background thread (a pipeline worker, a DirectStorage worker) to the
 /// efficient cores while the title is in play (`in_play`), to all of the process's
 /// processors otherwise ([`efficient_cores`]).
@@ -678,6 +725,19 @@ pub(crate) fn module() -> HleModule {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn audio_cores_and_fastest_class_mask() {
+        use super::{audio_cores_fast, fastest_class_mask};
+        assert!(audio_cores_fast(None));
+        assert!(audio_cores_fast(Some("fast")));
+        assert!(!audio_cores_fast(Some("all")));
+        assert!(!audio_cores_fast(Some("off")));
+        let uniform = [(0, 0x3f)];
+        assert_eq!(fastest_class_mask(&uniform), 0);
+        let hybrid = [(1, 0x0fff), (0, 0xf000)];
+        assert_eq!(fastest_class_mask(&hybrid), 0x0fff);
+    }
+
     #[test]
     fn background_cores_switch_and_slower_class() {
         assert!(super::background_wanted(Some("efficient")));

@@ -179,27 +179,28 @@ fn last(kind: u32) -> &'static AtomicU64 {
     &LAST[(kind as usize).min(LAST.len() - 1)]
 }
 
+/// Pure tick planner: given elapsed time since `start`, `interval`, `first` tick,
+/// and `last_tick`, returns `(tick, target_offset_from_start)`.
+fn plan_tick(elapsed: Duration, interval: Duration, first: u64, last_tick: u64) -> (u64, Duration) {
+    let interval_ns = interval.as_nanos().max(1);
+    let elapsed_ns = elapsed.as_nanos();
+    let tick = (first + (elapsed_ns / interval_ns + 1) as u64).max(last_tick.saturating_add(1));
+    let at = u128::from(tick.saturating_sub(first)).saturating_mul(interval_ns);
+    (tick, Duration::from_nanos(at.min(u128::from(u64::MAX)) as u64))
+}
+
 /// The next tick after now and after the last one a wait for `kind` ended
 /// on (an event happens once per tick: a wait woken a little early must not
-/// let the next one end on the same tick), and how long until it.
-fn next_tick(kind: u32) -> (u64, Duration, Duration) {
+/// let the next one end on the same tick), its absolute deadline, and the interval.
+fn next_tick(kind: u32) -> (u64, Option<Instant>, Duration) {
     let mut clock = clock();
     let c = clock.get_or_insert_with(|| Clock {
         start: Instant::now(),
         interval: SIXTIETH,
         first: 0,
     });
-    let elapsed = c.start.elapsed().as_nanos();
-    let interval = c.interval;
-    let interval_ns = interval.as_nanos().max(1);
-    let tick =
-        (c.first + (elapsed / interval_ns + 1) as u64).max(last(kind).load(Ordering::Relaxed) + 1);
-    let at = u128::from(tick - c.first) * interval_ns;
-    (
-        tick,
-        Duration::from_nanos(at.saturating_sub(elapsed) as u64),
-        interval,
-    )
+    let (tick, offset) = plan_tick(c.start.elapsed(), c.interval, c.first, last(kind).load(Ordering::Relaxed));
+    (tick, c.start.checked_add(offset), c.interval)
 }
 /// Device method: blocks until the next tick (or the time-out); an origin
 /// wait then hands out the new frame's token. Other events keep the token
@@ -216,8 +217,9 @@ pub(crate) extern "system" fn wait(
     larp_tracy::title_thread_name("title: waits for frame events");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::FrameWait);
     let origin = kind == ORIGIN;
-    let (mut tick, mut wait, interval) = next_tick(kind);
+    let (mut tick, mut deadline, interval) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
+    let now = Instant::now();
     // A poll: its time is up before the clock's next tick can come.
     let _timed = crate::framewaits::call(if limit < interval {
         crate::framewaits::Call::EventPoll
@@ -229,43 +231,46 @@ pub(crate) extern "system" fn wait(
     // tick that passed: sleeping on to the next one cost 17 ms of every
     // 730 ms frame (one run: "2.0 frame waits sleeping 16.8 ms"). Polls (a
     // time-out shorter than a tick) answer as before.
-    let even = origin && even_pacing() && limit >= clock_interval();
+    let even = origin && even_pacing() && limit >= interval;
     if even {
         // Even pacing (`LARP_EVEN_PACING=1`): a frame begins one interval after the last one
         // began, or at once if it is late, but never sooner. On the grid a late frame is
         // followed by one begun at once to catch up (presents 14 ms apart after 45 ms ones at a
         // 33 ms cap), which frame generation shows as a judder.
         let begun = *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        wait = begun.map_or(Duration::ZERO, |b| (b + clock_interval()).saturating_duration_since(now));
-    } else if limit >= wait
+        deadline = Some(begun.map_or(now, |b| b + interval));
+    } else if let Some(d) = deadline
+        && limit >= d.saturating_duration_since(now)
         && tick > last(kind).load(Ordering::Relaxed) + 1
     {
         tick -= 1;
-        wait = Duration::ZERO;
+        deadline = Some(now);
     }
-    crate::framewaits::slept(wait.min(limit).as_micros() as u64);
-    let hr = if wait > limit {
-        std::thread::sleep(limit);
-        TIMEOUT
+    let planned = deadline.map_or(Duration::MAX, |d| d.saturating_duration_since(now));
+    let (hr, blocked) = if planned > limit {
+        let cap_deadline = now.checked_add(limit);
+        let b = cap_deadline.map_or(Duration::ZERO, crate::pacing::sleep_to);
+        (TIMEOUT, b)
     } else {
-        // LnwZaTH: high-resolution timer + spin tail with LARP_PRECISE_PACING=1 (crate::pacing).
-        crate::pacing::sleep(wait);
+        // LnwZaTH: absolute deadline + high-resolution waitable timer & spin tail (crate::pacing).
+        let b = deadline.map_or(Duration::ZERO, crate::pacing::sleep_to);
         last(kind).fetch_max(tick, Ordering::Relaxed);
         if even {
             // The begin kept on the even schedule when on time (the sleep's few hundred
             // microseconds over do not add up), moved to now when late.
-            let now = Instant::now();
+            let woke = Instant::now();
             let mut begun = LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
-            *begun = Some(crate::pacing::next_begin(*begun, now, clock_interval(), Duration::from_millis(2)));
+            *begun = Some(crate::pacing::next_begin(*begun, woke, interval, Duration::from_millis(2)));
         }
-        S_OK
+        (S_OK, b)
     };
+    let wait_us = blocked.as_micros() as u64;
+    crate::framewaits::slept(wait_us);
     #[cfg(feature = "diagnostics")]
     {
         use crate::copystat::{C, add};
         add(C::PaceWaits, 1);
-        add(C::PaceUs, wait.min(limit).as_micros() as u64);
+        add(C::PaceUs, wait_us);
     }
     // A frame begun on a time-out takes no tick: its flip still does.
     if origin && (hr == S_OK || flags & TOKEN_ON_TIMEOUT != 0) {
@@ -288,7 +293,7 @@ pub(crate) extern "system" fn wait(
         flags,
         hr,
         tick,
-        wait_us = wait.as_micros() as u64,
+        wait_us,
         frame = current(),
         "frame wait: returned"
     );
@@ -313,6 +318,19 @@ pub(crate) extern "system" fn statistics(
 #[cfg(test)]
 mod lnwzath_tests {
     use super::*;
+
+    #[test]
+    fn absolute_deadlines_stay_on_original_phase() {
+        for hz in [30u64, 40, 60, 120, 240] {
+            let interval = Duration::from_micros((1_000_000 + hz / 2) / hz);
+            for i in 0u32..500 {
+                let elapsed = interval * i + Duration::from_micros(300);
+                let (tick, offset) = plan_tick(elapsed, interval, 12, 12 + u64::from(i));
+                assert_eq!(tick, 13 + u64::from(i));
+                assert_eq!(offset, interval * (i + 1));
+            }
+        }
+    }
 
     #[test]
     fn a_rate_above_sixty_replaces_a_sixtieth_and_keeps_thirty_unless_all() {

@@ -18,8 +18,8 @@
 //! Changed from the source fork: no coupling to its pipeline-preload
 //! accounting (this tree has none); physical-RAM pressure is sampled here.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Once, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Memory::WIN32_MEMORY_REGION_INFORMATION;
 
@@ -33,6 +33,38 @@ const LOW_PHYSICAL: u64 = 2 << 30;
 // Only the native NVIDIA automatic schedule publishes a worker.
 static WORKER: OnceLock<std::thread::Thread> = OnceLock::new();
 static PENDING: AtomicBool = AtomicBool::new(false);
+static RETRIM: AtomicBool = AtomicBool::new(false);
+static WARM_MAPPED: AtomicBool = AtomicBool::new(false);
+static LAST_MAPPED_MB: AtomicU64 = AtomicU64::new(0);
+
+#[allow(dead_code)]
+pub(crate) fn warm_mapped() -> bool {
+    WARM_MAPPED.load(Ordering::Relaxed)
+}
+
+pub(crate) fn last_mapped_mb() -> u64 {
+    LAST_MAPPED_MB.load(Ordering::Relaxed)
+}
+
+/// The driver can fault a previously trimmed mapping back in before a
+/// compile returns. Request a pass even without a completion notification.
+pub(crate) fn long_wait() {
+    if let Some(worker) = WORKER.get()
+        && request_retrim()
+    {
+        worker.unpark();
+    }
+}
+
+fn request_retrim() -> bool {
+    RETRIM.store(true, Ordering::Relaxed);
+    PENDING.store(true, Ordering::Release);
+    true
+}
+
+fn take_retrim(look: Option<u32>) -> bool {
+    look.is_none() && RETRIM.swap(false, Ordering::Relaxed)
+}
 
 fn request_check(pending: &AtomicBool) -> bool {
     !pending.swap(true, Ordering::Relaxed)
@@ -81,7 +113,7 @@ impl BurstTimer {
             if until.is_some_and(|end| now >= end) {
                 return;
             }
-            let delay = self.delay(now, PENDING.load(Ordering::Relaxed));
+            let delay = self.delay(now, PENDING.load(Ordering::Acquire));
             if delay == Some(Duration::ZERO) {
                 PENDING.store(false, Ordering::Relaxed);
                 inspect();
@@ -205,6 +237,113 @@ struct CacheView {
     path: String,
 }
 
+// Serialize scans and trims so a stale snapshot cannot forget a mapping the
+// other thread just trimmed. Never hold this lock across a driver compile.
+static DONE: Mutex<Vec<CacheView>> = Mutex::new(Vec::new());
+
+fn needs_probe(views: &[CacheView]) -> bool {
+    !views.iter().any(|v| v.len >= 1 << 30)
+}
+
+fn trim_views(
+    done: &mut Vec<CacheView>,
+    fresh: &[&CacheView],
+    retrim: bool,
+    mut trim: impl FnMut(&CacheView) -> u64,
+) -> u64 {
+    let earlier = done.len();
+    let mut skipped = 0;
+    for &view in fresh {
+        let missed = trim(view);
+        skipped += missed;
+        if missed == 0 {
+            done.push(view.clone());
+        }
+    }
+    if retrim {
+        for view in &done[..earlier] {
+            skipped += trim(view);
+        }
+    }
+    skipped
+}
+
+/// An internal, never dispatched PSO. Its literal changes on every launch
+/// and survives optimization because the shader writes it to the UAV.
+fn compile_probe() -> windows::core::Result<()> {
+    use crate::host;
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_COMPUTE_PIPELINE_STATE_DESC, D3D12_ROOT_PARAMETER_TYPE_UAV,
+        D3D12_SHADER_BYTECODE, ID3D12PipelineState,
+    };
+    use windows::core::s;
+
+    let device = &host::host().ok_or_else(windows::core::Error::empty)?.device;
+    let literal = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u32;
+    let source = format!(
+        "RWByteAddressBuffer u : register(u0); [numthreads(1,1,1)] void main() {{ u.Store(0, {literal}u); }}"
+    );
+    let code = host::compile(&source, s!("main"), s!("cs_5_1"))?;
+    let params = [host::root_param_descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 0)];
+    let root = host::root_signature_from_params(device, &params)?;
+    let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+        pRootSignature: ManuallyDrop::new(Some(root)),
+        CS: D3D12_SHADER_BYTECODE {
+            pShaderBytecode: code.as_ptr().cast(),
+            BytecodeLength: code.len(),
+        },
+        ..Default::default()
+    };
+    // SAFETY: the signature and shader bytes live through creation.
+    let result = unsafe { device.CreateComputePipelineState::<ID3D12PipelineState>(&desc) };
+    drop(ManuallyDrop::into_inner(desc.pRootSignature));
+    result.map(drop)
+}
+
+fn probe() -> &'static str {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let (send, recv) = channel();
+    let worker = std::thread::Builder::new().name("larp-cache-probe".into()).spawn(move || {
+        let _ = send.send(compile_probe().is_ok());
+    });
+    if worker.is_err() {
+        return "spawn failed";
+    }
+    match recv.recv_timeout(Duration::from_secs(15)) {
+        Ok(true) => "compiled",
+        Ok(false) => "compile failed",
+        Err(RecvTimeoutError::Timeout) => "timed out",
+        Err(RecvTimeoutError::Disconnected) => "thread exited",
+    }
+}
+
+/// Warm-map and trim NVIDIA's DXCache at startup so the first uncached
+/// in-world pipeline does not trigger a multi-second lazy DXCache map freeze.
+pub(crate) fn warm_at_startup() {
+    let started = Instant::now();
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut views = find();
+    let forced = needs_probe(&views);
+    let mut status = "already mapped";
+    if forced {
+        drop(done);
+        status = probe();
+        done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+        views = find();
+    }
+    done.retain(|view| views.contains(view));
+    let fresh: Vec<_> = views.iter().filter(|v| !done.contains(v)).collect();
+    let skipped = trim_views(&mut done, &fresh, false, take_out);
+    let mapped = !needs_probe(&done);
+    WARM_MAPPED.store(mapped, Ordering::Relaxed);
+    tracing::info!(
+        forced, status, views = views.len(), mapped_mb = last_mapped_mb(), warm_mapped = mapped,
+        skipped, elapsed_ms = started.elapsed().as_millis(),
+        "driver shader cache: startup warm-map"
+    );
+}
+
 fn run(schedule: Schedule, adaptive: bool) {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_IDLE};
     // SAFETY: lowers this background worker's own priority so address-space
@@ -212,43 +351,42 @@ fn run(schedule: Schedule, adaptive: bool) {
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_IDLE);
     }
-    let mut done: Vec<CacheView> = Vec::new();
     let trim = schedule != Schedule::Report;
     let every = schedule.interval();
-    let mut inspect = |look: Option<u32>| {
+    if adaptive && trim {
+        warm_at_startup();
+    }
+    let inspect = |look: Option<u32>| {
         let t0 = Instant::now();
+        let retrim = take_retrim(look);
+        let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
         let views = find();
         done.retain(|view| views.contains(view));
-        let mapped: u64 = views.iter().map(|v| v.len as u64).sum();
-        let fresh: Vec<_> = views.iter().filter(|v| !done.contains(v)).cloned().collect();
+        let mapped_mb = last_mapped_mb();
+        let fresh: Vec<_> = views.iter().filter(|v| !done.contains(v)).collect();
         // Working-set residency is only measured in report mode: the query
         // is slow over gigabytes of mappings and trimming does not need it.
         let before: u64 = if trim { 0 } else { fresh.iter().map(|v| resident(v.base, v.len)).sum() };
-        let mut skipped = 0;
-        if trim {
-            for view in &fresh {
-                let missed = take_out(view);
-                skipped += missed;
-                if missed == 0 {
-                    done.push(view.clone());
-                }
-            }
+        let skipped = if trim { trim_views(&mut done, &fresh, retrim, take_out) } else { 0 };
+        if !needs_probe(&done) {
+            WARM_MAPPED.store(true, Ordering::Relaxed);
         }
         let mb = |b: u64| b >> 20;
         match look {
-            None if !fresh.is_empty() => tracing::info!(
-                mapped_mb = mb(mapped),
+            None if retrim || !fresh.is_empty() => tracing::info!(
+                mapped_mb,
                 new_views = fresh.len(),
+                retrim,
                 skipped,
                 elapsed_ms = t0.elapsed().as_millis(),
-                "driver shader cache: trimmed new views after uncached pipeline creation"
+                "driver shader cache: checked views during pipeline creation"
             ),
             None => {}
             Some(look) => tracing::info!(
                 "driver shader cache (LARP_DRIVER_CACHE_TRIM), look {look} of {LOOKS}: {} views of {} MB mapped; new views {} {}; \
                  pieces skipped as the range was no longer that view {} (must be 0); {} ms",
                 views.len(),
-                mb(mapped),
+                mapped_mb,
                 fresh.len(),
                 if !trim {
                     format!("with {} MB in the working set (report: left in)", mb(before))
@@ -467,6 +605,8 @@ fn find() -> Vec<CacheView> {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
+    let mapped: u64 = views.iter().map(|v| v.len as u64).sum();
+    LAST_MAPPED_MB.store(mapped >> 20, Ordering::Relaxed);
     views
 }
 
@@ -579,6 +719,41 @@ fn take_out(view: &CacheView) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cache_view(len: usize) -> CacheView {
+        CacheView { base: PAGE, len, path: String::new() }
+    }
+
+    #[test]
+    fn needs_probe_detects_missing_gigabyte_mapping() {
+        let small = cache_view(16 << 20);
+        assert!(super::needs_probe(&[]));
+        assert!(super::needs_probe(std::slice::from_ref(&small)));
+        assert!(super::needs_probe(&[small.clone(), cache_view((1 << 30) - PAGE)]));
+        assert!(!super::needs_probe(&[small, cache_view(1 << 30)]));
+        assert!(!super::needs_probe(&[cache_view((1 << 30) + PAGE)]));
+    }
+
+    #[test]
+    fn burst_timer_retrims_on_long_wait() {
+        let mut timer = BurstTimer::default();
+        let start = Instant::now();
+        let mut done = vec![cache_view(1 << 30)];
+        let fresh = cache_view(16 << 20);
+        let mut seen = Vec::new();
+        assert!(request_retrim());
+        assert_eq!(timer.delay(start, PENDING.load(Ordering::Acquire)), Some(BurstTimer::DEBOUNCE));
+        assert!(!take_retrim(Some(1)), "a scheduled look must leave the request pending");
+        let first = start + BurstTimer::DEBOUNCE;
+        assert_eq!(timer.delay(first, PENDING.swap(false, Ordering::Acquire)), Some(Duration::ZERO));
+        trim_views(&mut done, &[&fresh], take_retrim(None), |v| {
+            seen.push(v.len);
+            0
+        });
+        assert_eq!(seen, [16 << 20, 1 << 30]);
+        assert_eq!(done.len(), 2);
+        timer.completed(first);
+    }
 
     #[test]
     fn uncached_completions_wake_once_per_gameplay_burst() {

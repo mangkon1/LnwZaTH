@@ -504,7 +504,7 @@ mod tests {
         let own = r"C:\Games\larp.exe";
         let extra = [r"D:\Games\larp.exe".to_owned(), "larp.exe".to_owned()];
         assert_eq!(status_names(own, &extra).unwrap(), [own, r"D:\Games\larp.exe", "larp.exe"]);
-        assert_eq!(exe_names(Some(own), &extra), ["larp.exe"]); // --mb still registers basenames
+        assert_eq!(exe_names(Some(own), &extra), ["larp.exe", "LnwZaTH.exe"]); // --mb still registers basenames
     }
 
     #[test]

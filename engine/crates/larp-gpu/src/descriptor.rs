@@ -1430,6 +1430,9 @@ pub(crate) fn read_record<const N: usize>(handle: u64) -> [u32; N] {
         // Yielding only to other runnable peers can keep all cores busy.
         if spins_left > 0 {
             spins_left -= 1;
+            if spins_left == 64 {
+                std::thread::yield_now();
+            }
             spin_loop();
         } else {
             sleep(std::time::Duration::from_millis(1));

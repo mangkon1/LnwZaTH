@@ -108,7 +108,7 @@ $ResolutionSizes = @{ '1080p' = '1920x1080'; '1440p' = '2560x1440'; '4k' = '3840
 $IniKeys = [ordered]@{
     game_dir = ''; preset = 'auto'; resolution = '1440p'
     max_fps = '120'; fps_mode = 'framegen'; frame_generation = 'auto'; cpu_assist = 'auto'
-    antilag2 = '1'; even_pacing = '1'; skip_intro = '0'; lift_30fps = '0'
+    antilag2 = '1'; reflex = 'on'; no_tearing = '0'; audio_mmcss = '1'; even_pacing = '1'; skip_intro = '0'; lift_30fps = '0'
     controls = 'auto'; display_mode = 'borderless'
     stream_budget = ''; card_budget = ''; pipeline_wait_ms = ''
     clear_cache_on_change = '1'; set_gpu_preference = '1'
@@ -162,7 +162,8 @@ function Read-Ini {
     if ($map['view_cache'] -notin @('auto', 'on', 'off')) { $map['view_cache'] = 'auto' }
     if ($map['gpu_headroom'] -notin @('auto', 'off')) { $map['gpu_headroom'] = 'auto' }
     foreach ($k in @('headroom_step', 'headroom_max')) { if ($map[$k] -notmatch '^[0-3]$') { $map[$k] = $IniKeys[$k] } }
-    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check', 'precise_pacing', 'thread_qos')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
+    if ($map['reflex'] -notin @('on', 'boost', 'off')) { $map['reflex'] = 'on' }
+    foreach ($k in @('card_times', 'present_queue', 'unclean_exit_check', 'disk_check', 'precise_pacing', 'thread_qos', 'no_tearing', 'audio_mmcss')) { if ($map[$k] -notin @('0', '1')) { $map[$k] = $IniKeys[$k] } }
     if ($map['kept_mips_mb'] -notmatch '^(\d+|default)$') { $map['kept_mips_mb'] = '256' }
     if ($map['ownerless_views'] -notmatch '^(\d+|default)$') { $map['ownerless_views'] = '1048576' }
     if ($map['stream_budget'] -notmatch '^(\d+|auto|default)?$') { $map['stream_budget'] = '' }
@@ -972,6 +973,9 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($cfg['list_lock'] -ne 'std') { $envs['LARP_LIST_LOCK'] = 'light' }
     if ($cfg['view_cache'] -eq 'on' -or ($cfg['view_cache'] -eq 'auto' -and $guard.CpuBound)) { $envs['LARP_VIEW_CACHE'] = '1' }
     if ($cfg['thread_qos'] -eq '1') { $envs['LARP_THREAD_QOS'] = '1' }
+    if ($cfg['audio_mmcss'] -eq '1') { $envs['LARP_AUDIO_MMCSS'] = '1' }
+    if ($cfg['no_tearing'] -eq '1') { $envs['LARP_NO_TEARING'] = '1' }
+    if ($gpu.IsNvidia -and $cfg['reflex'] -in @('on', 'boost', 'off')) { $envs['LARP_REFLEX'] = $cfg['reflex'] }
     if ($cfg['card_times'] -eq '1') { $envs['LARP_CARD_TIMES'] = '1' }
     if ($cfg['dstorage_workers'] -ne 'auto') { $envs['LARP_DSTORAGE_WORKERS'] = $cfg['dstorage_workers'] }
     if ($cfg['fast_first_compile'] -eq '1') { $envs['LARP_PIPELINE_HOLD_PRIORITY'] = 'normal' }
@@ -1269,7 +1273,16 @@ function New-FlatButton($parent, $text, $x, $y, $w, $h) {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $text; $b.FlatStyle = 'Flat'; $b.BackColor = $Theme.Field; $b.ForeColor = $Theme.Fg; $b.FlatAppearance.BorderColor = $Theme.Line
     $b.FlatAppearance.MouseOverBackColor = $Theme.CardHi
-    $b.Location = & $Pt $x $y; $b.Size = & $Sz $w $h; $b.Cursor = 'Hand'; $b.UseVisualStyleBackColor = $false; $parent.Controls.Add($b); return $b
+    $b.Location = & $Pt $x $y; $b.Size = & $Sz $w $h; $b.Cursor = 'Hand'; $b.UseVisualStyleBackColor = $false
+    # Round 13: disabled flat buttons draw near-black by default; repaint them muted slate.
+    $b.Add_Paint({ param($ctl, $ev)
+            if ($ctl.Enabled) { return }
+            $g = $ev.Graphics
+            $bg = New-Object System.Drawing.SolidBrush($ctl.BackColor); $g.FillRectangle($bg, 1, 1, [math]::Max(0, $ctl.Width - 2), [math]::Max(0, $ctl.Height - 2)); $bg.Dispose()
+            [System.Windows.Forms.TextRenderer]::DrawText($g, $ctl.Text, $ctl.Font, $ctl.ClientRectangle, $Theme.DisabledText, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, NoPrefix, SingleLine')
+        })
+    $b.Add_EnabledChanged({ param($ctl) $ctl.Invalidate() })
+    $parent.Controls.Add($b); return $b
 }
 function New-Label($parent, $x, $y, $w, $h, $font, $color) {
     $l = New-Object System.Windows.Forms.Label
@@ -1289,37 +1302,72 @@ function New-DarkForm([string]$title, $w, $h) {
 
 # PC check: what this PC has and what to fix (GPU, driver, NVIDIA heap, GPU scheduling, RAM,
 # page file, disk, overlays). Returns $true when the NVIDIA heap fix ran.
+# Round 13: strictly local DLL copy helper (zero internet downloads).
+function Import-LocalUpscalerDlls([string]$srcDir) {
+    $copied = New-Object System.Collections.ArrayList
+    if (-not $srcDir -or -not (Test-Path -LiteralPath $srcDir)) { return @() }
+    $dlssDir = Join-Path $Root 'bin\dlss'
+    $fsrDir = Join-Path $Root 'bin\fsr'
+    if (-not (Test-Path -LiteralPath $dlssDir)) { New-Item -ItemType Directory -Path $dlssDir -Force | Out-Null }
+    if (-not (Test-Path -LiteralPath $fsrDir)) { New-Item -ItemType Directory -Path $fsrDir -Force | Out-Null }
+    $dlssNames = @('nvngx_dlss.dll', 'nvngx_dlssg.dll', 'sl.interposer.dll', 'sl.common.dll', 'sl.dlss.dll', 'sl.dlss_g.dll', 'sl.reflex.dll', 'sl.pcl.dll')
+    $files = Get-ChildItem -LiteralPath $srcDir -Filter '*.dll' -File -Recurse -Depth 3 -ErrorAction SilentlyContinue
+    foreach ($fi in $files) {
+        $lo = $fi.Name.ToLowerInvariant()
+        if ($lo -in $dlssNames) {
+            Copy-Item -LiteralPath $fi.FullName -Destination (Join-Path $dlssDir $fi.Name) -Force -ErrorAction SilentlyContinue
+            if (-not $copied.Contains($fi.Name)) { [void]$copied.Add($fi.Name) }
+        } elseif ($lo -like 'amd_fidelityfx_*.dll' -or $lo -like 'ffx_*.dll') {
+            Copy-Item -LiteralPath $fi.FullName -Destination (Join-Path $fsrDir $fi.Name) -Force -ErrorAction SilentlyContinue
+            if (-not $copied.Contains($fi.Name)) { [void]$copied.Add($fi.Name) }
+        }
+    }
+    return @($copied)
+}
+
 function Show-PcCheck($owner, [string]$gameDir) {
-    $dlg = New-DarkForm (T 'pc.title') 780 560
-    $head = New-Label $dlg 20 14 740 22 $Fonts.Cap $Theme.Muted; $head.Text = T 'pc.heading'
-    $list = New-Object System.Windows.Forms.Panel; $list.Location = & $Pt 20 40; $list.Size = & $Sz 740 410; $list.AutoScroll = $true; $list.BackColor = $Theme.Card
+    $dlg = New-DarkForm (T 'pc.title') 840 580
+    $head = New-Label $dlg 20 14 800 22 $Fonts.Cap $Theme.Muted; $head.Text = T 'pc.heading'
+    $list = New-Object System.Windows.Forms.Panel; $list.Location = & $Pt 20 40; $list.Size = & $Sz 800 426; $list.AutoScroll = $true; $list.BackColor = $Theme.Card
     $dlg.Controls.Add($list)
-    $foot = New-Label $dlg 20 456 740 44 $Fonts.Small $Theme.Muted
-    $fixBtn = New-FlatButton $dlg '' 20 508 330 36; $fixBtn.Visible = $false; $fixBtn.ForeColor = $Theme.Accent2
-    $closeBtn = New-FlatButton $dlg (T 'imp.close') 640 508 120 36
+    $foot = New-Label $dlg 20 474 800 40 $Fonts.Small $Theme.Muted
+    $fixBtn = New-FlatButton $dlg '' 20 522 250 36; $fixBtn.Visible = $false; $fixBtn.ForeColor = $Theme.Accent2; $fixBtn.Font = $Fonts.Small
+    $hagsBtn = New-FlatButton $dlg (T 'pc.open_hags') 278 522 198 36; $hagsBtn.ForeColor = $Theme.Fg; $hagsBtn.Font = $Fonts.Small
+    $dllBtn = New-FlatButton $dlg (T 'pc.import_dlls') 484 522 206 36; $dllBtn.ForeColor = $Theme.Accent2; $dllBtn.Font = $Fonts.Small
+    $closeBtn = New-FlatButton $dlg (T 'imp.close') 700 522 120 36; $closeBtn.Font = $Fonts.Small
     $closeBtn.Add_Click({ $dlg.Close() })
+    $hagsBtn.Add_Click({ try { Start-Process 'ms-settings:display-advancedgraphics' } catch { } })
     $script:pcFixed = $false
     $fill = {
         $list.Controls.Clear()
         $dlg.Cursor = 'WaitCursor'
         $rows = Get-PcChecks $gpu $Cpu (Find-Exe) $gameDir
         $dlg.Cursor = 'Default'
-        $y = 8; $bad = 0
+        $y = 10; $fails = 0; $warns = 0
         foreach ($r in $rows) {
             $mark = switch ($r.State) { 'ok' { [string][char]0x2714 } 'fail' { [string][char]0x2716 } 'warn' { '!' } default { 'i' } }
             $col = switch ($r.State) { 'ok' { $Theme.Ok } 'fail' { $Theme.Bad } 'warn' { $Theme.Warn } default { $Theme.Muted } }
-            if ($r.State -in 'fail', 'warn') { $bad++ }
-            $m = New-Object System.Windows.Forms.Label; $m.Text = $mark; $m.ForeColor = $col; $m.Font = $Fonts.Seg; $m.AutoSize = $false; $m.Size = & $Sz 24 24; $m.Location = & $Pt 8 $y
+            if ($r.State -eq 'fail') { $fails++ } elseif ($r.State -eq 'warn') { $warns++ }
+            $m = New-Object System.Windows.Forms.Label; $m.Text = $mark; $m.ForeColor = $col; $m.Font = $Fonts.Seg; $m.AutoSize = $false; $m.Size = & $Sz 24 28; $m.Location = & $Pt 10 $y
             $t = New-Object System.Windows.Forms.Label; $t.Text = $r.Text; $t.ForeColor = $Theme.Fg; $t.Font = $Fonts.Small; $t.UseMnemonic = $false
-            $t.MaximumSize = & $Sz 680 0; $t.AutoSize = $true; $t.Location = & $Pt 36 ($y + 3)
+            $t.MaximumSize = & $Sz 734 0; $t.AutoSize = $true; $t.Location = & $Pt 38 ($y + 2)
             $list.Controls.Add($m); $list.Controls.Add($t)
             $y += [math]::Max(28, [int]($t.PreferredHeight / $script:UiK) + 10)
         }
-        $foot.Text = if ($bad) { T 'pc.foot_bad' $bad } else { T 'pc.foot_ok' }
-        $foot.ForeColor = if ($bad) { $Theme.Warn } else { $Theme.Ok }
-        if ($gpu.IsNvidia -and (Find-Exe)) {
+        if ($fails -gt 0) {
+            $foot.Text = T 'pc.foot_fail' $fails $warns; $foot.ForeColor = $Theme.Bad
+        } elseif ($warns -gt 0) {
+            $foot.Text = T 'pc.foot_warn' $warns; $foot.ForeColor = $Theme.Warn
+        } else {
+            $foot.Text = T 'pc.foot_ok'; $foot.ForeColor = $Theme.Ok
+        }
+        $heapRow = $rows | Where-Object { $_.Text -like '*Shader heap*' } | Select-Object -First 1
+        $needHeap = ($null -ne $heapRow -and $heapRow.State -ne 'ok')
+        if ($gpu.IsNvidia -and (Find-Exe) -and $needHeap) {
             $want = Get-NvHeapWanted $gpu
             $fixBtn.Text = T 'pc.fix_heap' $want; $fixBtn.Tag = $want; $fixBtn.Visible = $true
+        } else {
+            $fixBtn.Visible = $false
         }
     }
     $fixBtn.Add_Click({
@@ -1328,6 +1376,21 @@ function Show-PcCheck($owner, [string]$gameDir) {
             $script:pcFixed = $script:pcFixed -or $ok
             [void][System.Windows.Forms.MessageBox]::Show($(if ($ok) { T 'pc.heap_done' $fixBtn.Tag } else { T 'pc.heap_failed' $fixBtn.Tag $exe }), 'LnwZaTH', 'OK', $(if ($ok) { 'Information' } else { 'Warning' }))
             & $fill
+        })
+    $dllBtn.Add_Click({
+            $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+            $fb.Description = T 'pc.import_pick'
+            if ($gameDir -and (Test-Path -LiteralPath $gameDir)) { $fb.SelectedPath = $gameDir }
+            if ($fb.ShowDialog($dlg) -ne 'OK') { return }
+            $dlg.Cursor = 'WaitCursor'
+            $found = Import-LocalUpscalerDlls $fb.SelectedPath
+            $dlg.Cursor = 'Default'
+            if ($found.Count -gt 0) {
+                [void][System.Windows.Forms.MessageBox]::Show($dlg, (T 'pc.import_done' $found.Count ($found -join ', ')), 'LnwZaTH', 'OK', 'Information')
+                & $fill
+            } else {
+                [void][System.Windows.Forms.MessageBox]::Show($dlg, (T 'pc.import_none'), 'LnwZaTH', 'OK', 'Information')
+            }
         })
     $dlg.Add_Shown({ & $fill })
     Set-FitToScreen $dlg
@@ -1438,7 +1501,7 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     # CPU-limited (few threads, supported GPU): CPU assist on; at start it applies the CPU-side
     # cuts (crowd/traffic density, ...) and keeps the GPU picture.
     $v.cpu_assist = if ($guard -and $guard.CpuLimited) { 'on' } else { 'auto' }
-    $v.even_pacing = '1'; $v.antilag2 = $(if ($gpu.IsAmd) { '1' } else { '0' })
+    $v.even_pacing = '1'; $v.antilag2 = $(if ($gpu.IsAmd) { '1' } else { '0' }); $v.reflex = 'on'; $v.audio_mmcss = '1'; $v.no_tearing = '0'
     $v.display_mode = 'borderless'; $v.lift_30fps = '0'
     $v.clear_cache_on_change = '1'; $v.set_gpu_preference = '1'
     # Threads and memory: the engine's and the launcher's measured defaults.
@@ -1581,22 +1644,22 @@ function Show-VendorPick($owner, $cfg, $gpu) {
     Initialize-LnwUi
     $detected = Get-DetectedVendor $gpu
     $current = Get-SettingsVendor $cfg $gpu
-    $dlg = New-DarkForm ('LnwZaTH - ' + (T 'vendor.title')) 560 330
+    $dlg = New-DarkForm ('LnwZaTH - ' + (T 'vendor.title')) 560 350
     if ($owner) { $dlg.StartPosition = 'CenterParent' }
     $h = New-Label $dlg 28 22 504 34 $Fonts.CardTitle $Theme.Fg; [void](Set-T $h 'Text' 'vendor.question')
-    $sub = New-Label $dlg 28 58 504 40 $Fonts.Small $Theme.Muted
+    $sub = New-Label $dlg 28 58 504 52 $Fonts.Small $Theme.Muted
     $sub.Text = if ($detected -eq 'common') { T 'vendor.detected_other' $gpu.Name } else { T 'vendor.detected' $gpu.Name }
     $script:vendorChoice = $current
     $btns = @{}
     $opts = @(@('nvidia', 'vendor.nvidia', 28), @('amd', 'vendor.amd', 200), @('common', 'vendor.common', 372))
     foreach ($o in $opts) {
-        $b = New-FlatButton $dlg (T $o[1]) $o[2] 110 160 64; $b.Font = $Fonts.Seg; $b.Tag = $o[0]
+        $b = New-FlatButton $dlg (T $o[1]) $o[2] 118 160 64; $b.Font = $Fonts.Seg; $b.Tag = $o[0]
         $b.Add_Click({ param($ctl) $script:vendorChoice = [string]$ctl.Tag; foreach ($x in $btns.Values) { $sel = ([string]$x.Tag -eq $script:vendorChoice); $x.BackColor = if ($sel) { $Theme.Sel } else { $Theme.Field }; $x.FlatAppearance.BorderColor = if ($sel) { $Theme.Accent } else { $Theme.Line } } })
         $btns[$o[0]] = $b
     }
     foreach ($x in $btns.Values) { $sel = ([string]$x.Tag -eq $current); $x.BackColor = if ($sel) { $Theme.Sel } else { $Theme.Field }; $x.FlatAppearance.BorderColor = if ($sel) { $Theme.Accent } else { $Theme.Line } }
-    $note = New-Label $dlg 28 190 504 60 $Fonts.Small $Theme.Muted; [void](Set-T $note 'Text' 'vendor.note')
-    $ok = New-FlatButton $dlg (T 'vendor.ok') 372 266 160 40; $ok.Font = $Fonts.Seg; $ok.BackColor = $Theme.Accent; $ok.FlatAppearance.BorderColor = $Theme.Accent
+    $note = New-Label $dlg 28 194 504 74 $Fonts.Small $Theme.Muted; [void](Set-T $note 'Text' 'vendor.note')
+    $ok = New-FlatButton $dlg (T 'vendor.ok') 372 284 160 40; $ok.Font = $Fonts.Seg; $ok.BackColor = $Theme.Accent; $ok.FlatAppearance.BorderColor = $Theme.Accent
     $ok.Add_Click({ param($ctl) $ctl.FindForm().DialogResult = 'OK'; $ctl.FindForm().Close() })
     $dlg.AcceptButton = $ok
     [void]$dlg.ShowDialog($owner)
@@ -1612,7 +1675,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $expBefore['game_dir'] = '-'
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'LnwZaTH - ' + (T 'main.advanced'); $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 960 814; $form.StartPosition = 'CenterParent'
+    $form.Text = 'LnwZaTH - ' + (T 'main.advanced'); $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 960 834; $form.StartPosition = 'CenterParent'
     $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $Theme.Bg; $form.ForeColor = $Theme.Fg; $form.Font = $Fonts.Ui
     if ($script:LnwIcon) { $form.Icon = $script:LnwIcon; $form.ShowIcon = $true }
     $form.Add_HandleCreated({ try { [LnwDwm]::Dark($form.Handle) } catch { } })
@@ -1710,7 +1773,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     }
 
     # ---------------- pages (tabs) under the header
-    function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $Pt 0 154; $pg.Size = & $Sz 960 590; $pg.BackColor = $Theme.Bg; $form.Controls.Add($pg); return $pg }
+    function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $Pt 0 154; $pg.Size = & $Sz 960 614; $pg.BackColor = $Theme.Bg; $form.Controls.Add($pg); return $pg }
     $pageMain = New-Page; $pageGame = New-Page; $pageAdv = New-Page; $pageCpu = New-Page
     $navBtns = New-Segments $form 24 120 600 28 @((T 'tab.manual'), (T 'tab.game'), (T 'tab.advanced'), (T 'tab.cpu'))
     for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $navBtns[$i]; P = 'Text'; K = @('tab.manual', 'tab.game', 'tab.advanced', 'tab.cpu')[$i] }) }
@@ -1761,44 +1824,51 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $cFps.Controls.Add($planLabel)
 
     # ---------------- card: graphics (left bottom)
-    $cGfx = New-Card 'card.graphics' 24 166 420 204
+    $cGfx = New-Card 'card.graphics' 24 166 420 234
     $keys = @($Presets.Keys)
     $cap = Set-TH (New-Caption $cGfx '' 16 36) 'lbl.preset'
-    $presetBox = New-Combo $cGfx 16 54 388 @($keys | ForEach-Object { T ('preset.' + $_) }) ([array]::IndexOf($keys, $cfg['preset']))
+    $presetBox = New-Combo $cGfx 16 62 388 @($keys | ForEach-Object { T ('preset.' + $_) }) ([array]::IndexOf($keys, $cfg['preset']))
     [void]$script:LnwBindings.Add(@{ C = $presetBox; P = 'Items'; K = @($keys | ForEach-Object { 'preset.' + $_ }) })
-    $cap = Set-TH (New-Caption $cGfx '' 16 94) 'lbl.resolution'
-    $resBox = New-Combo $cGfx 16 112 186 @('1080p', (T 'res.recommended'), '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
+    $cap = Set-TH (New-Caption $cGfx '' 16 96) 'lbl.resolution'
+    $resBox = New-Combo $cGfx 16 122 164 @('1080p', (T 'res.recommended'), '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
     [void]$script:LnwBindings.Add(@{ C = $resBox; P = 'Items'; K = @('1080p', 'res.recommended', '4K') })
-    $cap = Set-TH (New-Caption $cGfx '' 218 94) 'lbl.frame_generation'
-    $fgBox = New-Combo $cGfx 218 112 186 @((T 'fg.auto'), (T 'fg.off'), '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
+    $cap = Set-TH (New-Caption $cGfx '' 192 96) 'lbl.frame_generation'
+    $fgBox = New-Combo $cGfx 192 122 212 @((T 'fg.auto'), (T 'fg.off'), '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
     [void]$script:LnwBindings.Add(@{ C = $fgBox; P = 'Items'; K = @('fg.auto', 'fg.off', '2x', '3x', '4x') })
-
-    # ---------------- card: quick toggles (right bottom)
-    $cTog = New-Card 'card.quick' 456 166 480 204
-    $tAnti = New-Toggle $cTog '' 16 176 ($cfg['antilag2'] -eq '1')
+    # Round 13: vendor low-latency control in Graphics card (NVIDIA Reflex / AMD Anti-Lag 2)
+    $reflexChoices = @('on', 'boost', 'off')
+    $reflexCap = Set-TH (New-Caption $cGfx '' 16 158) 'lbl.reflex'
+    $reflexBox = New-Combo $cGfx 16 184 260 @((T 'reflex.on'), (T 'reflex.boost'), (T 'reflex.off')) ([math]::Max(0, [array]::IndexOf($reflexChoices, $cfg['reflex'])))
+    [void]$script:LnwBindings.Add(@{ C = $reflexBox; P = 'Items'; K = @('reflex.on', 'reflex.boost', 'reflex.off') })
+    $tAnti = New-Toggle $cGfx '' 16 176 ($cfg['antilag2'] -eq '1')
     [void](Set-TH $tAnti 'tog.antilag')
-    $tPace = New-Toggle $cTog '' 16 66 ($cfg['even_pacing'] -eq '1')
-    [void](Set-TH $tPace 'tog.pacing')
-    $tIntro = New-Toggle $cTog '' 16 94 ($cfg['skip_intro'] -eq '1')
-    [void](Set-TH $tIntro 'tog.intro')
+
+    # ---------------- card: quick toggles (right bottom — full-width rows, zero clipping)
+    $cTog = New-Card 'card.quick' 456 166 480 234
     $script:assistAuto = ($cfg['cpu_assist'] -notin 'on', 'off')
     $assist0 = Get-CpuAssist $cfg $Cpu $gpu
-    $tAssist = New-Toggle $cTog '' 16 38 $assist0.Active
+    $tAssist = New-Toggle $cTog '' 16 36 $assist0.Active
     $assistKey0 = $(if ($script:assistAuto -and $assist0.Detected) { 'tog.cpu_assist_auto' } else { 'tog.cpu_assist' })
     [void]$script:LnwBindings.Add(@{ C = $tAssist; P = 'Text'; K = $assistKey0; A = @(); Help = 'tog.cpu_assist' })
     $tAssist.Text = Add-HelpNote (T $assistKey0) 'tog.cpu_assist'
     $tAssist.Add_Click({ $script:assistAuto = $false; $tAssist.Text = Add-HelpNote (T 'tog.cpu_assist') 'tog.cpu_assist'; & $refresh })
-    $tBorder = New-Toggle $cTog '' 250 94 ($cfg['display_mode'] -eq 'borderless')
+    $tPace = New-Toggle $cTog '' 16 62 ($cfg['even_pacing'] -eq '1')
+    [void](Set-TH $tPace 'tog.pacing')
+    $tBorder = New-Toggle $cTog '' 16 88 ($cfg['display_mode'] -eq 'borderless')
     [void](Set-TH $tBorder 'tog.borderless')
-    $tCache = New-Toggle $cTog '' 16 122 ($cfg['clear_cache_on_change'] -eq '1')
+    $tNoTear = New-Toggle $cTog '' 16 114 ($cfg['no_tearing'] -eq '1')
+    [void](Set-TH $tNoTear 'tog.no_tearing')
+    $tIntro = New-Toggle $cTog '' 16 140 ($cfg['skip_intro'] -eq '1')
+    [void](Set-TH $tIntro 'tog.intro')
+    $tCache = New-Toggle $cTog '' 16 166 ($cfg['clear_cache_on_change'] -eq '1')
     [void](Set-TH $tCache 'tog.cache')
-    $tLift = New-Toggle $cTog '' 16 150 ($cfg['lift_30fps'] -eq '1')
+    $tLift = New-Toggle $cTog '' 16 192 ($cfg['lift_30fps'] -eq '1')
     [void](Set-TH $tLift 'tog.lift')
     $tLift.ForeColor = $Theme.Warn
 
     # ---------------- play button
     $play = New-Object System.Windows.Forms.Button
-    $play.Location = & $Pt 24 384; $play.Size = & $Sz 912 64; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
+    $play.Location = & $Pt 24 408; $play.Size = & $Sz 912 58; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
     $play.Cursor = 'Hand'; $play.Text = ''
     $play.Add_Paint({
         param($s, $e)
@@ -1813,13 +1883,13 @@ function Show-Advanced($cfg, $gpu, $owner) {
     })
     $pageMain.Controls.Add($play); $play.Visible = $false
     # PLAY lives on the main screen; here a note says what these manual choices do.
-    $manualNote = New-Object System.Windows.Forms.Label; $manualNote.AutoSize = $false; $manualNote.Location = & $Pt 24 384; $manualNote.Size = & $Sz 912 64; $manualNote.Padding = New-Object System.Windows.Forms.Padding([int](12 * $script:UiK), 0, [int](180 * $script:UiK), 0)
+    $manualNote = New-Object System.Windows.Forms.Label; $manualNote.AutoSize = $false; $manualNote.Location = & $Pt 24 408; $manualNote.Size = & $Sz 736 58; $manualNote.Padding = New-Object System.Windows.Forms.Padding([int](12 * $script:UiK), 0, [int](12 * $script:UiK), 0)
     $manualNote.Font = $Fonts.Ui; $manualNote.ForeColor = $Theme.Warn; $manualNote.BackColor = $Theme.Card; $manualNote.TextAlign = 'MiddleCenter'; $pageMain.Controls.Add($manualNote)
     [void](Set-T $manualNote 'Text' 'adv.manual_note')
 
     # ---------------- performance mode strip
     $modeBar = New-Object System.Windows.Forms.Panel
-    $modeBar.Location = & $Pt 24 456; $modeBar.Size = & $Sz 912 82; $modeBar.BackColor = $Theme.Card
+    $modeBar.Location = & $Pt 24 474; $modeBar.Size = & $Sz 912 82; $modeBar.BackColor = $Theme.Card
     $modeBar.Add_Paint({ param($s, $e)
             $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent)), 0, 0, 3, $s.Height) })
@@ -1844,27 +1914,29 @@ function Show-Advanced($cfg, $gpu, $owner) {
 
     # ---------------- performance log strip
     $perfBar = New-Object System.Windows.Forms.Panel
-    $perfBar.Location = & $Pt 24 544; $perfBar.Size = & $Sz 912 42; $perfBar.BackColor = $Theme.Card
+    $perfBar.Location = & $Pt 24 564; $perfBar.Size = & $Sz 912 42; $perfBar.BackColor = $Theme.Card
     $perfBar.Add_Paint({ param($s, $e)
             $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent2)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($perfBar)
-    $tPerf = Set-TH (New-Toggle $perfBar '' 16 11 ($cfg['perf_log'] -ne 'off')) 'tog.perf_log'
-    $perfBox = New-Combo $perfBar 160 7 200 @((T 'perf.light'), (T 'perf.detailed')) $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
+    $tPerf = Set-TH (New-Toggle $perfBar '' 16 10 ($cfg['perf_log'] -ne 'off')) 'tog.perf_log'
+    $perfBox = New-Combo $perfBar 250 7 156 @((T 'perf.light'), (T 'perf.detailed')) $(if ($cfg['perf_log'] -eq 'detailed') { 1 } else { 0 })
     [void]$script:LnwBindings.Add(@{ C = $perfBox; P = 'Items'; K = @('perf.light', 'perf.detailed') })
     $perfInfo = New-Object System.Windows.Forms.Label
-    $perfInfo.AutoSize = $true; $perfInfo.Location = & $Pt 372 13; $perfInfo.Font = $Fonts.Small; $perfInfo.ForeColor = $Theme.Muted
+    $perfInfo.AutoSize = $true; $perfInfo.Location = & $Pt 414 12; $perfInfo.Font = $Fonts.Small; $perfInfo.ForeColor = $Theme.Muted
     $perfInfo.Text = T 'perf.keep' $cfg['perf_log_keep']; $perfBar.Controls.Add($perfInfo)
     [void]$script:LnwBindings.Add(@{ C = $perfInfo; P = 'Text'; K = 'perf.keep'; A = @($cfg['perf_log_keep']) })
-    $openLogs = Set-T (New-FlatButton $perfBar '' 590 6 130 30) 'Text' 'btn.open_logs'
-    $analyzeBtn = Set-T (New-FlatButton $perfBar '' 728 6 170 30) 'Text' 'btn.analyze'
+    $openLogs = Set-T (New-FlatButton $perfBar '' 594 6 132 30) 'Text' 'btn.open_logs'
+    $analyzeBtn = Set-T (New-FlatButton $perfBar '' 734 6 166 30) 'Text' 'btn.analyze'
     # PC check (GPU, driver, NVIDIA shader heap, GPU scheduling, RAM / page file, disk, overlays).
-    $pcCheckBtn = Set-T (New-FlatButton $pageMain '' 768 399 152 34) 'Text' 'btn.pc_check'; $pcCheckBtn.BringToFront()
+    $pcCheckBtn = Set-T (New-FlatButton $pageMain '' 768 420 152 34) 'Text' 'btn.pc_check'; $pcCheckBtn.BringToFront()
     $pcCheckBtn.ForeColor = $Theme.Accent2
-    # Anti-Lag 2 is AMD-only; on NVIDIA the engine's Reflex is on by default. Shown for the chosen brand (round 8).
+    # Anti-Lag 2 is AMD-only; NVIDIA Reflex is NVIDIA-only. Shown for the chosen brand.
     # Present queue: on by default on NVIDIA (present_queue=1 changes nothing there), off on AMD unless set.
     $applyVendor = {
         $tAnti.Visible = ($script:settingsVendor -eq 'amd'); $tAnti.Enabled = [bool]$gpu.IsAmd
+        $reflexCap.Visible = ($script:settingsVendor -eq 'nvidia')
+        $reflexBox.Visible = ($script:settingsVendor -eq 'nvidia'); $reflexBox.Enabled = [bool]$gpu.IsNvidia
         if ($optPq) { $optPq.Visible = ($script:settingsVendor -ne 'nvidia') }
     }
     & $applyVendor
@@ -1872,14 +1944,14 @@ function Show-Advanced($cfg, $gpu, $owner) {
 
     # ---------------- status bar
     $status = New-Object System.Windows.Forms.Panel
-    $status.Location = & $Pt 0 744; $status.Size = & $Sz 960 70; $status.BackColor = $Theme.Status
+    $status.Location = & $Pt 0 768; $status.Size = & $Sz 960 66; $status.BackColor = $Theme.Status
     $form.Controls.Add($status)
     $statusText = New-Object System.Windows.Forms.Label
     $statusText.AutoSize = $false; $statusText.Location = & $Pt 24 14; $statusText.Size = & $Sz 640 40; $statusText.Font = $Fonts.Small
     $statusText.ForeColor = $Theme.Muted; $status.Controls.Add($statusText)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.TextAlign = 'TopRight'
-    $hint.AutoSize = $false; $hint.Location = & $Pt 720 14; $hint.Size = & $Sz 216 40; $hint.Font = $Fonts.Small; $hint.ForeColor = $Theme.Muted
+    $hint.AutoSize = $false; $hint.Location = & $Pt 700 10; $hint.Size = & $Sz 236 48; $hint.Font = $Fonts.Small; $hint.ForeColor = $Theme.Muted
     $status.Controls.Add($hint)
 
     # ================= Game settings / Advanced: the settings.ini editor
@@ -1909,7 +1981,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     }
     function Add-GroupHeader($ed, [string]$text) {
         $h = New-Object System.Windows.Forms.Label
-        $h.Text = $text; $h.Font = $Fonts.Cap; $h.ForeColor = $Theme.Accent2; $h.AutoSize = $false; $h.Size = & $Sz 800 26
+        $h.Text = $text; $h.Font = $Fonts.Cap; $h.ForeColor = $Theme.Accent2; $h.AutoSize = $false; $h.Size = & $Sz 860 28
         $h.TextAlign = 'BottomLeft'; $h.Margin = New-Object System.Windows.Forms.Padding(8, 6, 0, 2); $ed.Flow.Controls.Add($h)
     }
     function Add-SettingRow($ed, [string]$key, $cur, $orig, [bool]$hasOrig, [bool]$free = $false) {
@@ -1918,16 +1990,16 @@ function Show-Advanced($cfg, $gpu, $owner) {
         if ($cur.Contains($key)) { $row.Current = $cur[$key].Value }
         if ($hasOrig -and $orig -and $orig.Contains($key)) { $row.Original = $orig[$key].Value }
         $hn = Get-HelpNote $key
-        $rh = if ($hn) { 44 } else { 30 }
-        $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $Sz 806 $rh; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $Theme.Card
-        $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.Size = & $Sz 330 $(if ($hn) { 22 } else { 26 }); $name.Location = & $Pt 10 3; $name.TextAlign = 'MiddleLeft'
+        $rh = if ($hn) { 50 } else { 34 }
+        $pn = New-Object System.Windows.Forms.Panel; $pn.Size = & $Sz 866 $rh; $pn.Margin = New-Object System.Windows.Forms.Padding(4, 0, 0, 0); $pn.BackColor = $Theme.Card
+        $name = New-Object System.Windows.Forms.Label; $name.AutoSize = $false; $name.AutoEllipsis = $true; $name.Size = & $Sz 370 $(if ($hn) { 24 } else { 28 }); $name.Location = & $Pt 10 3; $name.TextAlign = 'MiddleLeft'
         $name.Text = if ($meta) { '{0}   [{1}]' -f (Get-CatalogLabel $key $meta.Label), $key } else { $key }; $name.ForeColor = $Theme.Fg; $pn.Controls.Add($name)
         if ($hn) {
-            $hl = New-Object System.Windows.Forms.Label; $hl.AutoSize = $false; $hl.Size = & $Sz 330 18; $hl.Location = & $Pt 12 24; $hl.TextAlign = 'TopLeft'
+            $hl = New-Object System.Windows.Forms.Label; $hl.AutoSize = $false; $hl.AutoEllipsis = $true; $hl.Size = & $Sz 370 20; $hl.Location = & $Pt 12 27; $hl.TextAlign = 'TopLeft'
             $hl.Font = $Fonts.Tiny; $hl.ForeColor = $Theme.Accent2; $hl.Text = $hn; $hl.UseMnemonic = $false; $pn.Controls.Add($hl)
         }
         $cb = New-Object System.Windows.Forms.ComboBox
-        $cb.FlatStyle = 'Flat'; $cb.BackColor = $Theme.Field; $cb.ForeColor = $Theme.Fg; $cb.Location = & $Pt 345 3; $cb.Size = & $Sz 200 26
+        $cb.FlatStyle = 'Flat'; $cb.BackColor = $Theme.Field; $cb.ForeColor = $Theme.Fg; $cb.Location = & $Pt 388 4; $cb.Size = & $Sz 210 26
         $items = New-Object System.Collections.Generic.List[string]; $items.Add($NotSet); $items.Add('default')
         $vals = if ($meta) { @($meta.Values) } else { @() }
         # Round 8: only the chosen brand's frame generators (dlss = NVIDIA; fsr, mvfg = AMD/Intel/any).
@@ -1941,14 +2013,14 @@ function Show-Advanced($cfg, $gpu, $owner) {
         foreach ($v in $items) { [void]$cb.Items.Add($v) }
         $cb.DropDownStyle = if (-not $free -and $meta -and $meta.Values.Count -gt 0) { 'DropDownList' } else { 'DropDown' }
         $pn.Controls.Add($cb)
-        $o = New-Object System.Windows.Forms.Label; $o.AutoSize = $false; $o.Size = & $Sz 150 26; $o.Location = & $Pt 553 3; $o.TextAlign = 'MiddleLeft'
+        $o = New-Object System.Windows.Forms.Label; $o.AutoSize = $false; $o.AutoEllipsis = $true; $o.Size = & $Sz 154 26; $o.Location = & $Pt 606 4; $o.TextAlign = 'MiddleLeft'
         $o.Font = $Fonts.Small; $o.ForeColor = $Theme.Muted
         $o.Text = if (-not $hasOrig) { T 'ed.orig_this' } elseif ($null -eq $row.Original) { T 'ed.orig_none' } else { T 'ed.orig' (Get-ValueLabel $row.Original) }
         $pn.Controls.Add($o)
-        $rb = Set-T (New-FlatButton $pn '' 708 3 64 24) 'Text' 'ed.reset'; $rb.Font = $Fonts.Small; $rb.Enabled = $hasOrig; $rb.Tag = $row
+        $rb = Set-T (New-FlatButton $pn '' 766 4 68 26) 'Text' 'ed.reset'; $rb.Font = $Fonts.Small; $rb.Enabled = $hasOrig; $rb.Tag = $row
         $tip.SetToolTip($rb, (T 'ed.reset_tip'))
         [void]$script:LnwBindings.Add(@{ C = $rb; P = 'Tip'; K = 'ed.reset_tip'; Tip = $tip })
-        $mk = New-Object System.Windows.Forms.Label; $mk.AutoSize = $false; $mk.Size = & $Sz 22 26; $mk.Location = & $Pt 778 3; $mk.ForeColor = $Theme.Accent2; $mk.TextAlign = 'MiddleCenter'; $pn.Controls.Add($mk)
+        $mk = New-Object System.Windows.Forms.Label; $mk.AutoSize = $false; $mk.Size = & $Sz 22 26; $mk.Location = & $Pt 838 4; $mk.ForeColor = $Theme.Accent2; $mk.TextAlign = 'MiddleCenter'; $pn.Controls.Add($mk)
         $row.Control = $cb; $row.Name = $name; $row.Mark = $mk; $row.Panel = $pn
         $row.Search = ($key + ' ' + $(if ($meta) { $meta.Label } else { '' })).ToLowerInvariant()
         Set-RowValue $row $row.Current
@@ -2014,22 +2086,22 @@ function Show-Advanced($cfg, $gpu, $owner) {
     }
     function New-Editor($page, [bool]$advanced) {
         $ed = @{ Advanced = $advanced; Rows = (New-Object System.Collections.ArrayList); Loaded = $false; File = '' }
-        $ed.Path = New-Object System.Windows.Forms.Label; $ed.Path.AutoSize = $false; $ed.Path.Size = & $Sz 852 18; $ed.Path.Location = & $Pt 24 2
+        $ed.Path = New-Object System.Windows.Forms.Label; $ed.Path.AutoSize = $false; $ed.Path.Size = & $Sz 912 26; $ed.Path.Location = & $Pt 24 0; $ed.Path.AutoEllipsis = $true
         $ed.Path.Font = $Fonts.Small; $ed.Path.ForeColor = $Theme.Muted; $page.Controls.Add($ed.Path)
         $x = 24
-        $buttons = @(@((T 'ed.save'), 132), @((T 'ed.undo'), 130), @((T 'ed.restore'), 160), @((T 'ed.reload'), 84), @((T 'ed.open_folder'), 100))
+        $buttons = @(@((T 'ed.save'), 154), @((T 'ed.undo'), 120), @((T 'ed.restore'), 156), @((T 'ed.reload'), 88), @((T 'ed.open_folder'), 108))
         $edKeys = @('ed.save', 'ed.undo', 'ed.restore', 'ed.reload', 'ed.open_folder')
         $ed.Buttons = @()
         $i = 0
-        foreach ($b in $buttons) { $btn = Set-T (New-FlatButton $page '' $x 22 $b[1] 28) 'Text' $edKeys[$i]; $btn.Tag = $ed; $ed.Buttons += $btn; $x += $b[1] + 6; $i++ }
+        foreach ($b in $buttons) { $btn = Set-T (New-FlatButton $page '' $x 28 $b[1] 28) 'Text' $edKeys[$i]; $btn.Font = $Fonts.Small; $btn.Tag = $ed; $ed.Buttons += $btn; $x += $b[1] + 6; $i++ }
         $ed.Buttons[0].BackColor = $Theme.Accent; $ed.Buttons[0].FlatAppearance.BorderColor = $Theme.Accent
-        $ed.Filter = New-Object System.Windows.Forms.TextBox; $ed.Filter.Location = & $Pt 640 25; $ed.Filter.Size = & $Sz 236 24
+        $ed.Filter = New-Object System.Windows.Forms.TextBox; $ed.Filter.Location = & $Pt ($x + 4) 30; $ed.Filter.Size = & $Sz (936 - ($x + 4)) 24
         $ed.Filter.BackColor = $Theme.Field; $ed.Filter.ForeColor = $Theme.Fg; $ed.Filter.BorderStyle = 'FixedSingle'; $ed.Filter.Tag = $ed; $page.Controls.Add($ed.Filter)
         $tip.SetToolTip($ed.Filter, (T 'ed.filter_tip')); [void]$script:LnwBindings.Add(@{ C = $ed.Filter; P = 'Tip'; K = 'ed.filter_tip'; Tip = $tip })
         $ed.Flow = New-Object System.Windows.Forms.FlowLayoutPanel
-        $ed.Flow.Location = & $Pt 24 56; $ed.Flow.Size = & $Sz 852 426; $ed.Flow.FlowDirection = 'TopDown'; $ed.Flow.WrapContents = $false
+        $ed.Flow.Location = & $Pt 24 64; $ed.Flow.Size = & $Sz 912 500; $ed.Flow.FlowDirection = 'TopDown'; $ed.Flow.WrapContents = $false
         $ed.Flow.AutoScroll = $true; $ed.Flow.BackColor = $Theme.Card; $page.Controls.Add($ed.Flow)
-        $ed.Info = New-Object System.Windows.Forms.Label; $ed.Info.AutoSize = $false; $ed.Info.Size = & $Sz 852 20; $ed.Info.Location = & $Pt 24 485
+        $ed.Info = New-Object System.Windows.Forms.Label; $ed.Info.AutoSize = $false; $ed.Info.Size = & $Sz 912 28; $ed.Info.Location = & $Pt 24 572; $ed.Info.AutoEllipsis = $true
         $ed.Info.Font = $Fonts.Small; $ed.Info.ForeColor = $Theme.Muted; $page.Controls.Add($ed.Info)
         $ed.Buttons[0].Add_Click({ param($s) Save-Editor $s.Tag })
         $ed.Buttons[1].Add_Click({ param($s)
@@ -2051,12 +2123,12 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $edAdv = New-Editor $pageAdv $true
 
     # Advanced: add any key.
-    $edAdv.Info.Size = & $Sz 470 20
-    $newKey = New-Object System.Windows.Forms.TextBox; $newKey.Location = & $Pt 500 482; $newKey.Size = & $Sz 150 22; $newKey.BackColor = $Theme.Field; $newKey.ForeColor = $Theme.Fg; $newKey.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newKey)
-    $newVal = New-Object System.Windows.Forms.TextBox; $newVal.Location = & $Pt 656 482; $newVal.Size = & $Sz 110 22; $newVal.BackColor = $Theme.Field; $newVal.ForeColor = $Theme.Fg; $newVal.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newVal)
+    $edAdv.Info.Size = & $Sz 510 28
+    $newKey = New-Object System.Windows.Forms.TextBox; $newKey.Location = & $Pt 542 574; $newKey.Size = & $Sz 160 24; $newKey.BackColor = $Theme.Field; $newKey.ForeColor = $Theme.Fg; $newKey.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newKey)
+    $newVal = New-Object System.Windows.Forms.TextBox; $newVal.Location = & $Pt 708 574; $newVal.Size = & $Sz 114 24; $newVal.BackColor = $Theme.Field; $newVal.ForeColor = $Theme.Fg; $newVal.BorderStyle = 'FixedSingle'; $pageAdv.Controls.Add($newVal)
     $tip.SetToolTip($newKey, (T 'ed.new_key')); $tip.SetToolTip($newVal, (T 'ed.value'))
     [void]$script:LnwBindings.Add(@{ C = $newKey; P = 'Tip'; K = 'ed.new_key'; Tip = $tip }); [void]$script:LnwBindings.Add(@{ C = $newVal; P = 'Tip'; K = 'ed.value'; Tip = $tip })
-    $addBtn = Set-T (New-FlatButton $pageAdv '' 772 480 104 26) 'Text' 'ed.add'
+    $addBtn = Set-T (New-FlatButton $pageAdv '' 828 573 108 26) 'Text' 'ed.add'; $addBtn.Font = $Fonts.Small
     $addBtn.Add_Click({
             $k = $newKey.Text.Trim(); $v = $newVal.Text.Trim()
             if ($k -notmatch '^[A-Za-z0-9_.\-]+$' -or $v -eq '' -or $v -match '[;#]') { $edAdv.Info.Text = T 'ed.bad_key'; return }
@@ -2067,22 +2139,22 @@ function Show-Advanced($cfg, $gpu, $owner) {
 
     # ================= CPU & verdict page
     $cardHost = $pageCpu
-    $cPc = New-Card 'cpu.this_pc' 24 2 420 150
-    $cpuName = New-Object System.Windows.Forms.Label; $cpuName.Text = $Cpu.Name; $cpuName.Font = $Fonts.Seg; $cpuName.AutoSize = $false; $cpuName.Size = & $Sz 390 22; $cpuName.Location = & $Pt 16 36; $cPc.Controls.Add($cpuName)
-    $cpuMore = New-Object System.Windows.Forms.Label; $cpuMore.AutoSize = $false; $cpuMore.Size = & $Sz 390 80; $cpuMore.Location = & $Pt 16 62; $cpuMore.ForeColor = $Theme.Fg
+    $cPc = New-Card 'cpu.this_pc' 24 2 450 184
+    $cpuName = New-Object System.Windows.Forms.Label; $cpuName.Text = $Cpu.Name; $cpuName.Font = $Fonts.Seg; $cpuName.AutoSize = $false; $cpuName.Size = & $Sz 418 28; $cpuName.Location = & $Pt 16 36; $cPc.Controls.Add($cpuName)
+    $cpuMore = New-Object System.Windows.Forms.Label; $cpuMore.AutoSize = $false; $cpuMore.Size = & $Sz 418 114; $cpuMore.Location = & $Pt 16 65; $cpuMore.ForeColor = $Theme.Fg
     $cpuMore.Font = $Fonts.Small
     $autoTune = Get-CpuTune @{ cpu_cores = 'auto'; play_workers = 'auto' } $Cpu
     $cPc.Controls.Add($cpuMore)
-    $cVer = New-Card 'cpu.last_verdict' 456 2 420 150
-    $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = $Fonts.Big; $verBig.AutoSize = $false; $verBig.Size = & $Sz 390 30; $verBig.Location = & $Pt 16 32; $cVer.Controls.Add($verBig)
-    $verInfo = New-Object System.Windows.Forms.Label; $verInfo.AutoSize = $false; $verInfo.Size = & $Sz 390 20; $verInfo.Location = & $Pt 16 64; $verInfo.Font = $Fonts.Small; $verInfo.ForeColor = $Theme.Muted; $cVer.Controls.Add($verInfo)
+    $cVer = New-Card 'cpu.last_verdict' 486 2 450 184
+    $verBig = New-Object System.Windows.Forms.Label; $verBig.Font = $Fonts.Big; $verBig.AutoSize = $false; $verBig.Size = & $Sz 330 40; $verBig.Location = & $Pt 16 36; $cVer.Controls.Add($verBig)
+    $verInfo = New-Object System.Windows.Forms.Label; $verInfo.AutoSize = $false; $verInfo.Size = & $Sz 418 24; $verInfo.Location = & $Pt 16 78; $verInfo.Font = $Fonts.Small; $verInfo.ForeColor = $Theme.Muted; $cVer.Controls.Add($verInfo)
     $verBars = @()
     $barNames = @('cpu.bar_cap', 'cpu.bar_gpu', 'cpu.bar_cpu')
     for ($i = 0; $i -lt 3; $i++) {
-        $l = Set-T (New-Object System.Windows.Forms.Label) 'Text' $barNames[$i]; $l.Font = $Fonts.Small; $l.ForeColor = $Theme.Muted; $l.AutoSize = $false; $l.Size = & $Sz 86 16; $l.Location = & $Pt 16 (88 + $i * 18); $cVer.Controls.Add($l)
-        $bg = New-Object System.Windows.Forms.Panel; $bg.BackColor = $Theme.Field; $bg.Location = & $Pt 104 (91 + $i * 18); $bg.Size = & $Sz 250 10; $cVer.Controls.Add($bg)
+        $l = Set-T (New-Object System.Windows.Forms.Label) 'Text' $barNames[$i]; $l.Font = $Fonts.Small; $l.ForeColor = $Theme.Muted; $l.AutoSize = $false; $l.Size = & $Sz 94 24; $l.Location = & $Pt 16 (104 + $i * 25); $cVer.Controls.Add($l)
+        $bg = New-Object System.Windows.Forms.Panel; $bg.BackColor = $Theme.Field; $bg.Location = & $Pt 114 (111 + $i * 25); $bg.Size = & $Sz 264 10; $cVer.Controls.Add($bg)
         $fg = New-Object System.Windows.Forms.Panel; $fg.Location = & $Pt 0 0; $fg.Size = & $Sz 0 10; $fg.BackColor = @($Theme.Ok, $Theme.Accent2, $Theme.Warn)[$i]; $bg.Controls.Add($fg)
-        $pc = New-Object System.Windows.Forms.Label; $pc.Font = $Fonts.Small; $pc.ForeColor = $Theme.Fg; $pc.AutoSize = $false; $pc.Size = & $Sz 44 16; $pc.Location = & $Pt 360 (88 + $i * 18); $cVer.Controls.Add($pc)
+        $pc = New-Object System.Windows.Forms.Label; $pc.Font = $Fonts.Small; $pc.ForeColor = $Theme.Fg; $pc.AutoSize = $false; $pc.Size = & $Sz 50 24; $pc.Location = & $Pt 384 (104 + $i * 25); $cVer.Controls.Add($pc)
         $verBars += , @($fg, $pc)
     }
     $showVerdict = {
@@ -2097,48 +2169,93 @@ function Show-Advanced($cfg, $gpu, $owner) {
         $verBig.Text = $vt.ToUpperInvariant(); $verBig.ForeColor = $col
         $verInfo.Text = T 'cpu.ver_info' $v.session $v.real_fps $v.cap $v.shown_fps $v.low_1pct_fps $v.draws_avg
         $vals = @([double]$v.cap_pct, [double]$v.gpu_pct, [double]$v.cpu_pct)
-        for ($i = 0; $i -lt 3; $i++) { $verBars[$i][0].Width = [int](250 * $vals[$i] / 100); $verBars[$i][1].Text = ('{0:0}%' -f $vals[$i]) }
+        for ($i = 0; $i -lt 3; $i++) { $verBars[$i][0].Width = [int](264 * $vals[$i] / 100); $verBars[$i][1].Text = ('{0:0}%' -f $vals[$i]) }
         $hint.Text = (T 'hint.last' $vt) + "`r`n" + (T 'hint.fps' $v.real_fps $v.shown_fps); $hint.ForeColor = $col
     }
-    $verBtn = Set-T (New-FlatButton $cVer '' 330 32 76 26) 'Text' 'btn.analyze_small'; $verBtn.Font = $Fonts.Small
+    $verBtn = Set-T (New-FlatButton $cVer '' 354 30 82 28) 'Text' 'btn.analyze_small'; $verBtn.Font = $Fonts.Small
     $verBtn.Add_Click({ $analyzeBtn.PerformClick() })
 
-    $cOpt = New-Card 'cpu.options' 24 166 852 362
-    # $caption and $note are string-table keys; $itemKeys: a key for a translated item, or the literal text.
-    function New-OptRow($y, $caption, $itemKeys, $index, $note) {
-        $oc = Set-TH (New-Caption $cOpt '' 16 $y) $caption
-        $cb = New-Combo $cOpt 16 ($y + 18) 300 @($itemKeys | ForEach-Object { T $_ }) $index
+    # Round 13: full-width scrollable CPU & Smoothness options card with dynamic row heights (zero overlap)
+    $cOpt = New-Card 'cpu.options' 24 194 912 412
+    $optScroll = New-Object System.Windows.Forms.Panel
+    $optScroll.Location = & $Pt 6 38; $optScroll.Size = & $Sz 900 368; $optScroll.AutoScroll = $true; $optScroll.BackColor = $Theme.Card
+    $cOpt.Controls.Add($optScroll)
+    $script:optRowY = 4
+    $script:optRows = New-Object System.Collections.ArrayList
+    function New-OptRow($caption, $itemKeys, $index, $note) {
+        $ry = $script:optRowY
+        $oc = Set-TH (New-Caption $optScroll '' 10 $ry) $caption
+        $cb = New-Combo $optScroll 10 ($ry + 26) 372 @($itemKeys | ForEach-Object { T $_ }) $index
         [void]$script:LnwBindings.Add(@{ C = $cb; P = 'Items'; K = $itemKeys })
-        $n = Set-T (New-Object System.Windows.Forms.Label) 'Text' $note; $n.Font = $Fonts.Small; $n.ForeColor = $Theme.Muted; $n.AutoSize = $false; $n.Size = & $Sz 510 34; $n.Location = & $Pt 328 ($y + 14); $cOpt.Controls.Add($n)
+        $n = Set-T (New-Object System.Windows.Forms.Label) 'Text' $note
+        $n.Font = $Fonts.Small; $n.ForeColor = $Theme.Muted; $n.UseMnemonic = $false
+        $n.AutoSize = $true; $n.MaximumSize = & $Sz 474 0; $n.Location = & $Pt 394 ($ry + 26)
+        $optScroll.Controls.Add($n)
+        $nh = [int][math]::Ceiling($n.PreferredHeight / $script:UiK)
+        $rowH = [math]::Max(64, 26 + $nh + 10)
+        $script:optRowY = $ry + $rowH
+        [void]$script:optRows.Add(@{ Cap = $oc; Combo = $cb; Note = $n })
         return $cb
     }
     $wList = @('auto', '2', '4', '6', '8'); $pList = @('normal', 'abovenormal', 'high'); $kList = $CoreModes; $dList = @('auto', '4', '6', '8', '12'); $yList = $PlayWorkerChoices
-    $optWorkers = New-OptRow 34 'opt.workers' @('opt.workers_auto', '2', '4', '6', '8') ([array]::IndexOf($wList, $cfg['compile_workers'])) 'opt.workers_note'
-    $optPlay = New-OptRow 80 'opt.play' @('opt.play_auto', 'opt.play_all', '2', '3', '4', '6') ([array]::IndexOf($yList, $cfg['play_workers'])) 'opt.play_note'
-    $optCores = New-OptRow 126 'opt.cores' @('opt.cores_auto', 'opt.cores_fast', 'opt.cores_free', 'opt.cores_pe', 'opt.cores_ccd', 'opt.cores_title') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'opt.cores_note'
-    $optPrio = New-OptRow 172 'opt.prio' @('opt.prio_normal', 'opt.prio_above', 'opt.prio_high') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'opt.prio_note'
-    $optDs = New-OptRow 218 'opt.ds' @('opt.ds_auto', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'opt.ds_note'
-    $optFast = New-Toggle $cOpt '' 16 266 ($cfg['fast_first_compile'] -eq '1')
+    $optWorkers = New-OptRow 'opt.workers' @('opt.workers_auto', '2', '4', '6', '8') ([array]::IndexOf($wList, $cfg['compile_workers'])) 'opt.workers_note'
+    $optPlay = New-OptRow 'opt.play' @('opt.play_auto', 'opt.play_all', '2', '3', '4', '6') ([array]::IndexOf($yList, $cfg['play_workers'])) 'opt.play_note'
+    $optCores = New-OptRow 'opt.cores' @('opt.cores_auto', 'opt.cores_fast', 'opt.cores_free', 'opt.cores_pe', 'opt.cores_ccd', 'opt.cores_title') ([array]::IndexOf($kList, $cfg['cpu_cores'])) 'opt.cores_note'
+    $optPrio = New-OptRow 'opt.prio' @('opt.prio_normal', 'opt.prio_above', 'opt.prio_high') ([array]::IndexOf($pList, $cfg['cpu_priority'])) 'opt.prio_note'
+    $optDs = New-OptRow 'opt.ds' @('opt.ds_auto', '4', '6', '8', '12') ([array]::IndexOf($dList, $cfg['dstorage_workers'])) 'opt.ds_note'
+
+    $optDiv = New-Object System.Windows.Forms.Panel
+    $optDiv.BackColor = $Theme.Line; $optDiv.Location = & $Pt 10 ($script:optRowY + 4); $optDiv.Size = & $Sz 858 1
+    $optScroll.Controls.Add($optDiv)
+    $cy = $script:optRowY + 14
+
+    # Clean 2-column Checkbox Grid (no gaps when AMD-only optPq hides on NVIDIA)
+    $optFast = New-Toggle $optScroll '' 10 $cy ($cfg['fast_first_compile'] -eq '1')
     [void](Set-TH $optFast 'opt.fast_first')
-    $optCard = New-Toggle $cOpt '' 16 290 ($cfg['card_times'] -eq '1')
+    $optLock = New-Toggle $optScroll '' 10 ($cy + 28) ($cfg['list_lock'] -ne 'std')
+    [void](Set-TH $optLock 'opt.list_lock')
+    $optViews = New-Toggle $optScroll '' 10 ($cy + 56) ($cfg['view_cache'] -ne 'off')
+    [void](Set-TH $optViews 'opt.view_cache')
+    $optQos = New-Toggle $optScroll '' 10 ($cy + 84) ($cfg['thread_qos'] -eq '1')
+    [void](Set-TH $optQos 'opt.thread_qos')
+
+    $optAudioMmcss = New-Toggle $optScroll '' 448 $cy ($cfg['audio_mmcss'] -ne '0')
+    [void](Set-TH $optAudioMmcss 'opt.audio_mmcss')
+    $optHead = New-Toggle $optScroll '' 448 ($cy + 28) ($cfg['gpu_headroom'] -ne 'off')
+    [void](Set-TH $optHead 'opt.gpu_headroom')
+    $optCard = New-Toggle $optScroll '' 448 ($cy + 56) ($cfg['card_times'] -eq '1')
     [void](Set-TH $optCard 'opt.card_times')
-    $optPq = New-Toggle $cOpt '' 16 314 ($cfg['present_queue'] -eq '1')
+    $optPq = New-Toggle $optScroll '' 448 ($cy + 84) ($cfg['present_queue'] -eq '1')
     [void](Set-TH $optPq 'opt.present_queue')
     & $applyVendor
-    # Round 10: engine CPU helpers and spare-GPU picture (second column).
-    $optLock = New-Toggle $cOpt '' 440 266 ($cfg['list_lock'] -ne 'std')
-    [void](Set-TH $optLock 'opt.list_lock')
-    $optViews = New-Toggle $cOpt '' 440 290 ($cfg['view_cache'] -ne 'off')
-    [void](Set-TH $optViews 'opt.view_cache')
-    $optQos = New-Toggle $cOpt '' 440 314 ($cfg['thread_qos'] -eq '1')
-    [void](Set-TH $optQos 'opt.thread_qos')
-    $optHead = New-Toggle $cOpt '' 16 338 ($cfg['gpu_headroom'] -ne 'off')
-    [void](Set-TH $optHead 'opt.gpu_headroom')
-    # Two columns: a label never runs into the next column.
-    foreach ($t in @($optFast, $optCard, $optPq, $optHead, $optLock, $optViews, $optQos)) { $t.AutoEllipsis = $true; $t.MaximumSize = & $Sz 410 24 }
+    # Pad bottom of scroll region so the last row has comfortable breathing room.
+    $optPad = New-Object System.Windows.Forms.Label; $optPad.Location = & $Pt 10 ($cy + 114); $optPad.Size = & $Sz 10 8; $optScroll.Controls.Add($optPad)
+    # Re-layout helper for language switches so wrapped notes never collide.
+    $relayoutOpt = {
+        $ry = 4
+        foreach ($r in $script:optRows) {
+            $r.Cap.Location = & $Pt 10 $ry
+            $r.Combo.Location = & $Pt 10 ($ry + 26)
+            $r.Note.Location = & $Pt 394 ($ry + 26)
+            $nh = [int][math]::Ceiling($r.Note.PreferredHeight / $script:UiK)
+            $ry += [math]::Max(64, 26 + $nh + 10)
+        }
+        $optDiv.Location = & $Pt 10 ($ry + 4)
+        $cy2 = $ry + 14
+        $optFast.Location = & $Pt 10 $cy2
+        $optLock.Location = & $Pt 10 ($cy2 + 28)
+        $optViews.Location = & $Pt 10 ($cy2 + 56)
+        $optQos.Location = & $Pt 10 ($cy2 + 84)
+        $optAudioMmcss.Location = & $Pt 448 $cy2
+        $optHead.Location = & $Pt 448 ($cy2 + 28)
+        $optCard.Location = & $Pt 448 ($cy2 + 56)
+        $optPq.Location = & $Pt 448 ($cy2 + 84)
+        $optPad.Location = & $Pt 10 ($cy2 + 114)
+    }
+    foreach ($t in @($optFast, $optCard, $optPq, $optHead, $optLock, $optViews, $optQos, $optAudioMmcss)) { $t.AutoEllipsis = $true; $t.MaximumSize = & $Sz 426 26 }
 
     # ================= navigation
-    $script:pageIndex = 0
+    $script:pageIndex = if ($env:LNWZATH_OPEN_TAB -match '^[0-3]$') { [int]$env:LNWZATH_OPEN_TAB } else { 0 }
     $showPage = {
         $pages = @($pageMain, $pageGame, $pageAdv, $pageCpu)
         for ($i = 0; $i -lt 4; $i++) { $pages[$i].Visible = ($i -eq $script:pageIndex) }
@@ -2238,6 +2355,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
         }
         & $setBadge
         & $setCpuMore
+        & $relayoutOpt
         & $refresh
         & $showVerdict
         foreach ($ed in @($edGame, $edAdv)) { if ($ed -and $ed.Loaded) { Import-Editor $ed } }
@@ -2288,6 +2406,8 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $cfg['fps_mode'] = if ($script:modeIndex -eq 1) { 'native' } else { 'framegen' }
     $cfg['frame_generation'] = $FrameGens[$fgBox.SelectedIndex]
     $cfg['antilag2'] = if ($tAnti.Checked) { '1' } else { '0' }
+    $cfg['reflex'] = $reflexChoices[[math]::Max(0, $reflexBox.SelectedIndex)]
+    $cfg['no_tearing'] = if ($tNoTear.Checked) { '1' } else { '0' }
     $cfg['even_pacing'] = if ($tPace.Checked) { '1' } else { '0' }
     $cfg['skip_intro'] = if ($tIntro.Checked) { '1' } else { '0' }
     $cfg['display_mode'] = if ($tBorder.Checked) { 'borderless' } else { 'windowed' }
@@ -2305,6 +2425,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $cfg['list_lock'] = if ($optLock.Checked) { $(if ($cfg['list_lock'] -eq 'light') { 'light' } else { 'auto' }) } else { 'std' }
     $cfg['view_cache'] = if ($optViews.Checked) { $(if ($cfg['view_cache'] -eq 'on') { 'on' } else { 'auto' }) } else { 'off' }
     $cfg['thread_qos'] = if ($optQos.Checked) { '1' } else { '0' }
+    $cfg['audio_mmcss'] = if ($optAudioMmcss.Checked) { '1' } else { '0' }
     $cfg['gpu_headroom'] = if ($optHead.Checked) { 'auto' } else { 'off' }
     $cfg['dstorage_workers'] = $dList[$optDs.SelectedIndex]
     $cfg['fast_first_compile'] = if ($optFast.Checked) { '1' } else { '0' }

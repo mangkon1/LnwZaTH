@@ -831,6 +831,11 @@ function Show-WpfLauncher($cfg, $gpu) {
             }
         }
         # Interactive Guided Tour on first run (or when explicitly requested via env)
+        if ($env:LNWZATH_OPEN_DOCTOR -eq '1') {
+            [void](Show-PcCheck $null ([string]$cfg['game_dir']))
+            $win.Close()
+            return
+        }
         if ($env:LNWZATH_OPEN_ADV -eq '1') {
             & $openAdvAct
             $win.Close()

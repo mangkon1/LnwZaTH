@@ -130,7 +130,7 @@
     'help.opt.cores' = 'ลดภาระ CPU'
     'help.opt.prio' = 'ลดกระตุก'
     'help.opt.ds' = 'โหลดข้อมูลเร็วขึ้น'
-    'help.opt.fast_first' = 'คอมไพล์ครั้งแรกเร็วขึ้น'
+    'help.opt.fast_first' = 'ใช้ CPU เต็มที่ตอนรอเมนู'
     'help.opt.card_times' = 'ใช้วิเคราะห์'
     'help.opt.present_queue' = 'Frame Gen ลื่นขึ้น'
     'vendor.title' = 'ค่ายการ์ดจอ'

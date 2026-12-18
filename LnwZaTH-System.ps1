@@ -248,7 +248,7 @@ function Get-PcChecks($gpu, $cpu, [string]$exe, [string]$gameDir) {
     $rows = New-Object System.Collections.ArrayList
     $add = { param($state, $key) $a = @($args); [void]$rows.Add(@{ State = $state; Text = $(if ($a.Count) { T $key $a } else { T $key }) }) }
     # GPU
-    $vram = if ($gpu.VramGB) { $gpu.VramGB } else { '?' }
+    $vram = if ($gpu.VramGB) { "$($gpu.VramGB) GB" } else { '?' }
     switch ($gpu.Tier) {
         'supported' { & $add 'ok' 'chk.gpu_ok' $gpu.Name $vram (T ('arch.' + $gpu.Arch)) }
         'weak' { & $add 'warn' 'chk.gpu_weak' $gpu.Name $vram }

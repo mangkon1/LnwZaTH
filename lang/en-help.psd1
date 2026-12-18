@@ -130,7 +130,7 @@
     'help.opt.cores' = 'Less CPU load'
     'help.opt.prio' = 'Less stutter'
     'help.opt.ds' = 'Faster loading'
-    'help.opt.fast_first' = 'Faster first compile'
+    'help.opt.fast_first' = 'full CPU at menu'
     'help.opt.card_times' = 'For analysis'
     'help.opt.present_queue' = 'Smoother frame gen'
     'vendor.title' = 'Graphics card vendor'

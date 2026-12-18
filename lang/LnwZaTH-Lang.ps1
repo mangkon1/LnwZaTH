@@ -59,15 +59,69 @@ function Get-ValueLabel([string]$value) {
     return $value
 }
 
-# The UI font: Leelawadee UI renders Thai well; Tahoma is the fallback.
+# The UI font (Round 12b): IBM Plex Sans Thai (SIL OFL 1.1) bundled in assets\fonts, loaded for
+# this process only through PrivateFontCollection (nothing is installed in Windows). Falls back to
+# Leelawadee UI / Tahoma / Segoe UI when the bundled files are missing.
 $script:LnwFontFamily = $null
+$script:LnwPrivateFonts = $null
+$script:LnwFontFamilies = @{}
+$script:LnwBundledFont = $false
+function Initialize-LnwFonts {
+    if ($null -ne $script:LnwPrivateFonts) { return }
+    try { Add-Type -AssemblyName System.Drawing } catch { }
+    $script:LnwPrivateFonts = New-Object System.Drawing.Text.PrivateFontCollection
+    $dir = Join-Path (Split-Path -Parent $script:LnwLangDir) 'assets\fonts'
+    foreach ($f in 'IBMPlexSansThai-Regular.ttf', 'IBMPlexSansThai-Medium.ttf', 'IBMPlexSansThai-SemiBold.ttf', 'IBMPlexSansThai-Bold.ttf') {
+        $path = Join-Path $dir $f
+        if (Test-Path -LiteralPath $path) { try { $script:LnwPrivateFonts.AddFontFile($path) } catch { } }
+    }
+    foreach ($fam in $script:LnwPrivateFonts.Families) { $script:LnwFontFamilies[$fam.Name] = $fam }
+    $script:LnwBundledFont = $script:LnwFontFamilies.ContainsKey('IBM Plex Sans Thai')
+}
+# A bundled family for WPF / WinForms, or $null when not bundled.
+function Get-LnwBundledFamily([string]$weight = 'Regular') {
+    Initialize-LnwFonts
+    $name = switch ($weight) { 'Medium' { 'IBM Plex Sans Thai Medium' } 'SemiBold' { 'IBM Plex Sans Thai SemiBold' } default { 'IBM Plex Sans Thai' } }
+    if ($script:LnwFontFamilies.ContainsKey($name)) { return $script:LnwFontFamilies[$name] }
+    if ($script:LnwFontFamilies.ContainsKey('IBM Plex Sans Thai')) { return $script:LnwFontFamilies['IBM Plex Sans Thai'] }
+    return $null
+}
 function Get-LnwFontFamily {
     if ($script:LnwFontFamily) { return $script:LnwFontFamily }
+    Initialize-LnwFonts
+    if ($script:LnwBundledFont) { $script:LnwFontFamily = 'IBM Plex Sans Thai'; return $script:LnwFontFamily }
     try {
-        Add-Type -AssemblyName System.Drawing
         $names = @((New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name })
         foreach ($n in 'Leelawadee UI', 'Tahoma') { if ($names -contains $n) { $script:LnwFontFamily = $n; break } }
     } catch { }
     if (-not $script:LnwFontFamily) { $script:LnwFontFamily = 'Segoe UI' }
     return $script:LnwFontFamily
+}
+# WinForms font from the bundled family (weight: Regular | Medium | SemiBold | Bold), system fallback otherwise.
+function New-LnwFont([double]$size, [string]$weight = 'Regular', [string]$fallbackFamily = '') {
+    Initialize-LnwFonts
+    $fam = $null; $style = [System.Drawing.FontStyle]::Regular
+    if ($weight -eq 'Bold') {
+        $fam = Get-LnwBundledFamily 'Regular'
+        if ($fam -and $fam.IsStyleAvailable([System.Drawing.FontStyle]::Bold)) { $style = [System.Drawing.FontStyle]::Bold }
+    } else { $fam = Get-LnwBundledFamily $weight }
+    try {
+        if ($fam) { return New-Object System.Drawing.Font($fam, [single]$size, $style, [System.Drawing.GraphicsUnit]::Point) }
+    } catch { }
+    if (-not $fallbackFamily) { $fallbackFamily = Get-LnwFontFamily }
+    $fb = if ($weight -in 'SemiBold', 'Bold') { [System.Drawing.FontStyle]::Bold } else { [System.Drawing.FontStyle]::Regular }
+    return New-Object System.Drawing.Font($fallbackFamily, [single]$size, $fb)
+}
+# WPF FontFamily: bundled file folder URI + family name, with system fallbacks.
+function Get-LnwWpfFontFamily {
+    Initialize-LnwFonts
+    try {
+        Add-Type -AssemblyName PresentationCore
+        if ($script:LnwBundledFont) {
+            $dir = (Resolve-Path -LiteralPath (Join-Path (Split-Path -Parent $script:LnwLangDir) 'assets\fonts')).Path
+            $uri = New-Object System.Uri(($dir.TrimEnd('\') + '\'))
+            return New-Object System.Windows.Media.FontFamily($uri, './#IBM Plex Sans Thai, Leelawadee UI, Segoe UI')
+        }
+    } catch { }
+    return New-Object System.Windows.Media.FontFamily('Leelawadee UI, Segoe UI, Tahoma')
 }

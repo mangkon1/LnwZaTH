@@ -28,6 +28,16 @@ function Show-AnalyzeDialog([string]$reportText) {
     $dlg.Dispose()
 }
 
+# Round 12b: keep each " · "-separated phrase together so a card never breaks "Frame Gen 2x" mid-phrase.
+function ConvertTo-LnwPhraseText([string]$text) {
+    if (-not $text) { return $text }
+    $nb = [string][char]0x00A0
+    $dot = [string][char]0x00B7
+    $parts = [regex]::Split($text, '\s*' + $dot + '\s*')
+    $kept = foreach ($part in $parts) { $part.Trim().Replace(' ', $nb) }
+    return (@($kept) -join ($nb + $dot + ' '))
+}
+
 function Show-WpfLauncher($cfg, $gpu) {
     Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     Initialize-LnwUi
@@ -49,11 +59,10 @@ function Show-WpfLauncher($cfg, $gpu) {
     $xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="LnwZaTH" Width="560" SizeToContent="Height" MaxHeight="820"
+        Title="LnwZaTH" Width="620" SizeToContent="Height" MaxHeight="820"
         WindowStartupLocation="CenterScreen" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
-        FontFamily="$fontName, Segoe UI, Tahoma"
-        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+        TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Window.Resources>
         <Style x:Key="HeaderIconBtn" TargetType="Button">
@@ -87,7 +96,7 @@ function Show-WpfLauncher($cfg, $gpu) {
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="12,5"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -114,7 +123,7 @@ function Show-WpfLauncher($cfg, $gpu) {
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="6,3"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="13.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -210,7 +219,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                             <Image x:Name="BrandIcon" Width="26" Height="26" Margin="0,0,9,2" RenderOptions.BitmapScalingMode="HighQuality"/>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="LnwZaTH" FontSize="20" FontWeight="Bold" FontStyle="Italic" Foreground="#F8FAFC" LineHeight="22"/>
+                                <TextBlock Text="LnwZaTH" FontSize="22" FontWeight="Bold" FontStyle="Italic" Foreground="#F8FAFC" LineHeight="22"/>
                                 <Border Height="3" Width="96" HorizontalAlignment="Left" CornerRadius="2" Background="#F59E0B" Margin="0,2,0,0"/>
                             </StackPanel>
                         </StackPanel>
@@ -242,9 +251,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="TxtGpuName" Grid.Row="0" Grid.Column="0" Text="GPU" FontSize="16" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                                <TextBlock x:Name="TxtGpuName" Grid.Row="0" Grid.Column="0" Text="GPU" FontSize="18" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
                                 <Button x:Name="BtnChangeFolder" Grid.Row="0" Grid.Column="1" Style="{StaticResource PillBtn}" VerticalAlignment="Center" Content="Change folder"/>
-                                <TextBlock x:Name="TxtPcSpec" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="CPU · RAM" FontSize="11.5" Foreground="#94A3B8" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPcSpec" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Text="CPU · RAM" FontSize="13" Foreground="#B6C2D2" Margin="0,4,0,0" TextWrapping="Wrap"/>
                             </Grid>
                             <!-- Health status row -->
                             <Border Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="10" Padding="10,7">
@@ -255,7 +264,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Ellipse x:Name="HealthDot" Grid.Column="0" Width="9" Height="9" Fill="#4ADE80" VerticalAlignment="Center" Margin="0,0,9,0"/>
-                                    <TextBlock x:Name="TxtHealth" Grid.Column="1" Text="Ready" FontSize="12.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="TxtHealth" Grid.Column="1" Text="Ready" FontSize="13.5" Foreground="#E2E8F0" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                     <Button x:Name="BtnHealthFix" Grid.Column="2" Style="{StaticResource LinkBtn}" Content="PC Check" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                 </Grid>
                             </Border>
@@ -270,7 +279,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="TxtReadyTitle" Grid.Column="0" Text="Ready?" FontSize="13.5" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtReadyTitle" Grid.Column="0" Text="Ready?" FontSize="15" FontWeight="SemiBold" Foreground="#CBD5E1" VerticalAlignment="Center"/>
                                 <Button x:Name="BtnReadyPcCheck" Grid.Column="1" Style="{StaticResource LinkBtn}" Content="PC Check"/>
                             </Grid>
 
@@ -280,15 +289,15 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <Grid Margin="0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="26"/>
-                                            <ColumnDefinition Width="108"/>
+                                            <ColumnDefinition Width="124"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Border x:Name="Badge1" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#1A2234" BorderBrush="#3B82F6" BorderThickness="1">
-                                            <TextBlock Text="1" FontSize="11.5" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <TextBlock Text="1" FontSize="12" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
-                                        <TextBlock x:Name="LblStep1" Grid.Column="1" Text="Game folder" FontSize="12.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="8,0,6,0"/>
-                                        <TextBlock x:Name="ValStep1" Grid.Column="2" Text="Not set" FontSize="12.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="LblStep1" Grid.Column="1" Text="Game folder" FontSize="13.5" Foreground="#B6C2D2" VerticalAlignment="Center" Margin="8,0,6,0"/>
+                                        <TextBlock x:Name="ValStep1" Grid.Column="2" Text="Not set" FontSize="13.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
                                         <Button x:Name="ActStep1" Grid.Column="3" Style="{StaticResource LinkBtn}" Content="Choose"/>
                                     </Grid>
                                     <Border Height="1" Background="#1C263B"/>
@@ -297,15 +306,15 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <Grid Margin="0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="26"/>
-                                            <ColumnDefinition Width="108"/>
+                                            <ColumnDefinition Width="124"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Border x:Name="Badge2" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#1A2234" BorderBrush="#3B82F6" BorderThickness="1">
-                                            <TextBlock Text="2" FontSize="11.5" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <TextBlock Text="2" FontSize="12" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
-                                        <TextBlock x:Name="LblStep2" Grid.Column="1" Text="PC profile" FontSize="12.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="8,0,6,0"/>
-                                        <TextBlock x:Name="ValStep2" Grid.Column="2" Text="Auto" FontSize="12.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="LblStep2" Grid.Column="1" Text="PC profile" FontSize="13.5" Foreground="#B6C2D2" VerticalAlignment="Center" Margin="8,0,6,0"/>
+                                        <TextBlock x:Name="ValStep2" Grid.Column="2" Text="Auto" FontSize="13.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
                                         <Button x:Name="ActStep2" Grid.Column="3" Style="{StaticResource LinkBtn}" Content="PC Check"/>
                                     </Grid>
                                     <Border Height="1" Background="#1C263B"/>
@@ -314,15 +323,15 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <Grid Margin="0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="26"/>
-                                            <ColumnDefinition Width="108"/>
+                                            <ColumnDefinition Width="124"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Border x:Name="Badge3" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#1A2234" BorderBrush="#3B82F6" BorderThickness="1">
-                                            <TextBlock Text="3" FontSize="11.5" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <TextBlock Text="3" FontSize="12" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
-                                        <TextBlock x:Name="LblStep3" Grid.Column="1" Text="Frame pacing" FontSize="12.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="8,0,6,0"/>
-                                        <TextBlock x:Name="ValStep3" Grid.Column="2" Text="Precise" FontSize="12.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="LblStep3" Grid.Column="1" Text="Frame pacing" FontSize="13.5" Foreground="#B6C2D2" VerticalAlignment="Center" Margin="8,0,6,0"/>
+                                        <TextBlock x:Name="ValStep3" Grid.Column="2" Text="Precise" FontSize="13.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
                                         <Button x:Name="ActStep3" Grid.Column="3" Style="{StaticResource LinkBtn}" Content="Tune"/>
                                     </Grid>
                                     <Border Height="1" Background="#1C263B"/>
@@ -331,15 +340,15 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <Grid Margin="0,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="26"/>
-                                            <ColumnDefinition Width="108"/>
+                                            <ColumnDefinition Width="124"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <Border x:Name="Badge4" Grid.Column="0" Width="22" Height="22" CornerRadius="11" Background="#1A2234" BorderBrush="#3B82F6" BorderThickness="1">
-                                            <TextBlock Text="4" FontSize="11.5" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <TextBlock Text="4" FontSize="12" FontWeight="Bold" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
-                                        <TextBlock x:Name="LblStep4" Grid.Column="1" Text="Perf log" FontSize="12.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="8,0,6,0"/>
-                                        <TextBlock x:Name="ValStep4" Grid.Column="2" Text="Ready" FontSize="12.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="LblStep4" Grid.Column="1" Text="Perf log" FontSize="13.5" Foreground="#B6C2D2" VerticalAlignment="Center" Margin="8,0,6,0"/>
+                                        <TextBlock x:Name="ValStep4" Grid.Column="2" Text="Ready" FontSize="13.5" Foreground="#F8FAFC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
                                         <Button x:Name="ActStep4" Grid.Column="3" Style="{StaticResource LinkBtn}" Content="Analyze"/>
                                     </Grid>
                                 </StackPanel>
@@ -350,9 +359,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                     <!-- Experience Mode Selector -->
                     <Border x:Name="ExpSection" Background="Transparent" CornerRadius="12" Padding="2,0,2,2" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="13.5" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="2,0,0,8"/>
+                            <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="15" FontWeight="SemiBold" Foreground="#CBD5E1" Margin="2,0,0,8"/>
                             <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
-                            <TextBlock x:Name="TxtExpNote" Text="" FontSize="11.5" Foreground="#94A3B8" Margin="2,7,2,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtExpNote" Text="" FontSize="12.5" Foreground="#94A3B8" Margin="2,7,2,0" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
 
@@ -365,14 +374,14 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Grid.ColumnDefinitions>
                         <Button x:Name="BtnPlay" Grid.Column="0" Style="{StaticResource PrimaryPillBtn}" MinHeight="56">
                             <StackPanel HorizontalAlignment="Center">
-                                <TextBlock x:Name="TxtPlayLabel" Text="PLAY" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                <TextBlock x:Name="TxtPlaySub" Text="" FontSize="11.5" Foreground="#DBEAFE" HorizontalAlignment="Center" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtPlayLabel" Text="PLAY" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="TxtPlaySub" Text="" FontSize="12.5" Foreground="#DBEAFE" HorizontalAlignment="Center" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="BtnAdv" Grid.Column="2" Style="{StaticResource SecondaryPillBtn}" MinWidth="112" MinHeight="56">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <TextBlock Text="&#x2699;" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtAdvLabel" Text="Advanced" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtAdvLabel" Text="Advanced" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </Grid>
@@ -395,9 +404,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                         <DropShadowEffect Color="#000000" BlurRadius="26" ShadowDepth="6" Opacity="0.8"/>
                     </Border.Effect>
                     <StackPanel>
-                        <TextBlock x:Name="TourCounter" Text="1/5" FontSize="11.5" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,4"/>
-                        <TextBlock x:Name="TourTitle" Text="Title" FontSize="15.5" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,0,0,6"/>
-                        <TextBlock x:Name="TourBody" Text="Body" FontSize="12.5" Foreground="#CBD5E1" TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,14"/>
+                        <TextBlock x:Name="TourCounter" Text="1/5" FontSize="12.5" FontWeight="SemiBold" Foreground="#60A5FA" Margin="0,0,0,4"/>
+                        <TextBlock x:Name="TourTitle" Text="Title" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="TourBody" Text="Body" FontSize="13.5" Foreground="#D6DEE9" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,14"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -418,6 +427,8 @@ function Show-WpfLauncher($cfg, $gpu) {
 
     $reader = New-Object System.Xml.XmlNodeReader ([xml]$xaml)
     $win = [Windows.Markup.XamlReader]::Load($reader)
+    try { $win.FontFamily = Get-LnwWpfFontFamily } catch { }
+    $win.Language = [System.Windows.Markup.XmlLanguage]::GetLanguage($(if ((Get-LnwLanguage) -eq 'th') { 'th-TH' } else { 'en-US' }))
 
     # Wire custom LnwZaTH.ico to window, taskbar, and brand badge
     $icoFile = Join-Path $Root 'assets\LnwZaTH.ico'
@@ -487,7 +498,7 @@ function Show-WpfLauncher($cfg, $gpu) {
     $brCtrl     = New-WpfBrush '#1A2234'
     $brLine     = New-WpfBrush '#24304A'
     $brFg       = New-WpfBrush '#F8FAFC'
-    $brMuted    = New-WpfBrush '#94A3B8'
+    $brMuted    = New-WpfBrush '#A9B6C8'
     $brLightBlu = New-WpfBrush '#93C5FD'
     $brGold     = New-WpfBrush '#F59E0B'
     $brOk       = New-WpfBrush '#4ADE80'
@@ -659,25 +670,25 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $recPill.Margin = New-Object System.Windows.Thickness(0, 0, 0, 5)
                 $recTxt = New-Object System.Windows.Controls.TextBlock
                 $recTxt.Text = T 'ui.exp_rec_badge'
-                $recTxt.FontSize = 10.5; $recTxt.FontWeight = 'SemiBold'; $recTxt.Foreground = $brGold
+                $recTxt.FontSize = 11.5; $recTxt.FontWeight = 'SemiBold'; $recTxt.Foreground = $brGold
                 $recPill.Child = $recTxt
                 [void]$sp.Children.Add($recPill)
             }
             $tTitle = New-Object System.Windows.Controls.TextBlock
             $tTitle.Text = T $grp.Title
-            $tTitle.FontSize = 13.5; $tTitle.FontWeight = 'Bold'; $tTitle.Foreground = $brFg
+            $tTitle.FontSize = 15; $tTitle.FontWeight = 'SemiBold'; $tTitle.Foreground = $brFg
             [void]$sp.Children.Add($tTitle)
 
             if ($sumObj) {
                 $tLine1 = New-Object System.Windows.Controls.TextBlock
-                $tLine1.Text = $sumObj.Line1
-                $tLine1.FontSize = 11.5; $tLine1.Foreground = $brLightBlu; $tLine1.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
+                $tLine1.Text = ConvertTo-LnwPhraseText $sumObj.Line1
+                $tLine1.FontSize = 12.75; $tLine1.Foreground = $brLightBlu; $tLine1.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
                 $tLine1.TextWrapping = 'Wrap'
                 [void]$sp.Children.Add($tLine1)
 
                 $tLine2 = New-Object System.Windows.Controls.TextBlock
-                $tLine2.Text = $sumObj.Line2
-                $tLine2.FontSize = 11; $tLine2.Foreground = $brMuted; $tLine2.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+                $tLine2.Text = ConvertTo-LnwPhraseText $sumObj.Line2
+                $tLine2.FontSize = 12.25; $tLine2.Foreground = New-WpfBrush '#B6C2D2'; $tLine2.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
                 $tLine2.TextWrapping = 'Wrap'
                 [void]$sp.Children.Add($tLine2)
             }

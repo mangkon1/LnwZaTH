@@ -1205,25 +1205,24 @@ function Initialize-LnwUi {
         Ok = [System.Drawing.Color]::FromArgb(74, 222, 128); Bad = [System.Drawing.Color]::FromArgb(248, 113, 113)
         Warn = [System.Drawing.Color]::FromArgb(251, 191, 36); Status = [System.Drawing.Color]::FromArgb(8, 11, 19)
         Disabled = [System.Drawing.Color]::FromArgb(51, 65, 85)
+        DisabledText = [System.Drawing.Color]::FromArgb(148, 163, 184)
     }
     $script:LnwIcon = $null
     try {
         $icoPath = Join-Path $Root 'assets\LnwZaTH.ico'
         if (Test-Path -LiteralPath $icoPath) { $script:LnwIcon = New-Object System.Drawing.Icon($icoPath) }
     } catch { }
-    # Thai: Leelawadee UI (Tahoma fallback) for every text font, so Thai vowels and tone marks are not clipped.
-    $uiFont = Get-LnwFontFamily
-    $semi = if ($uiFont -eq 'Segoe UI') { 'Segoe UI Semibold' } else { $uiFont }
-    $bold = if ($uiFont -eq 'Segoe UI') { [System.Drawing.FontStyle]::Regular } else { [System.Drawing.FontStyle]::Bold }
+    # Round 12b: bundled IBM Plex Sans Thai (clean, comfortable Thai at 12-16 px), system fallback otherwise.
+    [void](Get-LnwFontFamily)
     $script:Fonts = @{
-        Ui = New-Object System.Drawing.Font($uiFont, 9.75); Small = New-Object System.Drawing.Font($uiFont, 8.75)
-        Cap = New-Object System.Drawing.Font($semi, 8.25, $bold); Seg = New-Object System.Drawing.Font($semi, 10, $bold)
-        Logo = New-Object System.Drawing.Font('Segoe UI Semibold', 20)
-        Tag = New-Object System.Drawing.Font($semi, 10, $bold); Play = New-Object System.Drawing.Font($semi, 17, [System.Drawing.FontStyle]::Bold)
-        PlaySub = New-Object System.Drawing.Font($uiFont, 9); Tiny = New-Object System.Drawing.Font($uiFont, 7.75)
-        Big = New-Object System.Drawing.Font($semi, 15, [System.Drawing.FontStyle]::Bold)
-        H2 = New-Object System.Drawing.Font($semi, 10.5, [System.Drawing.FontStyle]::Bold)
-        CardTitle = New-Object System.Drawing.Font($semi, 12, [System.Drawing.FontStyle]::Bold)
+        Ui = New-LnwFont 10 'Regular'; Small = New-LnwFont 9.25 'Regular'
+        Cap = New-LnwFont 8.75 'SemiBold'; Seg = New-LnwFont 10.25 'Medium'
+        Logo = New-LnwFont 20 'SemiBold' 'Segoe UI Semibold'
+        Tag = New-LnwFont 10.25 'Medium'; Play = New-LnwFont 17 'SemiBold'
+        PlaySub = New-LnwFont 9.5 'Regular'; Tiny = New-LnwFont 8.25 'Medium'
+        Big = New-LnwFont 15 'SemiBold'
+        H2 = New-LnwFont 10.75 'SemiBold'
+        CardTitle = New-LnwFont 12 'SemiBold'
     }
     $script:Pt = { param($x, $y) New-Object System.Drawing.Point([int][math]::Round($x * $script:UiK), [int][math]::Round($y * $script:UiK)) }
     $script:Sz = { param($w, $h) New-Object System.Drawing.Size([int][math]::Round($w * $script:UiK), [int][math]::Round($h * $script:UiK)) }
@@ -1613,18 +1612,18 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $expBefore['game_dir'] = '-'
 
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'LnwZaTH - ' + (T 'main.advanced'); $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 900 758; $form.StartPosition = 'CenterParent'
+    $form.Text = 'LnwZaTH - ' + (T 'main.advanced'); $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 960 814; $form.StartPosition = 'CenterParent'
     $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $Theme.Bg; $form.ForeColor = $Theme.Fg; $form.Font = $Fonts.Ui
     if ($script:LnwIcon) { $form.Icon = $script:LnwIcon; $form.ShowIcon = $true }
     $form.Add_HandleCreated({ try { [LnwDwm]::Dark($form.Handle) } catch { } })
 
     # ---------------- header (gradient)
     $header = New-Object System.Windows.Forms.Panel
-    $header.Location = & $Pt 0 0; $header.Size = & $Sz 900 112
+    $header.Location = & $Pt 0 0; $header.Size = & $Sz 960 112
     $header.Add_Paint({
         param($s, $e)
         $r = $s.ClientRectangle
-        $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, [System.Drawing.Color]::FromArgb(64, 20, 26), [System.Drawing.Color]::FromArgb(17, 18, 22), 0.0)
+        $br = New-Object System.Drawing.Drawing2D.LinearGradientBrush($r, [System.Drawing.Color]::FromArgb(22, 38, 74), [System.Drawing.Color]::FromArgb(11, 15, 25), 0.0)
         $e.Graphics.FillRectangle($br, $r); $br.Dispose()
         $bar = New-Object System.Drawing.SolidBrush($Theme.Accent)
         $e.Graphics.FillRectangle($bar, 0, $s.Height - [int](3 * $script:UiK), $s.Width, [int](3 * $script:UiK)); $bar.Dispose()
@@ -1642,8 +1641,8 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $hz = if ($gpu.RefreshHz) { "  |  $($gpu.RefreshHz) Hz" } else { '' }
     $ram = if ($Cpu.RamGB) { "  |  $($Cpu.RamGB) GB RAM" } else { '' }
     $badge.Text = "$($gpu.Name)  |  $vram$hz`r`n$($Cpu.Name)`r`n" + (T 'hdr.cores_threads' $Cpu.Cores $Cpu.Threads) + "$ram  |  " + (T 'hdr.driver' $gpu.Driver)
-    $badge.Font = $Fonts.Small; $badge.ForeColor = $Theme.Fg; $badge.BackColor = [System.Drawing.Color]::FromArgb(30, 30, 38)
-    $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $Pt 498 26; $badge.Size = & $Sz 380 66
+    $badge.Font = $Fonts.Small; $badge.ForeColor = $Theme.Fg; $badge.BackColor = [System.Drawing.Color]::FromArgb(18, 24, 38)
+    $badge.TextAlign = 'MiddleCenter'; $badge.Location = & $Pt 528 26; $badge.Size = & $Sz 410 66
     # Badge: normal for a supported NVIDIA / AMD card, amber for a weak, unknown or unsupported one.
     $script:guard = Get-HardwareGuard $gpu $Cpu
     if ($gpu.Tier -eq 'supported') { $badge.ForeColor = $Theme.Fg } else { $badge.ForeColor = $Theme.Warn }
@@ -1693,19 +1692,32 @@ function Show-Advanced($cfg, $gpu, $owner) {
     function New-Toggle($parent, $text, $x, $y, [bool]$on) {
         $cb = New-Object System.Windows.Forms.CheckBox
         $cb.Text = $text; $cb.Checked = $on; $cb.ForeColor = $Theme.Fg; $cb.FlatStyle = 'Flat'; $cb.AutoSize = $true
-        $cb.Location = & $Pt $x $y; $parent.Controls.Add($cb); return $cb
+        $cb.Location = & $Pt $x $y; $parent.Controls.Add($cb)
+        # Round 12b: a disabled flat checkbox draws its text in near-black; paint it muted slate instead.
+        $cb.Add_Paint({ param($ctl, $ev)
+                if ($ctl.Enabled) { return }
+                $g = $ev.Graphics
+                $bg = New-Object System.Drawing.SolidBrush($ctl.Parent.BackColor)
+                $boxW = [int](18 * $script:UiK)
+                $g.FillRectangle($bg, $boxW, 0, [math]::Max(0, $ctl.Width - $boxW), $ctl.Height); $bg.Dispose()
+                $flags = [System.Windows.Forms.TextFormatFlags]'Left, VerticalCenter, NoPrefix, SingleLine, NoPadding'
+                [System.Windows.Forms.TextRenderer]::DrawText($g, $ctl.Text, $ctl.Font, (New-Object System.Drawing.Rectangle($boxW, 0, [math]::Max(0, $ctl.Width - $boxW), $ctl.Height)), $Theme.DisabledText, $flags)
+            })
+        $cb.Add_EnabledChanged({ param($ctl) $ctl.Invalidate() })
+        # AutoSize leaves no slack after the last glyph; keep a few px so a trailing ")" is never cut off.
+        $cb.Add_TextChanged({ param($ctl) $want = $ctl.PreferredSize.Width + [int](6 * $script:UiK); if ($ctl.Width -lt $want) { $ctl.AutoSize = $false; $ctl.Width = $want } })
+        return $cb
     }
 
     # ---------------- pages (tabs) under the header
-    function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $Pt 0 154; $pg.Size = & $Sz 900 534; $pg.BackColor = $Theme.Bg; $form.Controls.Add($pg); return $pg }
+    function New-Page { $pg = New-Object System.Windows.Forms.Panel; $pg.Location = & $Pt 0 154; $pg.Size = & $Sz 960 590; $pg.BackColor = $Theme.Bg; $form.Controls.Add($pg); return $pg }
     $pageMain = New-Page; $pageGame = New-Page; $pageAdv = New-Page; $pageCpu = New-Page
     $navBtns = New-Segments $form 24 120 600 28 @((T 'tab.manual'), (T 'tab.game'), (T 'tab.advanced'), (T 'tab.cpu'))
     for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $navBtns[$i]; P = 'Text'; K = @('tab.manual', 'tab.game', 'tab.advanced', 'tab.cpu')[$i] }) }
     foreach ($b in $navBtns) { $b.Font = $Fonts.Small }
     # Round 8: graphics card brand (NVIDIA / AMD / other); changeable here, saves gpu_vendor.
-    $vendorBtn = New-FlatButton $form '' 640 120 236 28; $vendorBtn.Font = $Fonts.Small
+    $vendorBtn = New-FlatButton $form '' 690 120 246 28; $vendorBtn.Font = $Fonts.Small
     $showVendorBtn = { $vendorBtn.Text = (T 'vendor.change') + ':  ' + (T ('vendor.short_' + $script:settingsVendor)) + '   ' + [char]0x25BE }
-    & $showVendorBtn
     $vendorBtn.Add_Click({
             $pick = Show-VendorPick $form $cfg $gpu
             if ($pick -in 'nvidia', 'amd', 'common' -and $pick -ne $script:settingsVendor) {
@@ -1716,6 +1728,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
         })
     $cardHost = $pageMain
     $script:settingsVendor = Get-SettingsVendor $cfg $gpu
+    & $showVendorBtn
 
     # ---------------- card: game folder (left top)
     $cGame = New-Card 'card.game_folder' 24 2 420 150
@@ -1748,7 +1761,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $cFps.Controls.Add($planLabel)
 
     # ---------------- card: graphics (left bottom)
-    $cGfx = New-Card 'card.graphics' 24 166 420 176
+    $cGfx = New-Card 'card.graphics' 24 166 420 204
     $keys = @($Presets.Keys)
     $cap = Set-TH (New-Caption $cGfx '' 16 36) 'lbl.preset'
     $presetBox = New-Combo $cGfx 16 54 388 @($keys | ForEach-Object { T ('preset.' + $_) }) ([array]::IndexOf($keys, $cfg['preset']))
@@ -1761,31 +1774,31 @@ function Show-Advanced($cfg, $gpu, $owner) {
     [void]$script:LnwBindings.Add(@{ C = $fgBox; P = 'Items'; K = @('fg.auto', 'fg.off', '2x', '3x', '4x') })
 
     # ---------------- card: quick toggles (right bottom)
-    $cTog = New-Card 'card.quick' 456 166 420 176
-    $tAnti = New-Toggle $cTog '' 16 38 ($cfg['antilag2'] -eq '1')
+    $cTog = New-Card 'card.quick' 456 166 480 204
+    $tAnti = New-Toggle $cTog '' 16 176 ($cfg['antilag2'] -eq '1')
     [void](Set-TH $tAnti 'tog.antilag')
-    $tPace = New-Toggle $cTog '' 16 62 ($cfg['even_pacing'] -eq '1')
+    $tPace = New-Toggle $cTog '' 16 66 ($cfg['even_pacing'] -eq '1')
     [void](Set-TH $tPace 'tog.pacing')
-    $tIntro = New-Toggle $cTog '' 16 86 ($cfg['skip_intro'] -eq '1')
+    $tIntro = New-Toggle $cTog '' 16 94 ($cfg['skip_intro'] -eq '1')
     [void](Set-TH $tIntro 'tog.intro')
     $script:assistAuto = ($cfg['cpu_assist'] -notin 'on', 'off')
     $assist0 = Get-CpuAssist $cfg $Cpu $gpu
-    $tAssist = New-Toggle $cTog '' 220 38 $assist0.Active
+    $tAssist = New-Toggle $cTog '' 16 38 $assist0.Active
     $assistKey0 = $(if ($script:assistAuto -and $assist0.Detected) { 'tog.cpu_assist_auto' } else { 'tog.cpu_assist' })
     [void]$script:LnwBindings.Add(@{ C = $tAssist; P = 'Text'; K = $assistKey0; A = @(); Help = 'tog.cpu_assist' })
     $tAssist.Text = Add-HelpNote (T $assistKey0) 'tog.cpu_assist'
     $tAssist.Add_Click({ $script:assistAuto = $false; $tAssist.Text = Add-HelpNote (T 'tog.cpu_assist') 'tog.cpu_assist'; & $refresh })
-    $tBorder = New-Toggle $cTog '' 220 86 ($cfg['display_mode'] -eq 'borderless')
+    $tBorder = New-Toggle $cTog '' 250 94 ($cfg['display_mode'] -eq 'borderless')
     [void](Set-TH $tBorder 'tog.borderless')
-    $tCache = New-Toggle $cTog '' 16 110 ($cfg['clear_cache_on_change'] -eq '1')
+    $tCache = New-Toggle $cTog '' 16 122 ($cfg['clear_cache_on_change'] -eq '1')
     [void](Set-TH $tCache 'tog.cache')
-    $tLift = New-Toggle $cTog '' 16 134 ($cfg['lift_30fps'] -eq '1')
+    $tLift = New-Toggle $cTog '' 16 150 ($cfg['lift_30fps'] -eq '1')
     [void](Set-TH $tLift 'tog.lift')
     $tLift.ForeColor = $Theme.Warn
 
     # ---------------- play button
     $play = New-Object System.Windows.Forms.Button
-    $play.Location = & $Pt 24 356; $play.Size = & $Sz 852 64; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
+    $play.Location = & $Pt 24 384; $play.Size = & $Sz 912 64; $play.FlatStyle = 'Flat'; $play.FlatAppearance.BorderSize = 0
     $play.Cursor = 'Hand'; $play.Text = ''
     $play.Add_Paint({
         param($s, $e)
@@ -1800,30 +1813,38 @@ function Show-Advanced($cfg, $gpu, $owner) {
     })
     $pageMain.Controls.Add($play); $play.Visible = $false
     # PLAY lives on the main screen; here a note says what these manual choices do.
-    $manualNote = New-Object System.Windows.Forms.Label; $manualNote.AutoSize = $false; $manualNote.Location = & $Pt 24 356; $manualNote.Size = & $Sz 852 64; $manualNote.Padding = New-Object System.Windows.Forms.Padding([int](12 * $script:UiK), 0, [int](180 * $script:UiK), 0)
+    $manualNote = New-Object System.Windows.Forms.Label; $manualNote.AutoSize = $false; $manualNote.Location = & $Pt 24 384; $manualNote.Size = & $Sz 912 64; $manualNote.Padding = New-Object System.Windows.Forms.Padding([int](12 * $script:UiK), 0, [int](180 * $script:UiK), 0)
     $manualNote.Font = $Fonts.Ui; $manualNote.ForeColor = $Theme.Warn; $manualNote.BackColor = $Theme.Card; $manualNote.TextAlign = 'MiddleCenter'; $pageMain.Controls.Add($manualNote)
     [void](Set-T $manualNote 'Text' 'adv.manual_note')
 
     # ---------------- performance mode strip
     $modeBar = New-Object System.Windows.Forms.Panel
-    $modeBar.Location = & $Pt 24 428; $modeBar.Size = & $Sz 852 54; $modeBar.BackColor = $Theme.Card
+    $modeBar.Location = & $Pt 24 456; $modeBar.Size = & $Sz 912 82; $modeBar.BackColor = $Theme.Card
     $modeBar.Add_Paint({ param($s, $e)
             $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($modeBar)
-    $modeCap = New-Object System.Windows.Forms.Label; [void](Set-T $modeCap 'Text' 'strip.perf_mode'); $modeCap.Font = $Fonts.Cap; $modeCap.ForeColor = $Theme.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $Pt 16 20; $modeBar.Controls.Add($modeCap)
-    $pmBtns = New-Segments $modeBar 150 12 400 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'))
+    $modeCap = New-Object System.Windows.Forms.Label; [void](Set-T $modeCap 'Text' 'strip.perf_mode'); $modeCap.Font = $Fonts.Cap; $modeCap.ForeColor = $Theme.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $Pt 16 34; $modeBar.Controls.Add($modeCap)
+    $pmBtns = New-Segments $modeBar 150 26 400 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'))
     for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $pmBtns[$i]; P = 'Text'; K = @('pm.auto', 'pm.cpu_saver', 'pm.balanced', 'pm.gpu_max')[$i] }) }
     foreach ($b in $pmBtns) { $b.Font = $Fonts.Small }
-    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $Pt 558 4; $pmReason.Size = & $Sz 222 46
+    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $Pt 558 3; $pmReason.Size = & $Sz 282 76
     $pmReason.Font = $Fonts.Tiny; $pmReason.ForeColor = $Theme.Muted; $modeBar.Controls.Add($pmReason)
     $pmApply = New-Object System.Windows.Forms.Button; [void](Set-T $pmApply 'Text' 'btn.use_fps'); $pmApply.FlatStyle = 'Flat'; $pmApply.BackColor = $Theme.Field; $pmApply.ForeColor = $Theme.Fg
-    $pmApply.FlatAppearance.BorderColor = $Theme.Line; $pmApply.Location = & $Pt 784 12; $pmApply.Size = & $Sz 60 30; $pmApply.Font = $Fonts.Tiny; $pmApply.Cursor = 'Hand'; $modeBar.Controls.Add($pmApply)
+    # Round 12b: a disabled flat button draws its text near-black; repaint it muted slate.
+    $pmApply.Add_Paint({ param($ctl, $ev)
+            if ($ctl.Enabled) { return }
+            $g = $ev.Graphics
+            $bg = New-Object System.Drawing.SolidBrush($ctl.BackColor); $g.FillRectangle($bg, 1, 1, $ctl.Width - 2, $ctl.Height - 2); $bg.Dispose()
+            [System.Windows.Forms.TextRenderer]::DrawText($g, $ctl.Text, $ctl.Font, $ctl.ClientRectangle, $Theme.DisabledText, [System.Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, NoPrefix, SingleLine')
+        })
+    $pmApply.Add_EnabledChanged({ param($ctl) $ctl.Invalidate() })
+    $pmApply.FlatAppearance.BorderColor = $Theme.Line; $pmApply.Location = & $Pt 844 26; $pmApply.Size = & $Sz 60 30; $pmApply.Font = $Fonts.Tiny; $pmApply.Cursor = 'Hand'; $modeBar.Controls.Add($pmApply)
     $script:pmIndex = [math]::Max(0, [array]::IndexOf($ModeNames, $cfg['perf_mode']))
 
     # ---------------- performance log strip
     $perfBar = New-Object System.Windows.Forms.Panel
-    $perfBar.Location = & $Pt 24 488; $perfBar.Size = & $Sz 852 42; $perfBar.BackColor = $Theme.Card
+    $perfBar.Location = & $Pt 24 544; $perfBar.Size = & $Sz 912 42; $perfBar.BackColor = $Theme.Card
     $perfBar.Add_Paint({ param($s, $e)
             $pen = New-Object System.Drawing.Pen($Theme.Line); $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1); $pen.Dispose()
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent2)), 0, 0, 3, $s.Height) })
@@ -1835,10 +1856,10 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $perfInfo.AutoSize = $true; $perfInfo.Location = & $Pt 372 13; $perfInfo.Font = $Fonts.Small; $perfInfo.ForeColor = $Theme.Muted
     $perfInfo.Text = T 'perf.keep' $cfg['perf_log_keep']; $perfBar.Controls.Add($perfInfo)
     [void]$script:LnwBindings.Add(@{ C = $perfInfo; P = 'Text'; K = 'perf.keep'; A = @($cfg['perf_log_keep']) })
-    $openLogs = Set-T (New-FlatButton $perfBar '' 530 6 130 30) 'Text' 'btn.open_logs'
-    $analyzeBtn = Set-T (New-FlatButton $perfBar '' 668 6 170 30) 'Text' 'btn.analyze'
+    $openLogs = Set-T (New-FlatButton $perfBar '' 590 6 130 30) 'Text' 'btn.open_logs'
+    $analyzeBtn = Set-T (New-FlatButton $perfBar '' 728 6 170 30) 'Text' 'btn.analyze'
     # PC check (GPU, driver, NVIDIA shader heap, GPU scheduling, RAM / page file, disk, overlays).
-    $pcCheckBtn = Set-T (New-FlatButton $pageMain '' 708 371 152 34) 'Text' 'btn.pc_check'; $pcCheckBtn.BringToFront()
+    $pcCheckBtn = Set-T (New-FlatButton $pageMain '' 768 399 152 34) 'Text' 'btn.pc_check'; $pcCheckBtn.BringToFront()
     $pcCheckBtn.ForeColor = $Theme.Accent2
     # Anti-Lag 2 is AMD-only; on NVIDIA the engine's Reflex is on by default. Shown for the chosen brand (round 8).
     # Present queue: on by default on NVIDIA (present_queue=1 changes nothing there), off on AMD unless set.
@@ -1851,14 +1872,14 @@ function Show-Advanced($cfg, $gpu, $owner) {
 
     # ---------------- status bar
     $status = New-Object System.Windows.Forms.Panel
-    $status.Location = & $Pt 0 688; $status.Size = & $Sz 900 70; $status.BackColor = $Theme.Status
+    $status.Location = & $Pt 0 744; $status.Size = & $Sz 960 70; $status.BackColor = $Theme.Status
     $form.Controls.Add($status)
     $statusText = New-Object System.Windows.Forms.Label
     $statusText.AutoSize = $false; $statusText.Location = & $Pt 24 14; $statusText.Size = & $Sz 640 40; $statusText.Font = $Fonts.Small
     $statusText.ForeColor = $Theme.Muted; $status.Controls.Add($statusText)
     $hint = New-Object System.Windows.Forms.Label
     $hint.Text = (T 'hint.saved') + "`r`n" + (T 'hint.keys'); $hint.TextAlign = 'TopRight'
-    $hint.AutoSize = $false; $hint.Location = & $Pt 660 14; $hint.Size = & $Sz 216 40; $hint.Font = $Fonts.Small; $hint.ForeColor = $Theme.Muted
+    $hint.AutoSize = $false; $hint.Location = & $Pt 720 14; $hint.Size = & $Sz 216 40; $hint.Font = $Fonts.Small; $hint.ForeColor = $Theme.Muted
     $status.Controls.Add($hint)
 
     # ================= Game settings / Advanced: the settings.ini editor

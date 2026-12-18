@@ -45,6 +45,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'import-check.ps1')
 # GPU vendor detection, low-end guard, PC check, NVIDIA shader heap, crash advice.
 . (Join-Path $Root 'LnwZaTH-System.ps1')
+. (Join-Path $Root 'LnwZaTH-Ui.ps1')
 $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
 # Performance modes. A setting cannot move the CPU's draw preparation to the GPU, so:
@@ -1193,17 +1194,23 @@ function Initialize-LnwUi {
     [System.Windows.Forms.Application]::EnableVisualStyles()
     $script:UiK = 1.0
     try { $g = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $script:UiK = [math]::Max(1.0, $g.DpiX / 96.0); $g.Dispose() } catch { }
-    # Dark theme, one accent (red). Accent2 is the same hue, lighter, for links and highlights.
+    # Deep obsidian/navy theme + electric blue primary + warm gold accent (Round 12).
     $script:Theme = @{
-        Bg = [System.Drawing.Color]::FromArgb(17, 18, 22); Card = [System.Drawing.Color]::FromArgb(27, 28, 34)
-        CardHi = [System.Drawing.Color]::FromArgb(34, 35, 43); Sel = [System.Drawing.Color]::FromArgb(48, 28, 33)
-        Field = [System.Drawing.Color]::FromArgb(38, 40, 48); Line = [System.Drawing.Color]::FromArgb(54, 56, 66)
-        Fg = [System.Drawing.Color]::FromArgb(236, 237, 242); Muted = [System.Drawing.Color]::FromArgb(150, 153, 166)
-        Accent = [System.Drawing.Color]::FromArgb(226, 48, 62); Accent2 = [System.Drawing.Color]::FromArgb(255, 112, 122)
+        Bg = [System.Drawing.Color]::FromArgb(11, 15, 25); Card = [System.Drawing.Color]::FromArgb(18, 24, 38)
+        CardHi = [System.Drawing.Color]::FromArgb(26, 34, 52); Sel = [System.Drawing.Color]::FromArgb(22, 36, 71)
+        Field = [System.Drawing.Color]::FromArgb(26, 34, 52); Line = [System.Drawing.Color]::FromArgb(36, 48, 74)
+        Fg = [System.Drawing.Color]::FromArgb(248, 250, 252); Muted = [System.Drawing.Color]::FromArgb(148, 163, 184)
+        Accent = [System.Drawing.Color]::FromArgb(37, 99, 235); Accent2 = [System.Drawing.Color]::FromArgb(96, 165, 250)
+        Gold = [System.Drawing.Color]::FromArgb(245, 158, 11)
         Ok = [System.Drawing.Color]::FromArgb(74, 222, 128); Bad = [System.Drawing.Color]::FromArgb(248, 113, 113)
-        Warn = [System.Drawing.Color]::FromArgb(251, 191, 36); Status = [System.Drawing.Color]::FromArgb(12, 13, 16)
-        Disabled = [System.Drawing.Color]::FromArgb(64, 66, 76)
+        Warn = [System.Drawing.Color]::FromArgb(251, 191, 36); Status = [System.Drawing.Color]::FromArgb(8, 11, 19)
+        Disabled = [System.Drawing.Color]::FromArgb(51, 65, 85)
     }
+    $script:LnwIcon = $null
+    try {
+        $icoPath = Join-Path $Root 'assets\LnwZaTH.ico'
+        if (Test-Path -LiteralPath $icoPath) { $script:LnwIcon = New-Object System.Drawing.Icon($icoPath) }
+    } catch { }
     # Thai: Leelawadee UI (Tahoma fallback) for every text font, so Thai vowels and tone marks are not clipped.
     $uiFont = Get-LnwFontFamily
     $semi = if ($uiFont -eq 'Segoe UI') { 'Segoe UI Semibold' } else { $uiFont }
@@ -1275,7 +1282,8 @@ function New-DarkForm([string]$title, $w, $h) {
     $f0 = New-Object System.Windows.Forms.Form
     $f0.Text = $title; $f0.AutoScaleMode = 'None'; $f0.ClientSize = & $Sz $w $h; $f0.StartPosition = 'CenterParent'
     $f0.BackColor = $Theme.Bg; $f0.ForeColor = $Theme.Fg; $f0.Font = $Fonts.Ui
-    $f0.FormBorderStyle = 'FixedDialog'; $f0.MaximizeBox = $false; $f0.MinimizeBox = $false; $f0.ShowIcon = $false
+    $f0.FormBorderStyle = 'FixedDialog'; $f0.MaximizeBox = $false; $f0.MinimizeBox = $false
+    if ($script:LnwIcon) { $f0.Icon = $script:LnwIcon; $f0.ShowIcon = $true } else { $f0.ShowIcon = $false }
     $f0.Add_HandleCreated({ param($win) try { [LnwDwm]::Dark($win.Handle) } catch { } })
     return $f0
 }
@@ -1607,6 +1615,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $form = New-Object System.Windows.Forms.Form
     $form.Text = 'LnwZaTH - ' + (T 'main.advanced'); $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 900 758; $form.StartPosition = 'CenterParent'
     $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $Theme.Bg; $form.ForeColor = $Theme.Fg; $form.Font = $Fonts.Ui
+    if ($script:LnwIcon) { $form.Icon = $script:LnwIcon; $form.ShowIcon = $true }
     $form.Add_HandleCreated({ try { [LnwDwm]::Dark($form.Handle) } catch { } })
 
     # ---------------- header (gradient)
@@ -1835,7 +1844,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     # Present queue: on by default on NVIDIA (present_queue=1 changes nothing there), off on AMD unless set.
     $applyVendor = {
         $tAnti.Visible = ($script:settingsVendor -eq 'amd'); $tAnti.Enabled = [bool]$gpu.IsAmd
-        $optPq.Visible = ($script:settingsVendor -ne 'nvidia')
+        if ($optPq) { $optPq.Visible = ($script:settingsVendor -ne 'nvidia') }
     }
     & $applyVendor
     $pcCheckBtn.Add_Click({ [void](Show-PcCheck $form $folder.Text) })
@@ -2094,6 +2103,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
     [void](Set-TH $optCard 'opt.card_times')
     $optPq = New-Toggle $cOpt '' 16 314 ($cfg['present_queue'] -eq '1')
     [void](Set-TH $optPq 'opt.present_queue')
+    & $applyVendor
     # Round 10: engine CPU helpers and spare-GPU picture (second column).
     $optLock = New-Toggle $cOpt '' 440 266 ($cfg['list_lock'] -ne 'std')
     [void](Set-TH $optLock 'opt.list_lock')
@@ -2287,6 +2297,9 @@ function Show-Advanced($cfg, $gpu, $owner) {
 # Main screen (round 7): the game folder, ONE choice of experience, and PLAY. Everything else is
 # behind Advanced. Returns $true to start the game.
 function Show-Launcher($cfg, $gpu) {
+    if ($env:LNWZATH_FORCE_WINFORMS -ne '1' -and (Get-Command Show-WpfLauncher -ErrorAction SilentlyContinue)) {
+        return (Show-WpfLauncher $cfg $gpu)
+    }
     Initialize-LnwUi
     $script:guard = Get-HardwareGuard $gpu $Cpu
     $script:recommended = Get-RecommendedExperience $gpu $script:guard
@@ -2299,6 +2312,7 @@ function Show-Launcher($cfg, $gpu) {
     $form = New-Object System.Windows.Forms.Form
     $form.Text = 'LnwZaTH'; $form.AutoScaleMode = 'None'; $form.ClientSize = & $Sz 860 600; $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedSingle'; $form.MaximizeBox = $false; $form.BackColor = $Theme.Bg; $form.ForeColor = $Theme.Fg; $form.Font = $Fonts.Ui
+    if ($script:LnwIcon) { $form.Icon = $script:LnwIcon; $form.ShowIcon = $true }
     $form.Add_HandleCreated({ param($win) try { [LnwDwm]::Dark($win.Handle) } catch { } })
 
     # ---------------- header: name, one-line subtitle, TH / EN

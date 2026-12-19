@@ -1136,10 +1136,13 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $marker = Join-Path $cacheDir '.lnwzath-running'
     [IO.File]::WriteAllText($marker, (Get-Date).ToString('s'), $Utf8)
     Push-Location $Root
+    $prevEap = $ErrorActionPreference
     try {
-        & $exe @runArgs 2>&1 | Tee-Object -LiteralPath $consoleLog | Out-Host
+        $ErrorActionPreference = 'Continue'
+        & $exe @runArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -LiteralPath $consoleLog | Out-Host
         $rc = $LASTEXITCODE
     } finally {
+        $ErrorActionPreference = $prevEap
         Pop-Location; if ($prio) { try { $prio.Stop(); $prio.Dispose() } catch { } }
         # The launcher saw the game end (whatever its exit code): not an unclean exit.
         Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
@@ -1152,7 +1155,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host (T 'end.code' $rc) -ForegroundColor Yellow
         $crash = Join-Path $logsDir 'crash'
         New-Item -ItemType Directory -Path $crash -Force | Out-Null
-        & $exe zip-logs | Out-Host
+        $prevZipEap = $ErrorActionPreference; try { $ErrorActionPreference = 'Continue'; & $exe zip-logs 2>&1 | ForEach-Object { "$_" } | Out-Host } finally { $ErrorActionPreference = $prevZipEap }
         Get-ChildItem -LiteralPath $logsDir -Filter '*.zip' -File | Where-Object { $_.LastWriteTime -ge $started } |
             ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination $crash -Force }
         if (Test-Path -LiteralPath $consoleLog) { Copy-Item -LiteralPath $consoleLog -Destination (Join-Path $crash ("{0}-console.log" -f $stamp)) }

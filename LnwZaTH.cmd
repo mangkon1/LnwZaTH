@@ -1,9 +1,9 @@
 @echo off
-rem LnwZaTH launcher. Double-click for the window; add -NoGui for console mode.
-rem   LnwZaTH.cmd                 open the launcher window
-rem   LnwZaTH.cmd -NoGui          play with the saved settings (no window)
-rem   LnwZaTH.cmd -ChangeFolder   pick a different game folder
-rem   LnwZaTH.cmd -NoGui -Preset rx9060xt16-performance -Resolution 4k -FrameGen 2x
+rem LnwZaTH launcher. Double-click for the window (no console); add -NoGui for console mode.
+if "%~1"=="" (
+    start "" wscript.exe "%~dp0LnwZaTH.vbs"
+    exit /b 0
+)
 title LnwZaTH
 powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0LnwZaTH.ps1" %*
 exit /b %ERRORLEVEL%

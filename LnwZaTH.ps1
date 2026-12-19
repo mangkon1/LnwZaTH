@@ -1135,12 +1135,43 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     }
     $marker = Join-Path $cacheDir '.lnwzath-running'
     [IO.File]::WriteAllText($marker, (Get-Date).ToString('s'), $Utf8)
+    $hasConsole = $false
+    try { $hasConsole = (-not [Console]::IsInputRedirected) -and ([Console]::WindowHeight -gt 0) } catch { $hasConsole = $false }
     Push-Location $Root
     $prevEap = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
-        & $exe @runArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -LiteralPath $consoleLog | Out-Host
-        $rc = $LASTEXITCODE
+        if ($NoGui -and $hasConsole) {
+            & $exe @runArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -LiteralPath $consoleLog | Out-Host
+            $rc = $LASTEXITCODE
+        } else {
+            $errLog = [IO.Path]::ChangeExtension($consoleLog, '.stderr.log')
+            $escapedArgs = @($runArgs | ForEach-Object {
+                $a = [string]$_
+                if ($a -match '[\s"]') { '"' + ($a -replace '(\\+)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' } else { $a }
+            })
+            $spParams = @{
+                FilePath               = $exe
+                WorkingDirectory       = $Root
+                WindowStyle            = 'Hidden'
+                RedirectStandardOutput = $consoleLog
+                RedirectStandardError  = $errLog
+                Wait                   = $true
+                PassThru               = $true
+            }
+            if ($escapedArgs.Count -gt 0) { $spParams['ArgumentList'] = ($escapedArgs -join ' ') }
+            $proc = Start-Process @spParams
+            $rc = if ($null -ne $proc) { $proc.ExitCode } else { 1 }
+            if (Test-Path -LiteralPath $errLog) {
+                try {
+                    $errText = [IO.File]::ReadAllText($errLog)
+                    if ($errText.Length -gt 0) {
+                        [IO.File]::AppendAllText($consoleLog, "`r`n" + $errText, (New-Object System.Text.UTF8Encoding($false)))
+                    }
+                    Remove-Item -LiteralPath $errLog -Force -ErrorAction SilentlyContinue
+                } catch { }
+            }
+        }
     } finally {
         $ErrorActionPreference = $prevEap
         Pop-Location; if ($prio) { try { $prio.Stop(); $prio.Dispose() } catch { } }
@@ -1166,7 +1197,15 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host ''
         foreach ($l in $advice) { Write-Host ('  ' + $l) -ForegroundColor Cyan }
         try { [IO.File]::WriteAllText((Join-Path $crash ("{0}-advice.txt" -f $stamp)), ($advice -join "`r`n"), (New-Object System.Text.UTF8Encoding($true))) } catch { }
-        Read-Host (T 'press_enter') | Out-Null
+        if ($hasConsole) {
+            Read-Host (T 'press_enter') | Out-Null
+        } else {
+            try {
+                Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+                $msg = (T 'end.code' $rc) + "`r`n`r`n" + ($advice -join "`r`n") + "`r`n`r`n" + (T 'end.crash' $crash)
+                [void][System.Windows.Forms.MessageBox]::Show($msg, 'LnwZaTH', 'OK', 'Warning')
+            } catch { }
+        }
     } elseif ($session) {
         Write-Host ''
         Invoke-Analyzer $session | Out-Host

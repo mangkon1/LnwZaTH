@@ -86,6 +86,44 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     replacements();
+    icon();
+}
+
+/// Embeds `LnwZaTH.ico` as the program's icon (resource id 1): Windows
+/// Explorer shows it for `LnwZaTH.exe`, and the title window takes it for
+/// its title bar and the taskbar (`larp_hle`'s lifecycle, `LoadIconW` with
+/// id 1). Compiled with `llvm-rc` (or `rc.exe` on Windows) when one is
+/// found; without one the build goes on without an icon and warns.
+fn icon() {
+    println!("cargo:rerun-if-changed=LnwZaTH.ico");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let rc = out.join("lnwzath.rc");
+    let res = out.join("lnwzath.res");
+    let ico = dir.join("LnwZaTH.ico").display().to_string().replace('\\', "/");
+    if std::fs::write(&rc, format!("1 ICON \"{}\"\n", ico)).is_err() {
+        println!("cargo:warning=LnwZaTH icon: cannot write {}", rc.display());
+        return;
+    }
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let mut tools: Vec<String> = std::env::var("RC").ok().into_iter().collect();
+    tools.extend(["llvm-rc".to_owned(), "rc.exe".to_owned(), "rc".to_owned()]);
+    for tool in tools {
+        let mut cmd = Command::new(&tool);
+        if msvc {
+            cmd.arg("/fo").arg(&res);
+        } else {
+            cmd.arg("-fo").arg(&res);
+        }
+        if cmd.arg(&rc).status().is_ok_and(|s| s.success()) && res.is_file() {
+            println!("cargo:rustc-link-arg-bins={}", res.display());
+            return;
+        }
+    }
+    println!("cargo:warning=LnwZaTH icon: no resource compiler (llvm-rc / rc.exe) found, LnwZaTH.exe gets no icon");
 }
 
 /// A replacement's stage names and dxc's target profiles.

@@ -15266,8 +15266,8 @@ impl Meter {
             self.caption = Some(buffer);
         }
         let Some(caption) = &self.caption else { return };
-        let text = format!(" | LnwZaTH {} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame", build_name());
-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
+        let text = caption_text(&String::from_utf16_lossy(caption), build_name(), fps, ms, draws);
+        let mut text: Vec<u16> = text.encode_utf16().collect();
         text.push(0);
         // Setting the text waits for the window's thread (a title thread,
         // which may not pump for a while), so a thread of ours does it and
@@ -15294,6 +15294,27 @@ impl Meter {
     }
 }
 
+/// The window's caption: the title's own text, then the frame rate. The title names
+/// its window after the program it runs in ("larp"), which says nothing to whoever
+/// plays it, so that name (or none) is shown as "LnwZaTH" instead; any other text of
+/// the title's is kept in front. A development build adds "(dev)".
+fn caption_text(own: &str, build: &str, fps: f64, ms: f64, draws: f64) -> String {
+    let own = own.trim();
+    let name = if own.is_empty() || own.eq_ignore_ascii_case("larp") {
+        "LnwZaTH".to_owned()
+    } else if own.to_ascii_lowercase().starts_with("lnwzath") {
+        own.to_owned()
+    } else {
+        format!("{own} | LnwZaTH")
+    };
+    let name = match build {
+        "dev" => format!("{name} (dev)"),
+        b if b.eq_ignore_ascii_case("LnwZaTH") => name,
+        b => format!("{name} {b}"),
+    };
+    format!("{name} | {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame")
+}
+
 /// The release this executable was built as, for the window's caption and the log: what
 /// `LARP_BUILD` said when it was compiled (a release build sets it, as `v1.2.4-amd`), or
 /// "dev" for any other build.
@@ -15309,6 +15330,15 @@ mod headline_tests {
     use super::*;
 
     #[test]
+    fn the_caption_names_lnwzath_once_and_not_the_program_it_runs_in() {
+        assert_eq!(
+            super::caption_text("larp", "dev", 30.0, 33.3, 19.0),
+            "LnwZaTH (dev) | 30 fps 33.3 ms/frame 19 draws/frame"
+        );
+        assert_eq!(super::caption_text("", "v1.2", 60.0, 16.7, 1500.0), "LnwZaTH v1.2 | 60 fps 16.7 ms/frame 1500 draws/frame");
+        assert_eq!(super::caption_text("Larp", "LnwZaTH", 60.0, 16.7, 2.0), "LnwZaTH | 60 fps 16.7 ms/frame 2 draws/frame");
+    }
+
     fn the_build_name_is_never_empty() {
         let name = super::build_name();
         assert!(!name.is_empty());

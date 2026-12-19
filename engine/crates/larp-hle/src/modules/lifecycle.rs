@@ -284,8 +284,65 @@ fn hook(hwnd: HWND) {
         }
     }
     super::theme::apply(hwnd);
+    set_icon(hwnd);
     detach_ime(hwnd);
 }
+
+/// Gives a top-level title window LnwZaTH's icon (resource id 1 of
+/// `LnwZaTH.exe`, `apps/larp/build.rs`): its title bar, the taskbar and
+/// Alt+Tab show it instead of the blank default Windows icon. A title that
+/// brought an icon of its own keeps it. Child windows are left alone.
+#[cfg(windows)]
+fn set_icon(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+    // SAFETY: plain window queries and messages on a window just created.
+    unsafe {
+        if !wm::GetParent(hwnd).is_null() || wm::GetWindow(hwnd, wm::GW_OWNER) != std::ptr::null_mut() {
+            return;
+        }
+        if wm::SendMessageW(hwnd, wm::WM_GETICON, wm::ICON_BIG as usize, 0) != 0
+            || wm::GetClassLongPtrW(hwnd, wm::GCLP_HICON) != 0
+        {
+            return;
+        }
+        let instance = GetModuleHandleW(std::ptr::null());
+        if instance.is_null() {
+            return;
+        }
+        let id = 1 as *const u16;
+        let big = wm::LoadImageW(
+            instance,
+            id,
+            wm::IMAGE_ICON,
+            wm::GetSystemMetrics(wm::SM_CXICON),
+            wm::GetSystemMetrics(wm::SM_CYICON),
+            0,
+        );
+        let small = wm::LoadImageW(
+            instance,
+            id,
+            wm::IMAGE_ICON,
+            wm::GetSystemMetrics(wm::SM_CXSMICON),
+            wm::GetSystemMetrics(wm::SM_CYSMICON),
+            0,
+        );
+        if !big.is_null() {
+            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as usize, big as isize);
+            wm::SetClassLongPtrW(hwnd, wm::GCLP_HICON, big as isize);
+        }
+        if !small.is_null() {
+            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as usize, small as isize);
+            wm::SetClassLongPtrW(hwnd, wm::GCLP_HICONSM, small as isize);
+        }
+        if !big.is_null() || !small.is_null() {
+            tracing::info!("title window: LnwZaTH icon set");
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn set_icon(_hwnd: HWND) {}
 
 /// Detaches the Windows IME from `hwnd` so CJK input methods (MS Pinyin,
 /// Sogou, etc.) never pop up candidate boxes or intercept WASD/Shift keys

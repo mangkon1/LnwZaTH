@@ -1884,7 +1884,8 @@ fn progress() {
         let mut batch_made_from = super::blobs::MADE.load(Ordering::Relaxed);
         let mut batch_loaded_from = super::blobs::LOADED.load(Ordering::Relaxed);
         let mut empty_since: Option<Instant> = None;
-        let mut shown: Option<(u64, u64, bool)> = None;
+        let mut shown: Option<(u64, u64, bool, bool, Option<u64>)> = None;
+        let mut batch_started: Option<Instant> = None;
         let mut last_commit_sample = Instant::now();
         let mut commit_warning_active = false;
         loop {
@@ -1913,6 +1914,16 @@ fn progress() {
             let loaded = super::blobs::LOADED.load(Ordering::Relaxed).saturating_sub(batch_loaded_from);
             let loading_cache = loaded > 0 && loaded >= compiled;
             let hold = HOLD.load(Ordering::Relaxed);
+            if waiting == 0 {
+                batch_started = None;
+            } else if batch_started.is_none() {
+                batch_started = Some(Instant::now());
+            }
+            let eta = batch_started.and_then(|began| {
+                progress_eta_secs(made, of, began.elapsed().as_secs_f64())
+            });
+            // Redraw on a coarse step so a one-second change does not repaint the bar.
+            let eta_step = eta.map(|secs| if secs < 15 { secs } else { secs / 15 * 15 });
             if waiting == 0 {
                 let since = *empty_since.get_or_insert_with(Instant::now);
                 if hold && LISTED_QUEUED.load(Ordering::Relaxed) && since.elapsed() >= HOLD_EMPTY {
@@ -1963,9 +1974,9 @@ fn progress() {
             } else {
                 empty_since = None;
             }
-            if (hold || of >= SHOWN_FROM) && shown != Some((made, of, loading_cache)) {
-                shown = Some((made, of, loading_cache));
-                crate::overlay::show_at_top(progress_panel(made, of, loading_cache));
+            if (hold || of >= SHOWN_FROM) && shown != Some((made, of, loading_cache, hold, eta_step)) {
+                shown = Some((made, of, loading_cache, hold, eta_step));
+                crate::overlay::show_at_top(progress_panel(made, of, loading_cache, hold, eta));
             }
         }
     });
@@ -1976,30 +1987,69 @@ fn progress() {
     }
 }
 
-/// The progress panel: the count, and a bar under it, the panel widened
-/// for a title longer than the English one ([`crate::overlay::Panel::fit`]).
-fn progress_panel(made: u64, of: u64, loading_cache: bool) -> crate::overlay::Panel {
+/// Seconds left for this batch, from how fast `made` of `of` arrived.
+/// None until a few items and a couple of seconds exist, so a cold start
+/// does not flash a wild guess.
+fn progress_eta_secs(made: u64, of: u64, elapsed_secs: f64) -> Option<u64> {
+    if made < 4 || elapsed_secs < 2.0 || of <= made {
+        return None;
+    }
+    let rate = made as f64 / elapsed_secs;
+    if rate <= 0.0 {
+        return None;
+    }
+    Some(((of - made) as f64 / rate).round().max(0.0) as u64)
+}
+
+/// The progress panel: the count and percent, a bar under them, a line that
+/// buttons do nothing while the title is held, and a coarse time left.
+/// The panel widens for a title longer than the English one
+/// ([`crate::overlay::Panel::fit`]).
+fn progress_panel(made: u64, of: u64, loading_cache: bool, hold: bool, eta: Option<u64>) -> crate::overlay::Panel {
     use crate::overlay::{Band, Panel, Row, Span, Tone};
-    const COLUMNS: u16 = 40;
+    const COLUMNS: u16 = 44;
     let key = if loading_cache { "overlay.loading_pipelines" } else { "overlay.compiling_pipelines" };
     let title = larp_core::i18n::text(key);
-    let count = format!("{made} / {of}");
+    let pct = if of == 0 { 100 } else { (made.saturating_mul(100) / of).min(100) };
+    let count = format!("{made} / {of}  {pct}%");
     let count_w = larp_core::i18n::display_width(&count) as u16;
     let filled = if of == 0 { u16::MAX } else { (made * u64::from(u16::MAX) / of) as u16 };
-    Panel {
-        columns: COLUMNS,
-        rows: vec![
-            Row {
-                band: Band::Plain,
-                spans: vec![
-                    Span { column: 0, text: title.into(), tone: Tone::Text },
-                    Span { column: COLUMNS.saturating_sub(count_w), text: count, tone: Tone::Value },
-                ],
-            },
-            Row { band: Band::Meter { parts: vec![(filled, [120, 170, 255])], mark: None, thick: 4 }, spans: Vec::new() },
-        ],
+    let mut rows = vec![
+        Row {
+            band: Band::Plain,
+            spans: vec![
+                Span { column: 0, text: title.into(), tone: Tone::Text },
+                Span { column: COLUMNS.saturating_sub(count_w), text: count, tone: Tone::Value },
+            ],
+        },
+        Row { band: Band::Meter { parts: vec![(filled, [120, 170, 255])], mark: None, thick: 4 }, spans: Vec::new() },
+    ];
+    if hold {
+        rows.push(Row {
+            band: Band::Plain,
+            spans: vec![Span {
+                column: 0,
+                text: larp_core::i18n::text("overlay.pipelines_hold").into(),
+                tone: Tone::Dim,
+            }],
+        });
     }
-    .fit(COLUMNS)
+    if let Some(secs) = eta {
+        let (eta_key, n) = if secs < 90 {
+            ("overlay.pipelines_eta_s", secs.max(1))
+        } else {
+            ("overlay.pipelines_eta_m", (secs + 30) / 60)
+        };
+        rows.push(Row {
+            band: Band::Plain,
+            spans: vec![Span {
+                column: 0,
+                text: larp_core::i18n::format(eta_key, &[&n]),
+                tone: Tone::Dim,
+            }],
+        });
+    }
+    Panel { columns: COLUMNS, rows }.fit(COLUMNS)
 }
 
 /// Title pipelines created (with shaders): graphics and mesh, compute.
@@ -4722,5 +4772,18 @@ mod leave_out_tests {
         assert_eq!(invalid, ["all", "not-a-hash", "0x", "1234"]);
         assert_eq!(parse_leave_out(None), (Vec::new(), Vec::new()));
         assert_eq!(parse_leave_out(Some(" , ")), (Vec::new(), Vec::new()));
+    }
+}
+
+#[cfg(test)]
+mod progress_eta_tests {
+    use super::progress_eta_secs;
+
+    #[test]
+    fn eta_waits_for_a_sample_then_counts_the_rest() {
+        assert_eq!(progress_eta_secs(3, 100, 10.0), None);
+        assert_eq!(progress_eta_secs(10, 100, 1.0), None);
+        assert_eq!(progress_eta_secs(10, 10, 5.0), None);
+        assert_eq!(progress_eta_secs(10, 100, 5.0), Some(45));
     }
 }

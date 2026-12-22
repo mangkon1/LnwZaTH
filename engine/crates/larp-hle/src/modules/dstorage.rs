@@ -654,14 +654,32 @@ fn depth_now() -> (usize, usize) {
         .fold((0, 0), |(w, r), l| (w + l.reads.len(), r + l.running.len()))
 }
 
+/// `LARP_DSTORAGE_PRIORITY`: `below` (default), `normal`, or `above`.
+/// Below the title threads keeps decompression from taking a core the frame needs.
+/// `normal` is for a camera turn that otherwise waits on a worker that lost its core.
+fn dstorage_thread_priority() -> i32 {
+    use windows_sys::Win32::System::Threading::{
+        THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+    };
+    match std::env::var("LARP_DSTORAGE_PRIORITY")
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("above") => THREAD_PRIORITY_ABOVE_NORMAL,
+        Some("normal") => THREAD_PRIORITY_NORMAL,
+        _ => THREAD_PRIORITY_BELOW_NORMAL,
+    }
+}
+
 /// A worker: runs the next read of the most deserving queue.
 fn work(scheduler: &'static Scheduler) {
     #[cfg(windows)]
-    // SAFETY: pseudo-handle is valid for the current thread; keep decompression below title threads.
+    // SAFETY: pseudo-handle is valid for the current thread.
     unsafe {
         windows_sys::Win32::System::Threading::SetThreadPriority(
             windows_sys::Win32::System::Threading::GetCurrentThread(),
-            windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL,
+            dstorage_thread_priority(),
         );
     }
     let mut lanes = scheduler.lock();

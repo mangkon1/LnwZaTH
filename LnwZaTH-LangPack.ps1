@@ -189,12 +189,16 @@ function Get-LnwLpEffectiveMenu($Cfg) {
     return (Get-LnwLanguage)
 }
 
-# Pack ids the current selection needs: Thai menu -> th-menu; Thai subtitles -> th-sub-lN.
+# Pack ids the current selection needs: Thai menu -> th-menu; Thai subtitles -> th-sub-lN + th-story-lN.
 function Get-LnwLpNeededIds($Cfg) {
     $ids = New-Object System.Collections.ArrayList
     if ((Get-LnwLpEffectiveMenu $Cfg) -eq 'th') { [void]$ids.Add('th-menu') }
     $sub = [string]$Cfg['sub_lang']
-    if ($sub -in @('th-l1', 'th-l2', 'th-l3')) { [void]$ids.Add('th-sub-' + $sub.Substring(3)) }
+    if ($sub -in @('th-l1', 'th-l2', 'th-l3')) {
+        $lvl = $sub.Substring(3)
+        [void]$ids.Add('th-sub-' + $lvl)
+        [void]$ids.Add('th-story-' + $lvl)
+    }
     return [string[]]$ids.ToArray()
 }
 

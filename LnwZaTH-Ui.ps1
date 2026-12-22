@@ -1349,6 +1349,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                     $ver = [string]$instNow[$pk].version
                     if ($pk -eq 'th-menu') { $parts += ('{0} v{1}' -f (T 'lang.pack_menu'), $ver) }
                     elseif ($pk -like 'th-sub-l*') { $parts += ('{0} v{1}' -f (T 'lang.pack_sub' ($pk -replace '^th-sub-l', '')), $ver) }
+                    elseif ($pk -like 'th-story-l*') { $parts += ('{0} v{1}' -f (T 'lang.pack_story' ($pk -replace '^th-story-l', '')), $ver) }
                     else { $parts += ('{0} v{1}' -f $pk, $ver) }
                 }
                 $elTxtLangStat.Text = T 'lang.status_ok' ($parts -join "  $dot  ")

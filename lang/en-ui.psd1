@@ -141,5 +141,6 @@
     'lang.confirm_remove'    = 'Remove all installed language packs? (game files are not touched)'
     'lang.pack_menu'         = 'Thai menu'
     'lang.pack_sub'          = 'Thai subtitles L{0}'
+    'lang.pack_story'        = 'Thai story L{0}'
     'lang.note'              = 'Thai packs are downloaded from the LnwZaTHSUB repository and verified (SHA-256) before use. Thai text inside the game needs a Thai font in the game; the launcher subtitle band shows Thai already.'
 }

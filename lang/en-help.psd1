@@ -177,4 +177,6 @@ You can change this later in Advanced.
     'an.bn_cap_busy' = 'Bottleneck: none (FPS at its cap).'
     'an.bn_mixed' = 'Bottleneck: mixed (neither CPU nor GPU most of the time).'
     'main.bn_gpu_hold' = 'The graphics card is the limit - no extra GPU load is added.'
+    'help.opt.auto_runtimes' = 'Fetches missing DLLs from official sources (SHA-256 verified)'
+    'help.opt.dsp_reverb' = 'Off saves CPU on CPU-bound runs'
 }

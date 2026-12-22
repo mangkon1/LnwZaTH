@@ -276,15 +276,52 @@ function Get-PcChecks($gpu, $cpu, [string]$exe, [string]$gameDir) {
             if ($h.Duplicate) { & $add 'warn' 'chk.heap_duplicate' }
         }
     }
-    # Upscaler / frame-generation runtimes the user placed in bin\ (the launcher never downloads them).
-    $dlss = Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlss.dll')
-    $dlssg = Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlssg.dll')
-    $fsr = Test-Path -LiteralPath (Join-Path $Root 'bin\fsr\amd_fidelityfx_loader_dx12.dll')
-    if ($gpu.IsNvidia) {
-        if ($dlss) { & $add 'ok' 'chk.dlss_ok' } else { & $add 'warn' 'chk.dlss_missing' }
-        if ($gpu.Arch -in 'ada', 'blackwell') { if ($dlssg) { & $add 'ok' 'chk.dlssg_ok' } else { & $add 'info' 'chk.dlssg_missing' } }
+    # Upscaler / frame-generation / SDL runtimes in bin\. Round 14: checked against the pinned hashes in
+    # LnwZaTH-Runtimes.ps1. Missing files are fetched by the pre-flight (auto_runtimes=1) or the
+    # "Download runtime files" button; a file with a different hash is reported and never replaced.
+    $rtPc = $null
+    try { $rtPc = @(Get-RuntimeStatus -Ids @('dlss', 'dlss-fg', 'fsr', 'sdl')) } catch { $rtPc = $null }
+    if ($rtPc) {
+        $autoRtPc = $true
+        try { $cvPc = Get-Variable -Name cfg -Scope Script -ValueOnly -ErrorAction Stop; if ($cvPc -and [string]$cvPc['auto_runtimes'] -eq '0') { $autoRtPc = $false } } catch { }
+        $rtMap = @{}; foreach ($st in $rtPc) { $rtMap[[string]$st.Id] = $st }
+        $emitRt = {
+            param($st, $okKey, $badKey, $missAutoKey, $missKey, $missState)
+            if (-not $st) { return }
+            $s = [string]$st.State
+            if ($s -eq 'ok') { & $add 'ok' $okKey }
+            elseif ($s -eq 'mismatch') { & $add 'warn' $badKey }
+            elseif ($autoRtPc) { & $add $missState $missAutoKey }
+            else { & $add $missState $missKey }
+        }
+        if ($gpu.IsNvidia) {
+            & $emitRt $rtMap['dlss'] 'chk.dlss_ok' 'chk.dlss_mismatch' 'chk.dlss_missing_auto' 'chk.dlss_missing' 'warn'
+            if ($gpu.Arch -in 'ada', 'blackwell') { & $emitRt $rtMap['dlss-fg'] 'chk.dlssg_ok' 'chk.dlssg_mismatch' 'chk.dlssg_missing_auto' 'chk.dlssg_missing' 'info' }
+        }
+        $fst = $rtMap['fsr']
+        if ($fst) {
+            $fs = [string]$fst.State
+            if ($fs -eq 'ok') { & $add 'ok' 'chk.fsr_ok' }
+            elseif ($fs -eq 'mismatch') { & $add 'warn' 'chk.fsr_mismatch' }
+            elseif ($gpu.IsAmd) { if ($autoRtPc) { & $add 'warn' 'chk.fsr_missing_auto' } else { & $add 'warn' 'chk.fsr_missing' } }
+            else { & $add 'info' 'chk.fsr_missing_nv' }
+        }
+        $sst = $rtMap['sdl']
+        if ($sst -and [string]$sst.State -ne 'ok') {
+            if ([string]$sst.State -eq 'mismatch') { & $add 'warn' 'chk.sdl_mismatch' }
+            elseif ($autoRtPc) { & $add 'warn' 'chk.sdl_missing_auto' } else { & $add 'warn' 'chk.sdl_missing' }
+        }
+    } else {
+        # Fallback (runtime module missing): plain presence checks.
+        $dlss = Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlss.dll')
+        $dlssg = Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlssg.dll')
+        $fsr = Test-Path -LiteralPath (Join-Path $Root 'bin\fsr\amd_fidelityfx_loader_dx12.dll')
+        if ($gpu.IsNvidia) {
+            if ($dlss) { & $add 'ok' 'chk.dlss_ok' } else { & $add 'warn' 'chk.dlss_missing' }
+            if ($gpu.Arch -in 'ada', 'blackwell') { if ($dlssg) { & $add 'ok' 'chk.dlssg_ok' } else { & $add 'info' 'chk.dlssg_missing' } }
+        }
+        if ($fsr) { & $add 'ok' 'chk.fsr_ok' } elseif ($gpu.IsAmd) { & $add 'warn' 'chk.fsr_missing' } else { & $add 'info' 'chk.fsr_missing_nv' }
     }
-    if ($fsr) { & $add 'ok' 'chk.fsr_ok' } elseif ($gpu.IsAmd) { & $add 'warn' 'chk.fsr_missing' } else { & $add 'info' 'chk.fsr_missing_nv' }
     if (-not (Test-Path -LiteralPath (Join-Path $Root 'bin\shader-replace'))) { & $add 'warn' 'chk.shader_replace_missing' }
     # Memory and page file
     $mem = Get-MemoryInfo
@@ -324,7 +361,9 @@ function Get-PcChecks($gpu, $cpu, [string]$exe, [string]$gameDir) {
 # Exit code -> what to try, in the current language. Codes: DXGI device removed /
 # hung / reset, access violation, fail-fast (often out of memory), out of commit.
 function Get-CrashAdvice([int]$rc, $gpu, $cpu) {
-    $hex = '0x{0:X8}' -f ([uint32]([int64]$rc -band 0xFFFFFFFF))
+    # PowerShell 5.1 cannot cast a negative exit code (for example -1073741819) to UInt32.
+    # Mask with a 64-bit literal first, then format the low 32 bits.
+    $hex = '0x{0:X8}' -f ([int64]$rc -band 0xFFFFFFFFL)
     $out = New-Object System.Collections.ArrayList
     [void]$out.Add((T 'crash.code' $rc $hex))
     switch ($hex) {

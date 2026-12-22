@@ -26,15 +26,22 @@ and applies the matching rules. This repository contains no game files.
 1. Build once with **`build-LnwZaTH.cmd`** (puts `LnwZaTH.exe` in `bin\`), or unzip a
    ready Windows x64 build (a prerelease zip of this repository has `bin\LnwZaTH.exe` and
    `bin\shader-replace\`, statically linked: no Visual C++ runtime needed).
-2. **NVIDIA:** copy `nvngx_dlss.dll` (and, for DLSS frame generation on RTX 40/50,
+2. A release zip of this repository includes `bin\SDL3.dll` (zlib license, `bin\SDL3-LICENSE.txt`) so a controller works. It does not include NVIDIA or AMD DLLs.
+   **NVIDIA:** copy `nvngx_dlss.dll` (and, for DLSS frame generation on RTX 40/50,
    `nvngx_dlssg.dll`) into **`bin\dlss\`**. Without them FSR is used instead.
    **AMD (and as fallback on NVIDIA):** copy the AMD FSR runtime DLLs (`amd_fidelityfx_loader_dx12.dll`,
    `amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`)
    into **`bin\fsr\`**. Without them FSR 4 upscaling and frame generation are off.
+   Missing runtime files are fetched for you: before PLAY the launcher checks the files your
+   chosen mode needs (DLSS / DLSS-FG / Streamline / FSR / SDL3) and downloads only the
+   missing ones from their official HTTPS sources (NVIDIA DLSS and Streamline releases,
+   GPUOpen FidelityFX-SDK, SDL releases), verified against pinned SHA-256 hashes (size too).
+   Existing files are never overwritten; a file with a different hash is only reported.
+   `auto_runtimes=0` in `LnwZaTH.ini` keeps the check without downloading; PC check has a
+   **Download runtime files...** button. The game itself is never downloaded.
 3. Double-click **`LnwZaTH.cmd`**.
-   - First run: a folder picker opens. Choose the folder that contains
-     `game_scarlett_master.exe` (any drive or path). It is checked and saved in
-     `LnwZaTH.ini`.
+   - First run: a folder picker opens. Choose the title's folder (any drive or path).
+     It is checked and saved in `LnwZaTH.ini`.
    - Pick one card, **Smoothest**, **Balanced** or **Best looking** (the one marked
      *Recommended* fits your PC), then press **PLAY**. Everything else is set for you.
    - Change the game folder any time with **Change folder**, or `LnwZaTH.cmd -ChangeFolder`.
@@ -115,11 +122,22 @@ card returns to automatic.
 
 The **TH / EN** buttons in the header switch the whole window between Thai and English right away (no restart). The choice is saved as `language=th` or `language=en` in `LnwZaTH.ini`; when it is empty, the launcher uses Thai if the Windows display language is Thai, else English. `-Language th|en` on the command line overrides it for one run. Console messages, dialogs, Auto-mode reasons and the analyzer report use the same language. Technical terms (FPS, FSR, VRAM, CPU, RT) stay in English. The text uses Leelawadee UI (Tahoma if it is missing). All texts are in `lang\th.psd1` and `lang\en.psd1`.
 
+### Thai language packs (แพ็กภาษา)
+
+The **Language** card on the main window offers Thai text for the title:
+
+- **Menu:** *Thai* or *English* (`menu_lang=auto|th|en`; `auto` follows the launcher language).
+- **Subtitles:** *In-game* (the title's own languages) or Thai in three tones, *Level 1 - Original* (full profanity), *Level 2 - Everyday*, *Level 3 - Polite* (`sub_lang=original|th-l1|th-l2|th-l3`).
+- **Load language / โหลดภาษา** downloads the packs the choice needs from `github.com/mangkon1/LnwZaTHSUB` (raw HTTPS, pinned in `LnwZaTH-LangPack.ps1`; `lang_pack_source` can name another `https://` base or a local folder that has `packs\index.json`), checks the size and SHA-256 of `pack.json` and every file against the catalog, keeps a verified copy under `langpacks\<pack>\` and stages a copy under `<game folder>\LnwZaTH_LangPacks\<pack>\`. The status line lists the installed packs and versions. Game archives are never edited; with Menu English and Subtitles In-game the button reports that there is nothing to load. **Remove packs / ลบแพ็กภาษา** deletes only `langpacks\` and `LnwZaTH_LangPacks\`.
+- Packs sit side by side and stay until removed. The overlay files hold only Thai lines (`<table>.zldbmt`, key hash, Thai text); no original text is redistributed.
+
+Limits: the packs cover a small part of the text for now (menu 213 of 36,888 lines, subtitles 32 of 323,915), the engine's font has no Thai glyphs yet (Thai text inside the game needs a Thai font; the launcher's subtitle band shows Thai already), and copying the staged lines into the game's archives is still a manual step with `tools\rpf\` and the tools in LnwZaTHSUB (`tools\lp-build-po.ps1`, `vicerpf`) plus a mod loader.
+
 ## Import game (นำเข้าเกม)
 
 **Choose game folder** on the main window (and **Import game...** in Advanced) checks a game folder you already have and shows a checklist (pass / fail / warning):
 
-- required: `game_scarlett_master.exe`, at least one `.rpf` archive, `data\ttdb\graphics\ttdb_graphics.ttpf` (34,411,776 bytes in a complete folder), and a readable folder;
+- required: the title executable, at least one `.rpf` archive, `data\ttdb\graphics\ttdb_graphics.ttpf` (34,411,776 bytes in a complete folder), and a readable folder;
 - title id from `MicrosoftGame.config`: 7952987A is supported; any other title id fails the check, and other ids found are listed;
 - information and warnings: free space on the game drive and the LnwZaTH drive, drive type (NVMe SSD / SSD / HDD / USB / network), non-ASCII characters in the path (for example Thai letters), long paths, a read-only folder, and OneDrive or other sync folders.
 
@@ -302,7 +320,8 @@ Honest limits: it cannot create CPU performance. Frame generation hides the low 
 > AVX2 Windows พื้นที่ดิสก์ และโอเวอร์เลย์ที่อาจชนกัน หลังเกมแครชจะมีคำแนะนำภาษาไทยและบันทึกไว้ใน logs\crash
 > เครื่องสเปกต่ำหรือการ์ดจอไม่รองรับ ตัวเปิดเกมจะยังเปิดได้และบอกเหตุผล ไม่แครช
 
-- **PC check** (main tab): GPU and other GPUs, driver, Hardware-accelerated GPU scheduling, NVIDIA shader heap and duplicate profiles, DLSS / DLSS-FG / FSR DLLs, `bin\shader-replace`, RAM and pagefile, AVX2, CPU, Windows build, free disk space, game disk, overlays and input tools known to conflict (RTSS, Afterburner, DS4Windows, reWASD, Overwolf, x360ce).
+- **PC check** (main tab): GPU and other GPUs, driver, Hardware-accelerated GPU scheduling, NVIDIA shader heap and duplicate profiles, DLSS / DLSS-FG / FSR / SDL3 files (presence, size and SHA-256 against pinned versions, with **Download runtime files...** for missing ones), `bin\shader-replace`, RAM and pagefile, AVX2, CPU, Windows build, free disk space, game disk, overlays and input tools known to conflict (RTSS, Afterburner, DS4Windows, reWASD, Overwolf, x360ce).
+- **Pre-flight before PLAY:** the launcher checks the files the chosen settings need and the game folder (title executable, `.rpf` archives, `data\ttdb\graphics\ttdb_graphics.ttpf`, read-only). Missing runtime files are downloaded to a temporary file, hash-checked and only then moved into place; a failed download asks before starting the game. Log: `logs\runtimes.log`.
 - **Crash advice:** after a crash the console shows what the exit code usually means (device removed, access violation, out of memory, ...) and what to try, and saves it as `logs\crash\<time>-advice.txt`.
 - **Weak or unsupported PCs** (integrated or old GPU, under 12 GB RAM, under 8 threads, no AVX2): the launcher still opens, shows one Thai/English message and uses the **Low-end** preset (Series S, performance upscaling, no frame generation, 30 FPS). An unsupported GPU asks before starting. If the window cannot open, the launcher falls back to console mode.
 
@@ -346,10 +365,13 @@ LnwZaTH.ps1            the launcher
 LnwZaTH-Analyze.ps1    performance-session analyzer
 LnwZaTH-Settings.ps1   settings.ini reader/writer, backups, restore
 LnwZaTH-System.ps1     GPU vendor/arch detection, hardware guard, PC check, NVIDIA heap, crash advice
+LnwZaTH-Runtimes.ps1   pre-flight runtime check (SHA-256) and verified download of missing runtime files
+LnwZaTH-LangPack.ps1   language packs (mangkon1/LnwZaTHSUB): catalog, SHA-256 verified download, staging under <game folder>\LnwZaTH_LangPacks\, removal
 LnwZaTH.settings-catalog.txt   every settings.ini option (generated)
 LnwZaTH.default.ini    default settings (your copy: LnwZaTH.ini, not committed)
 build-LnwZaTH.cmd      builds engine\ into bin\ (release profile: opt-level 3, fat LTO, 1 codegen unit; slower to build)
 assets\                images
+tools\rpf\             scripts to export and repack text in .rpf archives (see tools\rpf\README.md; outputs stay out of git)
 engine\                all source code (Rust workspace, shaders, tools, docs)
 bin\ cache\ data\ logs\ mods\   created at runtime (ignored by git); logs\perf\ and logs\crash\ inside logs\
 ```

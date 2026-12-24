@@ -961,7 +961,7 @@ function Show-WpfLauncher($cfg, $gpu) {
     $elSubOpts      = $win.FindName('SubOptsPanel')
     $elTxtLangNote  = $win.FindName('TxtLangNote')
     $elBtnLangRem   = $win.FindName('BtnLangRemove')
-    foreach ($subId in @('original', 'th-l1', 'th-l2', 'th-l3')) {
+    foreach ($subId in @('original', 'th-l1')) {
         $sb = New-Object System.Windows.Controls.Button
         $sb.Style = $win.FindResource('OptBtn')
         $sb.Tag = $subId
@@ -1323,7 +1323,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         if ($effMenu -eq 'th') { $elBtnMenuTh.Background = $brBlue; $elBtnMenuTh.Foreground = $brAccentFg; $elBtnMenuEn.Background = $brCtrl; $elBtnMenuEn.Foreground = $brFg }
         else { $elBtnMenuEn.Background = $brBlue; $elBtnMenuEn.Foreground = $brAccentFg; $elBtnMenuTh.Background = $brCtrl; $elBtnMenuTh.Foreground = $brFg }
         $curSub = [string]$cfg['sub_lang']
-        if ($curSub -notin @('original', 'th-l1', 'th-l2', 'th-l3')) { $curSub = 'original' }
+        if ($curSub -notin @('original', 'th-l1')) { $curSub = 'original' }
         foreach ($subId in @($script:subOptBtns.Keys)) {
             $sbBtn = $script:subOptBtns[$subId]
             $sbBtn.Content = T ('lang.sub_' + ($subId -replace '-', '_'))
@@ -1348,8 +1348,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                 foreach ($pk in @($instNow.Keys)) {
                     $ver = [string]$instNow[$pk].version
                     if ($pk -eq 'th-menu') { $parts += ('{0} v{1}' -f (T 'lang.pack_menu'), $ver) }
-                    elseif ($pk -like 'th-sub-l*') { $parts += ('{0} v{1}' -f (T 'lang.pack_sub' ($pk -replace '^th-sub-l', '')), $ver) }
-                    elseif ($pk -like 'th-story-l*') { $parts += ('{0} v{1}' -f (T 'lang.pack_story' ($pk -replace '^th-story-l', '')), $ver) }
+                    elseif ($pk -eq 'th-mod') { $parts += ('{0} v{1}' -f (T 'lang.pack_mod'), $ver) }
+                    elseif ($pk -like 'th-sub-l*') { $parts += ('{0} v{1}' -f (T 'lang.pack_sub'), $ver) }
+                    elseif ($pk -like 'th-story-l*') { $parts += ('{0} v{1}' -f (T 'lang.pack_story'), $ver) }
                     else { $parts += ('{0} v{1}' -f $pk, $ver) }
                 }
                 $elTxtLangStat.Text = T 'lang.status_ok' ($parts -join "  $dot  ")

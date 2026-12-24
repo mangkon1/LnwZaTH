@@ -11,7 +11,7 @@ $script:LnwLpIdRx     = '^[a-z0-9][a-z0-9-]{1,31}$'
 $script:LnwLpDirRx    = '^packs/[a-z0-9][a-z0-9-]{1,31}$'
 $script:LnwLpRelRx    = '^packs/(index\.json|[a-z0-9][a-z0-9-]{1,31}/[A-Za-z0-9._-]{1,64})$'
 $script:LnwLpLeafRx   = '^[A-Za-z0-9._-]{1,64}$'
-$script:LnwLpSubIds   = @('original', 'th-l1', 'th-l2', 'th-l3')
+$script:LnwLpSubIds   = @('original', 'th-l1')
 
 function Get-LnwLpBytesHash([byte[]]$Bytes) {
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -110,6 +110,15 @@ function Install-LnwLpPack {
     if ([string]$meta.id -ne $PackId) { throw ('pack.json id mismatch: ' + $PackId) }
     if ([string]$meta.kind -ne [string]$ent.kind) { throw ('pack.json kind mismatch: ' + $PackId) }
     if ($meta.containsOriginalText -ne $false) { throw ('pack.json is not marked Thai-only: ' + $PackId) }
+    $modMap = @{}
+    if ([string]$meta.kind -eq 'mod') {
+        foreach ($mf in @($meta.files)) {
+            $mleaf = [string]$mf.path
+            $mdest = [string]$mf.dest
+            if ($mleaf -and $mdest) { $modMap[$mleaf] = $mdest }
+        }
+        if ($modMap.Count -eq 0) { throw ('mod pack has no install map: ' + $PackId) }
+    }
     [IO.File]::WriteAllBytes((Join-Path $stateDir 'pack.json'), $manBytes)
 
     # 2) overlay file(s) listed in the catalog, each pinned by size + sha256
@@ -140,6 +149,35 @@ function Install-LnwLpPack {
         [void]$leaves.Add($leaf)
     }
     if ($leaves.Count -eq 0) { throw ('catalog lists no files for ' + $PackId) }
+
+    if ([string]$meta.kind -eq 'mod') {
+        if (Get-Process -Name 'LnwZaTH' -ErrorAction SilentlyContinue) { throw 'close the game before installing the language mod' }
+        foreach ($leaf in $leaves) {
+            $destRel = [string]$modMap[$leaf]
+            if (-not $destRel) { throw ('mod pack has no destination for ' + $leaf) }
+            if ($destRel -notmatch '^mods/[A-Za-z0-9._()@-]+(/[A-Za-z0-9._()@-]+)*$') { throw ('bad mod destination: ' + $destRel) }
+            $destPath = Join-Path $Root ($destRel -replace '/', '\')
+            $destDir = Split-Path -Parent $destPath
+            if (-not (Test-Path -LiteralPath $destDir)) { [void](New-Item -ItemType Directory -Path $destDir -Force) }
+            $tmpPath = $destPath + '.lnwztmp'
+            Copy-Item -LiteralPath (Join-Path $stateDir $leaf) -Destination $tmpPath -Force
+            if (Test-Path -LiteralPath $destPath) { Remove-Item -LiteralPath $destPath -Force }
+            Move-Item -LiteralPath $tmpPath -Destination $destPath -Force
+        }
+        $inst = Read-LnwLpInstalled $Root
+        $inst[$PackId] = [pscustomobject][ordered]@{
+            id          = $PackId
+            kind        = [string]$ent.kind
+            level       = [int]$ent.level
+            name        = [string]$ent.name
+            version     = [string]$ent.version
+            entries     = [int]$ent.entries
+            installedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            staged      = $true
+        }
+        Write-LnwLpInstalled $Root $inst
+        return [pscustomobject]@{ Id = $PackId; Version = [string]$ent.version; Entries = [int]$ent.entries; Staged = $true }
+    }
 
     # 3) stage a copy for the game folder (only our own sub folder; original files are never touched)
     $staged = $false
@@ -179,6 +217,19 @@ function Remove-LnwLpPacks {
         $stageRoot = Join-Path $GameDir $script:LnwLpStageDir
         if ((Split-Path -Leaf $stageRoot) -eq $script:LnwLpStageDir -and (Test-Path -LiteralPath $stageRoot)) { Remove-Item -LiteralPath $stageRoot -Recurse -Force }
     }
+    if ($inst.Contains('th-mod')) {
+        foreach ($rel in @('mods/gta6_thai_mod.dll', 'mods/thai/gta6_thai.dll', 'mods/thai/gta6_thai_strings.tsv', 'mods/thai/gta6_thai/replace/00004(1063799)@926563')) {
+            $fp = Join-Path $Root ($rel -replace '/', '\')
+            if (Test-Path -LiteralPath $fp -PathType Leaf) { Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue }
+        }
+        foreach ($relDir in @('mods/thai/gta6_thai/replace', 'mods/thai/gta6_thai', 'mods/thai')) {
+            $dp = Join-Path $Root ($relDir -replace '/', '\')
+            if (Test-Path -LiteralPath $dp -PathType Container) {
+                $left = @(Get-ChildItem -LiteralPath $dp -Force -ErrorAction SilentlyContinue)
+                if ($left.Count -eq 0) { Remove-Item -LiteralPath $dp -Force -ErrorAction SilentlyContinue }
+            }
+        }
+    }
     return $count
 }
 
@@ -189,16 +240,18 @@ function Get-LnwLpEffectiveMenu($Cfg) {
     return (Get-LnwLanguage)
 }
 
-# Pack ids the current selection needs: Thai menu -> th-menu; Thai subtitles -> th-sub-lN + th-story-lN.
+# Pack ids the current selection needs: Thai menu -> th-menu; Thai subtitles -> th-sub-l1 + th-story-l1 (L1 only);
+# either Thai selection also needs the mod bundle (th-mod) installed into <launcher>\mods for in-game text.
 function Get-LnwLpNeededIds($Cfg) {
     $ids = New-Object System.Collections.ArrayList
-    if ((Get-LnwLpEffectiveMenu $Cfg) -eq 'th') { [void]$ids.Add('th-menu') }
+    $menuTh = ((Get-LnwLpEffectiveMenu $Cfg) -eq 'th')
+    if ($menuTh) { [void]$ids.Add('th-menu') }
     $sub = [string]$Cfg['sub_lang']
-    if ($sub -in @('th-l1', 'th-l2', 'th-l3')) {
-        $lvl = $sub.Substring(3)
-        [void]$ids.Add('th-sub-' + $lvl)
-        [void]$ids.Add('th-story-' + $lvl)
+    if ($sub -eq 'th-l1') {
+        [void]$ids.Add('th-sub-l1')
+        [void]$ids.Add('th-story-l1')
     }
+    if ($menuTh -or $sub -eq 'th-l1') { [void]$ids.Add('th-mod') }
     return [string[]]$ids.ToArray()
 }
 

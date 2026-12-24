@@ -131,7 +131,7 @@ $IniKeys = [ordered]@{
     # round 14: pre-flight fetch of missing runtime files, DSP reverb (CPU) switch
     auto_runtimes = '1'; dsp_reverb = 'auto'
     # round 15: language packs (LnwZaTH-LangPack.ps1). menu_lang: auto | th | en;
-    # sub_lang: original | th-l1 (original tone) | th-l2 (everyday words) | th-l3 (polite);
+    # sub_lang: original | th-l1 (Thai, L1 only);
     # lang_pack_source: empty = pinned HTTPS repository, or a local folder holding packs\index.json.
     menu_lang = 'auto'; sub_lang = 'original'; lang_pack_source = ''
 }
@@ -180,7 +180,8 @@ function Read-Ini {
     if ($map['stream_budget'] -notmatch '^(\d+|auto|default)?$') { $map['stream_budget'] = '' }
     if ($map['dstorage_workers'] -notin @('auto', '4', '6', '8', '12')) { $map['dstorage_workers'] = 'auto' }
     if ($map['menu_lang'] -notin @('auto', 'th', 'en')) { $map['menu_lang'] = 'auto' }
-    if ($map['sub_lang'] -notin @('original', 'th-l1', 'th-l2', 'th-l3')) { $map['sub_lang'] = 'original' }
+    if ($map['sub_lang'] -in @('th-l2', 'th-l3')) { $map['sub_lang'] = 'th-l1' }
+    elseif ($map['sub_lang'] -notin @('original', 'th-l1')) { $map['sub_lang'] = 'original' }
     $lps = ([string]$map['lang_pack_source']).Trim()
     if ($lps -and $lps -notmatch '^(?i)https://' -and -not (Test-Path -LiteralPath $lps -PathType Container)) { $lps = '' }
     $map['lang_pack_source'] = $lps

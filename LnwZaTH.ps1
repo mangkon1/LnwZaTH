@@ -84,6 +84,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'LnwZaTH-Perf-Detect.ps1')
 . (Join-Path $Root 'LnwZaTH-Perf-Budget.ps1')
 . (Join-Path $Root 'LnwZaTH-Perf-Game.ps1')
+. (Join-Path $Root 'LnwZaTH-Live.ps1')
 . (Join-Path $Root 'LnwZaTH-Benchmark.ps1')
 . (Join-Path $Root 'LnwZaTH-Ui.ps1')
 # Dashboard shell (mockup redesign): sidebar tabs, hardware budget, Pro Mode [perf] controls, backup / rollback page.

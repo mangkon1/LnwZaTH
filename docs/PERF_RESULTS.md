@@ -112,9 +112,10 @@ Windows build, ไดรเวอร์ GPU, CPU/GPU/RAM, refresh rate, power pl
 |---|---|
 | Parse ทุกไฟล์ `.ps1` ที่เพิ่ม/แก้ | ผ่าน 0 error |
 | `tests/Test-LnwZaTH-Perf.ps1` | ผ่าน 54/54 |
-| `tests/Test-LnwZaTH-Ui.ps1` | ผ่าน 88/88 |
+| `tests/Test-LnwZaTH-Ui.ps1` | ผ่าน 111/111 |
 | `tests/Test-LnwZaTH-Updater.ps1` | ผ่าน 85/85 |
-| `tests/Test-LnwZaTH-P2P5.ps1` | ผ่าน 59/59 |
+| `tests/Test-LnwZaTH-P2P5.ps1` | ผ่าน 79/79 (รวม recalc ตาม toggle/slider/preset) |
+| `tests/Test-LnwZaTH-Live.ps1` | ผ่าน 32/32 (mock parsing + live snapshot + background runspace + log redaction) |
 | `-PerfStatus` (เครื่อง Mangkon, `-NoAutoUpdate`) | ทำงาน; ค่าเริ่มต้นทั้งหมด, `owner=reflex (overlap: reflex + vsync)` จากค่าผู้ใช้เดิม, ReBAR unknown, HAGS on |
 | `-PerfBudget` / `-ExportSettings` / `-ImportSettings` / `-ExportDiagnostics` / `-SysChecklist` | ทำงาน (ตรวจในเทสต์/CLI) — ดู manual checklist ด้านล่างสำหรับของที่ต้องรันกับเครื่องจริง |
 | ตัวแปรชนกันเพราะตัวพิมพ์ | ไม่มีคู่ใหม่ที่ทำให้ parse/รันพัง (พบ `$home` ชน `$HOME` ระหว่างพัฒนาและแก้เป็น `$userHome` แล้ว) |
@@ -155,3 +156,16 @@ tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
 - Updater: ไม่มี delta patch (ใช้ zip เต็ม); mirror มี 2 แหล่ง (github, codeload); signature ระดับแพ็กยังไม่มี — ใช้ SHA-256 + git blob hash + TLS
 - Low-spec pack: ยังไม่มีแพ็กจริงใน `D:\LnwZaTHSUB` (repo นั้นไม่ถูกแก้ในรอบนี้)
 - ตัวเลข FPS/VRAM/RAM จริงทั้งหมดยัง "ยังไม่ได้วัด"
+
+## 7.1 แก้บั๊ก live status / budget estimate (27 ธ.ค. 2026 หลัง deploy)
+
+- อาการ: CPU เป็น "-" ค้าง, RAM/VRAM แสดงแค่ยอดรวม, การ์ดประมาณการไม่ขยับ, Pro Mode / การ์ดสำรองไม่ถูกสร้าง
+- สาเหตุ:
+  1. closure จาก `GetNewClosure()` มี `$script:` scope ของตัวเอง จึงแยก state async/controls/sync กัน -> timer อ่านค่าไม่เจอ และ initialize ล้มที่ `$script:LnwDashControls` ใน `$addCombo` (log `DASHBOARD: Cannot index into a null array` บรรทัด 313)
+  2. ตัว sampler เดิมพึ่ง CIM/Get-Counter เส้นเดียว ไม่มี fallback/log บน Windows PowerShell 5.1
+- แก้:
+  - ใช้ state hashtable เดียว (`$script:LnwDashState`) ร่วมกันทุก closure
+  - เพิ่ม `LnwZaTH-Live.ps1`: CPU (PerformanceCounter -> PerfFormattedData -> Win32_Processor), RAM (Win32_OperatingSystem), VRAM (nvidia-smi -> Get-Counter -> CIM GPUAdapterMemory) + log `logs\live-status.log` + แสดงแหล่งข้อมูล/error แทน "-" ค้าง
+  - budget model รับ resolution / max_fps / frame_generation / cpu_assist / Pro Mode / perf_ab; recalc ทันทีทุกการเปลี่ยน (experience cards ผ่าน `refreshMain`, slider live preview แบบ debounce, toggle/combo, reset, community preset ผ่าน preset)
+  - เพิ่มสรุปบนหน้าหลัก (`TxtHomePlanSummary`); ย่อการ์ด live ให้เห็นการ์ดประมาณการในหน้าจอ
+- ทดสอบ GUI จริง 12 วินาทีบนเครื่อง Mangkon: launcher alive, ไม่มี launcher-error ใหม่, `live-status.log` อัปเดตทุก ~2 วิ (CPU 8->26->2->1%, RAM 10.1/31.9 GB, VRAM 0.96/11.99 GB ผ่าน nvidia-smi)

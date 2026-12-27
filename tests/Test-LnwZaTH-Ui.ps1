@@ -41,7 +41,7 @@ $missing = @($calls | Sort-Object -Unique | Where-Object { -not $allNames.Contai
 Assert-True ($missing.Count -eq 0) ('every FindName target exists ' + ($missing -join ','))
 $badRadius = @([regex]::Matches($xamlText, '<(Button|TextBox|Grid|ComboBox|CheckBox|ListBox|StackPanel|DockPanel|ScrollViewer)\b[^>]*\bCornerRadius\s*='))
 Assert-True ($badRadius.Count -eq 0) 'no CornerRadius on controls that do not support it'
-foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon', 'TxtPacingNote', 'TxtPerfChecklist', 'BtnPerfReset', 'BtnRecheck', 'TxtPlanProfile', 'TxtPlanVram', 'TxtPlanRam', 'TxtPlanCpu', 'TxtPlanStatus', 'TxtPlanAdvice', 'BtnBudgetReset', 'BtnCalibrate', 'GuidePanel', 'BtnExportDiag', 'BtnMinReq', 'BtnSysChecklistNow', 'TxtSafeReason', 'TxtGuideNote')) {
+foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon', 'TxtPacingNote', 'TxtPerfChecklist', 'BtnPerfReset', 'BtnRecheck', 'TxtPlanProfile', 'TxtPlanVram', 'TxtPlanRam', 'TxtPlanCpu', 'TxtPlanStatus', 'TxtPlanAdvice', 'BtnBudgetReset', 'BtnCalibrate', 'GuidePanel', 'BtnExportDiag', 'BtnMinReq', 'BtnSysChecklistNow', 'TxtSafeReason', 'TxtGuideNote', 'TxtHomePlanSummary', 'BudgetPlanCard', 'TxtBudgetNote')) {
     Assert-True ($allNames.ContainsKey($need)) ("element " + $need)
 }
 Assert-True ($ui -match 'Initialize-LnwDash') 'dashboard is initialised from Show-WpfLauncher'
@@ -54,6 +54,32 @@ Assert-True ($ui -match 'DASHBOARD: ') 'dashboard init failure is logged'
 Assert-True ($dash -match 'capSaveTimer') 'fps slider has a debounce timer'
 Assert-True ($dash -match 'Background|BeginInvoke|\[powershell\]::Create\(\)') 'budget snapshot runs off the UI thread'
 Assert-True ($dash -match 'Get-LnwBudgetEstimate') 'budget page uses the P2 estimate'
+Assert-True ($dash -match 'Get-LnwLiveMachineSnapshot') 'live status uses the fallback snapshot reader'
+Assert-True ($dash -match 'LnwZaTH-Live\.ps1') 'the background sampler loads the live module'
+# Shared state: closures made with GetNewClosure have their own $script: scope, so no $script: state may be shared through them.
+Assert-True ($dash -match '\$script:LnwDashState = @\{') 'dashboard keeps shared state in one hashtable'
+Assert-True ($dash -notmatch '\$script:LnwDashControls') 'controls registry is not stored in closure-local $script: scope'
+Assert-True ($dash -notmatch '\$script:LnwDashSync') 'sync flag is not stored in closure-local $script: scope'
+Assert-True ($dash -notmatch '\$script:LnwDashRefreshSafe') 'refreshSafe is not stored in closure-local $script: scope'
+Assert-True ($dash -notmatch '\$script:LnwBudgetAsync') 'async handle is not stored in closure-local $script: scope'
+Assert-True ($dash -match '\$S\.Async' -and $dash -match '\$S\.Controls') 'closures use the shared state object'
+# Every change path recalculates the budget estimate immediately:
+$savePerfBlock = [regex]::Match($dash, '(?s)\$savePerf = \{.*?\n    \}\.GetNewClosure\(\)').Value
+Assert-True ($savePerfBlock -match '& \$updatePlan') 'savePerf (all Pro Mode toggles/combos) recalculates the estimate'
+Assert-True ($savePerfBlock -match '& \$updateNotes') 'savePerf refreshes pacing/checklist notes'
+$sliderBlock = [regex]::Match($dash, '(?s)\$slider\.Add_ValueChanged\(\{.*?\}\.GetNewClosure\(\)\)').Value
+Assert-True ($sliderBlock -match '& \$updatePlan') 'fps slider recalculates the estimate while dragging'
+$assistBlock = [regex]::Match($dash, '(?s)\$assist\.Add_Click\(\{.*?\}\.GetNewClosure\(\)\)').Value
+Assert-True ($assistBlock -match '& \$updatePlan') 'CPU assist toggle recalculates the estimate'
+$dgpuBlock = [regex]::Match($dash, '(?s)\$dgpuSw\.Add_Click\(\{.*?\}\.GetNewClosure\(\)\)').Value
+Assert-True ($dgpuBlock -match '& \$updatePlan') 'dGPU switch recalculates the estimate'
+Assert-True ($dash -match 'TxtHomePlanSummary') 'home page shows the plan summary'
+Assert-True ($dash -match 'FactorsText') 'estimate factors are shown in the UI'
+Assert-True ($dash -match 'TxtPlanVram' -and $dash -match 'TxtPlanRam' -and $dash -match 'TxtPlanCpu' -and $dash -match 'TxtPlanStatus' -and $dash -match 'TxtPlanAdvice') 'budget card fields are all updated'
+Assert-True ($ui -match 'LnwDashState\.UpdatePlan') 'refreshMain (experience cards, Advanced, language) recalculates the estimate'
+Assert-True ($ui -match 'TxtHomePlanSummary') 'home summary element exists in the XAML'
+Assert-True ($ui -match 'MinHeight="118"') 'live status cards are compact so the budget card fits on screen'
+Assert-True ($dash -match 'LastError') 'live reader errors are surfaced instead of a silent "-"'
 Assert-True ($dash -match 'Restore-LnwPerfChanges -OnlyGameExit') 'game DVR toggle-off restores pending changes'
 Assert-True ($dash -match 'Get-LnwPerfChecklistLines') 'Pro Mode shows the read-only checklist'
 Assert-True ($dash -match 'Export-LnwDiagnostics') 'diagnostics export is wired'

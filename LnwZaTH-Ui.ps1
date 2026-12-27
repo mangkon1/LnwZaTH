@@ -746,6 +746,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <Viewbox Grid.Row="0" Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,4">
                             <Border x:Name="HomePosterFrame" Width="640" Height="640" CornerRadius="22" Padding="5" Background="#140B22">
@@ -772,6 +773,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 <TextBlock x:Name="TxtHomePlayLabel" Text="เล่นเกม / Play" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
+                        <TextBlock x:Name="TxtHomePlanSummary" Grid.Row="2" Text="" FontSize="12.5" Foreground="#C4B5D6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="12,2,12,4"/>
                     </Grid>
                     <!-- Kept for existing lookups and updates; not shown on the poster home. -->
                     <Grid x:Name="HomeLegacyPanel" Visibility="Collapsed">
@@ -894,7 +896,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                             <TextBlock x:Name="TxtBudgetLive" Text="สถานะเครื่อง (CPU / RAM / VRAM)" FontSize="13" Foreground="#C4B5D6"/>
                         </StackPanel>
                         <UniformGrid Columns="3">
-                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="150">
+                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="118">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -912,7 +914,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     </Grid>
                                 </StackPanel>
                             </Border>
-                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="150">
+                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="118">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <TextBlock Text="&#xEEA0;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -923,7 +925,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <ProgressBar x:Name="BarBudRam" Style="{StaticResource BudgetBar}" Foreground="#F43F5E" Height="8" Minimum="0" Maximum="100"/>
                                 </StackPanel>
                             </Border>
-                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" MinHeight="150">
+                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" MinHeight="118">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -1484,10 +1486,10 @@ function Show-WpfLauncher($cfg, $gpu) {
         $idx = [int]$script:tourStep
         if ($idx -lt 0 -or $idx -ge $tourSteps.Count) { $elTourOv.Visibility = 'Collapsed'; return }
         $stepInfo = $tourSteps[$idx]
-        if ($script:LnwDashShowPage) {
-            if ($stepInfo.Target -eq $elChkSec) { & $script:LnwDashShowPage 'adv' }
-            elseif ($stepInfo.Target -eq $elExpSec) { & $script:LnwDashShowPage 'budget' }
-            elseif ($stepInfo.Target -eq $elHeroCard) { & $script:LnwDashShowPage 'home' }
+        if ($script:LnwDashState -and $script:LnwDashState.ShowPage) {
+            if ($stepInfo.Target -eq $elChkSec) { & $script:LnwDashState.ShowPage 'adv' }
+            elseif ($stepInfo.Target -eq $elExpSec) { & $script:LnwDashState.ShowPage 'budget' }
+            elseif ($stepInfo.Target -eq $elHeroCard) { & $script:LnwDashState.ShowPage 'home' }
         }
         $elTourOv.Visibility = 'Visible'
         $elTourCnt.Text = '{0}/{1}' -f ($idx + 1), $tourSteps.Count
@@ -1502,7 +1504,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         $win.UpdateLayout()
         try {
             $tgt = $stepInfo.Target
-            if ($tgt -eq $elBtnPlay -and $elBtnHomePlay -and $script:LnwDashPage -eq 'home') { $tgt = $elBtnHomePlay }
+            if ($tgt -eq $elBtnPlay -and $elBtnHomePlay -and $script:LnwDashState -and $script:LnwDashState.Page -eq 'home') { $tgt = $elBtnHomePlay }
             $ringPos = $tgt.TransformToAncestor($win.FindName('RootGrid')).Transform((New-Object System.Windows.Point(0, 0)))
             [System.Windows.Controls.Canvas]::SetLeft($elTourRing, [math]::Max(4, $ringPos.X - 4))
             [System.Windows.Controls.Canvas]::SetTop($elTourRing, [math]::Max(4, $ringPos.Y - 4))
@@ -1870,6 +1872,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $elTxtLangStat.Foreground = $brOk
             }
         }
+        # Keep the Performance tab estimate in sync with every change that refreshes the main window
+        # (experience cards, CPU assist, Advanced window, language switch, ini restore...).
+        if ($script:LnwDashState -and $script:LnwDashState.UpdatePlan) { try { & $script:LnwDashState.UpdatePlan @{} } catch { } }
     }
 
     # Reusable actions

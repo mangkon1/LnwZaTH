@@ -84,13 +84,17 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
     $resScale = & $get 'resolution_scale'
     if (-not $resScale -or $resScale -eq 'auto') {
         $resScale = 'auto'
-        $scalePct = 100.0
-        try {
-            if ($script:Presets -and $script:Presets.Contains($preset)) {
-                $sc = [string]$script:Presets[$preset].Scale
-                switch ($sc) { 'quality' { $scalePct = 67.0 } 'balanced' { $scalePct = 58.0 } 'performance' { $scalePct = 50.0 } default { $scalePct = 100.0 } }
-            } else { $scalePct = 67.0 }
-        } catch { $scalePct = 67.0 }
+        $scalePct = 67.0
+        $sc = ''
+        try { if ($script:Presets -and $script:Presets.Contains($preset)) { $sc = [string]$script:Presets[$preset].Scale } } catch { $sc = '' }
+        if (-not $sc) {
+            # Same mapping as $Presets in LnwZaTH.ps1, by name (lets tools/tests call the model without loading the launcher).
+            if ($preset -ieq 'rtx4070-12-quality' -or $preset -ieq 'rtx4070-12-balanced' -or $preset -ieq 'amd16-quality') { $sc = 'quality' }
+            elseif ($preset -ieq 'rtx4070-12-performance' -or $preset -ieq 'amd16-balanced' -or $preset -ieq 'lowvram-8gb') { $sc = 'balanced' }
+            elseif ($preset -ieq 'amd16-performance' -or $preset -ieq 'lowend') { $sc = 'performance' }
+            else { $sc = 'quality' }
+        }
+        switch ($sc) { 'quality' { $scalePct = 67.0 } 'balanced' { $scalePct = 58.0 } 'performance' { $scalePct = 50.0 } default { $scalePct = 100.0 } }
     } else {
         $n = 0.0
         if (-not [double]::TryParse($resScale, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$n)) { $n = 100.0 }
@@ -101,17 +105,51 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
     $sha = & $pick (& $get 'shadow_tier') @('low', 'medium', 'high') 'high'
     $rt = & $pick (& $get 'ray_tracing') @('off', 'on') 'off'
     $crowd = & $pick (& $get 'crowd_density') @('low', 'medium', 'high') 'high'
-    $fps = & $get 'fps_cap'; if ($fps -notmatch '^\d+$') { $fps = '60' }
     $stream = & $get 'streaming_budget_mb'
-    return @{ ResolutionScalePct = [double]$scalePct; Texture = $tex; Shadow = $sha; RayTracing = $rt; Crowd = $crowd; FpsCap = [string][int]$fps; StreamingBudgetMb = $stream; Preset = $preset }
+    $res = & $get 'resolution'; if ($res -notin @('1080p', '1440p', '4k')) { $res = '1080p' }
+    $resFactor = switch ($res) { '1440p' { 1.45 } '4k' { 2.1 } default { 1.0 } }
+    $perfAb = & $get 'perf_ab'; if ($perfAb -notin @('on', 'off')) { $perfAb = 'on' }
+    $perfOn = ($perfAb -ne 'off')
+    $fpsCapRaw = if ($perfOn) { & $get 'fps_cap' } else { '0' }
+    if ($fpsCapRaw -notmatch '^\d+$') { $fpsCapRaw = '0' }
+    $fpsCap = [int]$fpsCapRaw; if ($fpsCap -gt 240) { $fpsCap = 240 }
+    $maxStr = & $get 'max_fps'
+    $maxNum = 60
+    if ($maxStr -eq 'unlimited') { $maxNum = 240 } elseif ($maxStr -match '^\d+$') { $maxNum = [int]$maxStr }
+    $fpsTarget = if ($fpsCap -gt 0) { $fpsCap } else { $maxNum }
+    $fg = & $get 'frame_generation'; if ($fg -notin @('off', '2x', '3x', '4x', 'auto')) { $fg = 'auto' }
+    $caRaw = & $get 'cpu_assist'; if ($caRaw -notin @('on', 'off', 'auto')) { $caRaw = 'auto' }
+    $tweak = {
+        param($k, $def)
+        if (-not $perfOn) { return $def }
+        $v = & $get $k
+        if ($v) { return $v } else { return $def }
+    }
+    $affinity = & $tweak 'affinity_mode' 'off'
+    $powerThrottle = & $tweak 'power_throttling' 'unchanged'
+    $powerPlan = & $tweak 'power_plan_mode' 'unchanged'
+    $dvr = & $tweak 'game_dvr' 'unchanged'
+    $dgpu = & $tweak 'dgpu_preference' 'unchanged'
+    $experience = & $get 'experience'
+    return @{
+        ResolutionScalePct = [double]$scalePct; Texture = $tex; Shadow = $sha; RayTracing = $rt; Crowd = $crowd
+        FpsCap = [string]$fpsCap; FpsApplied = [int]$fpsTarget; MaxFps = [int]$maxNum; FrameGen = $fg
+        StreamingBudgetMb = $stream; Preset = $preset; Resolution = $res; ResolutionFactor = [double]$resFactor
+        CpuAssistRaw = $caRaw; PerfAb = $perfAb; PerfOn = $perfOn
+        Affinity = $affinity; PowerThrottling = $powerThrottle; PowerPlan = $powerPlan; GameDvr = $dvr; Dgpu = $dgpu
+        Experience = $experience
+    }
 }
 
 # Main estimate. Returns a hashtable with used / cap / left / range / status / recommendations.
 function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $model = Get-LnwBudgetModel
     $s = Resolve-LnwBudgetSettings $cfg $overrides
-    $baseV = [double]$model.base.vram_mb; $baseR = [double]$model.base.ram_mb; $baseC = [double]$model.base.cpu_points
+    $resFactor = [double]$s.ResolutionFactor; if ($resFactor -le 0) { $resFactor = 1.0 }
+    $baseV = [double]$model.base.vram_mb * $resFactor; $baseR = [double]$model.base.ram_mb; $baseC = [double]$model.base.cpu_points
     $dV = 0.0; $dR = 0.0; $dC = 0.0
+    $dR += ($resFactor - 1.0) * 800.0
+    $dC += ($resFactor - 1.0) * 4.0
     $dV += [double]$model.texture_tier[$s.Texture].vram; $dR += [double]$model.texture_tier[$s.Texture].ram; $dC += [double]$model.texture_tier[$s.Texture].cpu
     $dV += [double]$model.shadow_tier[$s.Shadow].vram; $dR += [double]$model.shadow_tier[$s.Shadow].ram; $dC += [double]$model.shadow_tier[$s.Shadow].cpu
     $dV += [double]$model.ray_tracing[$s.RayTracing].vram; $dR += [double]$model.ray_tracing[$s.RayTracing].ram; $dC += [double]$model.ray_tracing[$s.RayTracing].cpu
@@ -122,8 +160,39 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $drop = 100.0 - $s.ResolutionScalePct
     $dR += -1.0 * $drop * [double]$model.resolution.ram_mb_per_pct
     $dC += -1.0 * $drop * [double]$model.resolution.cpu_per_pct
-    $capKey = [string]$s.FpsCap
-    if ($model.fps_cap.ContainsKey($capKey)) { $dC += [double]$model.fps_cap[$capKey] } else { $dC += 2.0 }
+    $fpsNow = [int]$s.FpsApplied
+    if ($model.fps_cap.ContainsKey([string]$fpsNow)) { $dC += [double]$model.fps_cap[[string]$fpsNow] }
+    elseif ($fpsNow -le 30) { $dC += -8.0 }
+    elseif ($fpsNow -le 45) { $dC += -5.0 }
+    elseif ($fpsNow -le 60) { $dC += 0.0 }
+    elseif ($fpsNow -le 90) { $dC += 4.0 }
+    elseif ($fpsNow -le 120) { $dC += 6.0 }
+    elseif ($fpsNow -le 144) { $dC += 8.0 }
+    else { $dC += 10.0 }
+    # frame generation cost (GPU + a little CPU)
+    switch ([string]$s.FrameGen) {
+        '2x' { $dV += 250.0; $dC += 2.0 }
+        '3x' { $dV += 380.0; $dC += 3.0 }
+        '4x' { $dV += 500.0; $dC += 4.0 }
+        'auto' { $dV += 200.0; $dC += 1.0 }
+    }
+    # CPU assist (launcher setting; auto follows Get-CpuAssist when the launcher is loaded)
+    $cpuAssistActive = $false
+    if ([string]$s.CpuAssistRaw -eq 'on') { $cpuAssistActive = $true }
+    elseif ([string]$s.CpuAssistRaw -eq 'auto') {
+        try { if (Get-Command Get-CpuAssist -ErrorAction SilentlyContinue) { $cpuAssistActive = [bool](Get-CpuAssist $cfg $cpu $gpu).Active } } catch { $cpuAssistActive = $false }
+    }
+    if ($cpuAssistActive) { $dV -= 150.0; $dR -= 300.0; $dC -= 10.0 }
+    # Pro Mode tweaks with a measurable resource effect (only when perf_ab is on)
+    $tweakNotes = New-Object System.Collections.ArrayList
+    if ([string]$s.PerfAb -eq 'off') { [void]$tweakNotes.Add('perf_ab=off: tweaks ignored') }
+    elseif ($s.PerfOn) {
+        if ([string]$s.Affinity -ne 'off') { $dC -= 2.0; [void]$tweakNotes.Add('affinity=' + [string]$s.Affinity + ' (CPU -2)') }
+        if ([string]$s.PowerThrottling -eq 'off') { $dC -= 1.5; [void]$tweakNotes.Add('power_throttling=off (CPU -1.5)') }
+        if ([string]$s.PowerPlan -eq 'high_performance') { $dC -= 2.0; [void]$tweakNotes.Add('power_plan=high_performance (CPU -2)') }
+        if ([string]$s.GameDvr -eq 'off') { $dC -= 1.0; [void]$tweakNotes.Add('game_dvr=off (CPU -1)') }
+        if ([string]$s.Dgpu -eq 'force') { $dV -= 100.0; [void]$tweakNotes.Add('dgpu=force (VRAM -100MB)') }
+    }
     $vramEst = $baseV + $dV + [double]$model.launcher_vram_mb
     $ramEst = $baseR + $dR + [double]$model.launcher_ram_mb
     $cpuEst = $baseC + $dC
@@ -170,7 +239,7 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
             if ($s.Crowd -eq 'high' -and $recs.Count -lt 2) { [void]$recs.Add('ลด crowd density (RAM ลดประมาณ 0.4 GB)') }
             if ($recs.Count -lt 2) { [void]$recs.Add('ปิดแอปพื้นหลังที่ไม่ใช้เพื่อคืน RAM ให้ระบบ') }
         } else {
-            if ([int]$s.FpsCap -gt 45 -and $recs.Count -lt 2) { [void]$recs.Add('ลด FPS cap (เช่น 60 -> 45) หรือใช้ CPU assist') }
+            if ([int]$s.FpsApplied -gt 45 -and $recs.Count -lt 2) { [void]$recs.Add('ลด FPS cap (เช่น 60 -> 45) หรือใช้ CPU assist') }
             if ($s.Shadow -eq 'high' -and $recs.Count -lt 2) { [void]$recs.Add('ลด shadow 1 ขั้น (ลดภาระ CPU เล็กน้อย)') }
             if ($recs.Count -eq 0) { [void]$recs.Add('ใช้ CPU assist หรือลดรายละเอียดฉาก') }
         }
@@ -182,12 +251,24 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $vLo = $vramEst * (1.0 - $uncV); $vHi = $vramEst * (1.0 + $uncV)
     $rLo = $ramEst * (1.0 - $uncR); $rHi = $ramEst * (1.0 + $uncR)
     $cLo = $cpuEst * (1.0 - $uncC); $cHi = $cpuEst * (1.0 + $uncC)
-    $statusText = switch ($status) { 'ok' { 'พอดี' } 'low' { 'เหลือน้อย' } default { 'เกิน' } }
+    $statusText = switch ($status) { 'ok' { 'พอดี' } 'low' { 'ใกล้เต็ม' } default { 'เกิน' } }
     $target = Get-LnwPerfProfileTarget $profile
     $recText = @($recs)
+    $factors = New-Object System.Collections.ArrayList
+    [void]$factors.Add(('preset=' + [string]$s.Preset + ' (scale ' + [math]::Round([double]$s.ResolutionScalePct) + '%)'))
+    [void]$factors.Add('resolution=' + [string]$s.Resolution)
+    [void]$factors.Add('cpu_assist=' + $(if ($cpuAssistActive) { 'on' } else { 'off' }))
+    [void]$factors.Add('fps=' + [string]$s.FpsApplied)
+    [void]$factors.Add('frame_gen=' + [string]$s.FrameGen)
+    if ($s.Texture -ne 'high') { [void]$factors.Add('texture=' + [string]$s.Texture) }
+    if ($s.Shadow -ne 'high') { [void]$factors.Add('shadow=' + [string]$s.Shadow) }
+    if ($s.RayTracing -ne 'off') { [void]$factors.Add('ray_tracing=' + [string]$s.RayTracing) }
+    if ($s.Crowd -ne 'high') { [void]$factors.Add('crowd=' + [string]$s.Crowd) }
+    foreach ($tn in $tweakNotes) { [void]$factors.Add([string]$tn) }
+    $factorsText = ($factors -join ' • ')
     return @{
         ModelVersion = $model.version; Profile = $profile; ProfileText = $target.Text
-        Settings = $s
+        Settings = $s; FpsApplied = [int]$s.FpsApplied; Factors = @($factors); FactorsText = $factorsText; CpuAssistActive = $cpuAssistActive
         VramEstMB = [math]::Round($vramEst); VramLoMB = [math]::Round($vLo); VramHiMB = [math]::Round($vHi); VramCapMB = [math]::Round($vramCap); VramPct = [math]::Round($uV); VramLeftMB = [math]::Round($vramCap - $vramEst)
         RamEstMB = [math]::Round($ramEst); RamLoMB = [math]::Round($rLo); RamHiMB = [math]::Round($rHi); RamCapMB = [math]::Round($ramCap); RamPct = [math]::Round($uR); RamLeftMB = [math]::Round($ramCap - $ramEst)
         CpuEst = [math]::Round($cpuEst, 1); CpuLo = [math]::Round($cLo, 1); CpuHi = [math]::Round($cHi, 1); CpuCap = [math]::Round($cpuCap, 1); CpuPct = [math]::Round($uC); CpuLeft = [math]::Round($cpuCap - $cpuEst, 1)
@@ -206,7 +287,8 @@ function Format-LnwBudgetReport($be) {
     [void]$out.Add('  VRAM: ' + $be.VramText + '  [est ' + $be.VramEstMB + ' MB, cap ' + $be.VramCapMB + ' MB, left ' + $be.VramLeftMB + ' MB]')
     [void]$out.Add('  RAM:  ' + $be.RamText + '  [est ' + $be.RamEstMB + ' MB, cap ' + $be.RamCapMB + ' MB, left ' + $be.RamLeftMB + ' MB]')
     [void]$out.Add('  CPU:  ' + $be.CpuText + '  [est ' + $be.CpuEst + ' points, cap ' + $be.CpuCap + ' points]')
-    [void]$out.Add('  status: ' + $be.StatusText + ' (' + $be.Status + ', worst ' + $be.WorstPct + '%)' + $(if ($be.Calibrated) { ' [calibrated for this PC]' } else { ' [model not calibrated]' }))
+    [void]$out.Add('  status: ' + $be.StatusText + ' (' + $be.Status + ', worst ' + $be.WorstPct + '%' + ')' + $(if ($be.Calibrated) { ' [calibrated for this PC]' } else { ' [model not calibrated]' }))
+    if ($be.FactorsText) { [void]$out.Add('  factors: ' + $be.FactorsText) }
     foreach ($r in $be.Recommendations) { [void]$out.Add('  advice: ' + $r) }
     return @($out)
 }

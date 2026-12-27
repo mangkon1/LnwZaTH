@@ -1,4 +1,4 @@
-<#
+﻿<#
   Logic tests for P1 follow-ups and P2/P5/P3 tooling:
   budget model, hardware detect, export/import settings, community presets, diagnostics redaction,
   safe mode recovery, game-version guard, read-only game scan, low-spec pack tooling.
@@ -27,7 +27,7 @@ function Assert-True([bool]$cond, [string]$name) {
     if ($cond) { $script:pass++; Write-Host "PASS $name" } else { $script:fail++; Write-Host "FAIL $name" -ForegroundColor Red }
 }
 function New-Cfg([hashtable]$extra) {
-    $c = [ordered]@{ preset = 'rtx4070-12-balanced'; resolution = '1080p'; perf_profile = 'auto'; perf_ab = 'on'; affinity_mode = 'off'; power_throttling = 'unchanged'; dgpu_preference = 'unchanged'; swap_effect_upgrade = 'off'; resizable_bar_check = 'on'; nvidia_profile = 'checklist'; power_plan_mode = 'unchanged'; game_dvr = 'unchanged'; hags_preference = 'unchanged'; sha_cache_enabled = 'on'; launch_log = 'normal'; frame_pacing_owner = 'auto'; fps_cap = '0'; crash_guard = 'on'; perf_safe_mode = 'auto'; resolution_scale = 'auto'; texture_tier = 'auto'; shadow_tier = 'auto'; ray_tracing = 'auto'; crowd_density = 'auto'; streaming_budget_mb = 'auto'; pause_fps_cap = '0'; game_dir = $tmp; game_build = '' }
+    $c = [ordered]@{ preset = 'rtx4070-12-balanced'; resolution = '1080p'; max_fps = '60'; frame_generation = 'off'; cpu_assist = 'off'; experience = 'balanced'; perf_profile = 'auto'; perf_ab = 'on'; affinity_mode = 'off'; power_throttling = 'unchanged'; dgpu_preference = 'unchanged'; swap_effect_upgrade = 'off'; resizable_bar_check = 'on'; nvidia_profile = 'checklist'; power_plan_mode = 'unchanged'; game_dvr = 'unchanged'; hags_preference = 'unchanged'; sha_cache_enabled = 'on'; launch_log = 'normal'; frame_pacing_owner = 'auto'; fps_cap = '0'; crash_guard = 'on'; perf_safe_mode = 'auto'; resolution_scale = 'auto'; texture_tier = 'auto'; shadow_tier = 'auto'; ray_tracing = 'auto'; crowd_density = 'auto'; streaming_budget_mb = 'auto'; pause_fps_cap = '0'; game_dir = $tmp; game_build = '' }
     foreach ($k in $extra.Keys) { $c[$k] = $extra[$k] }
     return $c
 }
@@ -86,6 +86,54 @@ $beHigh = Get-LnwBudgetEstimate (New-Cfg @{ perf_profile = 'high' }) $gpuN $cpu6
 Assert-True ($beLow.ProfileText -ne $beHigh.ProfileText) 'perf_profile changes the budget target text'
 $rlines = Format-LnwBudgetReport $beOk
 Assert-True (@($rlines | Where-Object { $_ -match 'status:' }).Count -eq 1) 'budget report has a status line'
+Assert-True ($beOk.FactorsText -match 'preset=' -and $beOk.FactorsText -match 'fps=') 'estimate lists its factors'
+
+# ---- recalculation on every setting change (toggles, slider, preset, resolution, experience)
+$beBase2 = Get-LnwBudgetEstimate (New-Cfg @{}) $gpuN $cpu6
+$beAssist = Get-LnwBudgetEstimate (New-Cfg @{ cpu_assist = 'on' }) $gpuN $cpu6
+Assert-True ($beAssist.CpuEst -lt $beBase2.CpuEst -and $beAssist.CpuAssistActive) ('cpu_assist on lowers CPU estimate (' + $beBase2.CpuEst + ' -> ' + $beAssist.CpuEst + ')')
+Assert-True ($beAssist.FactorsText -match 'cpu_assist=on') 'cpu_assist shows in the factors'
+$beCap30 = Get-LnwBudgetEstimate (New-Cfg @{ fps_cap = '30' }) $gpuN $cpu6
+$beCap120 = Get-LnwBudgetEstimate (New-Cfg @{ fps_cap = '120' }) $gpuN $cpu6
+Assert-True ($beCap30.CpuEst -lt $beCap120.CpuEst -and $beCap30.FpsApplied -eq 30 -and $beCap120.FpsApplied -eq 120) ('fps_cap slider changes CPU estimate (' + $beCap30.CpuEst + ' vs ' + $beCap120.CpuEst + ')')
+$bePresetQ = Get-LnwBudgetEstimate (New-Cfg @{ preset = 'rtx4070-12-quality' }) $gpuN $cpu6
+$bePresetP = Get-LnwBudgetEstimate (New-Cfg @{ preset = 'rtx4070-12-performance' }) $gpuN $cpu6
+Assert-True ($bePresetQ.VramEstMB -gt $bePresetP.VramEstMB) ('preset/experience change moves the VRAM estimate (' + $bePresetQ.VramEstMB + ' vs ' + $bePresetP.VramEstMB + ')')
+$be1080 = Get-LnwBudgetEstimate (New-Cfg @{ resolution = '1080p' }) $gpuN $cpu6
+$be4k = Get-LnwBudgetEstimate (New-Cfg @{ resolution = '4k' }) $gpuN $cpu6
+Assert-True ($be4k.VramEstMB -gt $be1080.VramEstMB) ('4k adds VRAM over 1080p (' + $be1080.VramEstMB + ' -> ' + $be4k.VramEstMB + ')')
+$beTexHigh = Get-LnwBudgetEstimate (New-Cfg @{ texture_tier = 'high' }) $gpuN $cpu6
+$beTexLow = Get-LnwBudgetEstimate (New-Cfg @{ texture_tier = 'low' }) $gpuN $cpu6
+Assert-True ($beTexLow.VramEstMB -lt $beTexHigh.VramEstMB) 'texture_tier low lowers VRAM estimate'
+$beRtOn = Get-LnwBudgetEstimate (New-Cfg @{ ray_tracing = 'on' }) $gpuN $cpu6
+Assert-True ($beRtOn.VramEstMB -gt $beTexHigh.VramEstMB -and $beRtOn.CpuEst -gt $beTexHigh.CpuEst) 'ray_tracing on raises VRAM and CPU estimates'
+$beCrowdLow = Get-LnwBudgetEstimate (New-Cfg @{ crowd_density = 'low' }) $gpuN $cpu6
+Assert-True ($beCrowdLow.RamEstMB -lt $beTexHigh.RamEstMB) 'crowd_density low lowers RAM estimate'
+$beShadowLow = Get-LnwBudgetEstimate (New-Cfg @{ shadow_tier = 'low' }) $gpuN $cpu6
+Assert-True ($beShadowLow.VramEstMB -lt $beTexHigh.VramEstMB) 'shadow_tier low lowers VRAM estimate'
+$beFg = Get-LnwBudgetEstimate (New-Cfg @{ frame_generation = '2x' }) $gpuN $cpu6
+Assert-True ($beFg.VramEstMB -gt $beTexHigh.VramEstMB) 'frame generation adds VRAM estimate'
+# Pro Mode toggles
+$beAff = Get-LnwBudgetEstimate (New-Cfg @{ affinity_mode = 'pcore_main' }) $gpuN $cpu6
+$beAffOff = Get-LnwBudgetEstimate (New-Cfg @{ affinity_mode = 'pcore_main'; perf_ab = 'off' }) $gpuN $cpu6
+Assert-True ($beAff.CpuEst -lt $beTexHigh.CpuEst) 'affinity tweak lowers CPU estimate'
+Assert-True ($beAffOff.CpuEst -eq $beTexHigh.CpuEst -and $beAffOff.FactorsText -match 'perf_ab=off') 'perf_ab=off ignores the tweaks in the estimate'
+$bePt = Get-LnwBudgetEstimate (New-Cfg @{ power_throttling = 'off' }) $gpuN $cpu6
+Assert-True ($bePt.CpuEst -lt $beTexHigh.CpuEst -and $bePt.FactorsText -match 'power_throttling=off') 'power_throttling=off lowers CPU estimate'
+$bePp = Get-LnwBudgetEstimate (New-Cfg @{ power_plan_mode = 'high_performance' }) $gpuN $cpu6
+Assert-True ($bePp.CpuEst -lt $beTexHigh.CpuEst -and $bePp.FactorsText -match 'power_plan') 'power_plan_mode=high_performance lowers CPU estimate'
+$beDvr = Get-LnwBudgetEstimate (New-Cfg @{ game_dvr = 'off' }) $gpuN $cpu6
+Assert-True ($beDvr.CpuEst -lt $beTexHigh.CpuEst -and $beDvr.FactorsText -match 'game_dvr=off') 'game_dvr=off lowers CPU estimate'
+$beDgpu = Get-LnwBudgetEstimate (New-Cfg @{ dgpu_preference = 'force' }) $gpuN $cpu6
+Assert-True ($beDgpu.VramEstMB -lt $beTexHigh.VramEstMB -and $beDgpu.FactorsText -match 'dgpu=force') 'dgpu_preference=force lowers the VRAM estimate'
+$beFp = Get-LnwBudgetEstimate (New-Cfg @{ frame_pacing_owner = 'cap'; fps_cap = '60' }) $gpuN $cpu6
+Assert-True ($beFp.FactorsText -match 'fps=60') 'frame_pacing_owner + fps_cap reflected in factors'
+# status thresholds: 8 GB card with ray tracing -> ใกล้เต็ม or เกิน with matching Thai label
+$gpu8 = @{ Name = '8 GB card'; Vendor = 'nvidia'; IsNvidia = $true; IsAmd = $false; VramGB = 8; RefreshHz = 60; Arch = 'ada' }
+$be8 = Get-LnwBudgetEstimate (New-Cfg @{ ray_tracing = 'on' }) $gpu8 $cpu6
+Assert-True ($be8.Status -in @('low', 'over')) '8 GB card with RT is low/over'
+if ($be8.Status -eq 'low') { Assert-True ($be8.StatusText -eq 'ใกล้เต็ม') 'low status is labelled ใกล้เต็ม' }
+if ($be8.Status -eq 'over') { Assert-True ($be8.StatusText -eq 'เกิน') 'over status is labelled เกิน' }
 
 # ---- calibration
 $calCsv = Join-Path $tmp 'frames-summary.csv'

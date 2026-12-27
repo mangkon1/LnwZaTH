@@ -179,6 +179,10 @@ foreach ($k in @('perf_profile', 'perf_ab', 'affinity_mode', 'power_throttling',
 $cfgB['perf_ab'] = 'on'; $cfgB['affinity_mode'] = 'off'; $cfgB['power_throttling'] = 'unchanged'; $cfgB['dgpu_preference'] = 'unchanged'; $cfgB['resizable_bar_check'] = 'on'; $cfgB['nvidia_profile'] = 'checklist'; $cfgB['power_plan_mode'] = 'unchanged'; $cfgB['game_dvr'] = 'unchanged'; $cfgB['hags_preference'] = 'unchanged'; $cfgB['sha_cache_enabled'] = 'on'; $cfgB['launch_log'] = 'normal'; $cfgB['crash_guard'] = 'on'; $cfgB['resolution_scale'] = 'auto'; $cfgB['texture_tier'] = 'auto'; $cfgB['shadow_tier'] = 'auto'; $cfgB['ray_tracing'] = 'auto'; $cfgB['crowd_density'] = 'auto'; $cfgB['streaming_budget_mb'] = 'auto'
 $bePs5 = Get-LnwBudgetEstimate $cfgB $gpu $cpu
 Assert-True ($bePs5.FactorsText -match 'ps5-fidelity' -and $bePs5.FactorsText -match 'cpu_assist=on' -and $bePs5.FactorsText -match 'fps=30') ('budget factors show the PS5 fidelity preset: ' + $bePs5.FactorsText)
+Assert-True ($bePs5.FactorsText -match 'experience=ps5_fidelity30') 'budget factors show the experience id'
+Assert-True ($bePs5.DeltasText -match 'ps5-fidelity.*\+[0-9]+ MB VRAM.*\+200 MB RAM.*\+2 CPU') ('PS5 fidelity delta is itemised: ' + $bePs5.DeltasText)
+Assert-True ($bePs5.DeltasText -match 'fps 30: -8 CPU' -and $bePs5.DeltasText -match 'cpu_assist on: .*VRAM') 'PS5 fidelity deltas show fps 30 and cpu_assist savings'
+Assert-True ($bePs5.DeltasText -notmatch 'scale 67%') 'native DLAA has no negative scale delta'
 Assert-True ($bePs5.Settings.ResolutionScalePct -eq 100) ('budget uses native render scale (100%) on 32 GB + 12 GB (' + $bePs5.Settings.ResolutionScalePct + ')')
 Assert-True ($bePs5.VramEstMB -gt 0 -and $bePs5.Status -in @('ok', 'low', 'over')) ('PS5 fidelity estimate: ' + $bePs5.VramText + ' | ' + $bePs5.Status + ' ' + $bePs5.WorstPct + '%')
 $cfgB2 = [ordered]@{}; foreach ($k in $cfgB.Keys) { $cfgB2[$k] = $cfgB[$k] }

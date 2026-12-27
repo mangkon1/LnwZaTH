@@ -834,15 +834,6 @@ function Show-WpfLauncher($cfg, $gpu) {
                 <!-- Tab 2: hardware budget -->
                 <ScrollViewer x:Name="PageBudget" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
                     <StackPanel Margin="22,16,22,12">
-                        <!-- Preset cards moved here from Home -->
-                            <StackPanel x:Name="ExpSection" Margin="0,0,0,12">
-                                <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="16" FontWeight="Bold" Foreground="#FFF7ED" Margin="4,0,0,9" Visibility="Collapsed"/>
-                                <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
-                                <TextBlock x:Name="TxtExpLine1" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="4,10,0,0" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtExpLine2" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="4,3,0,0" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtExpNote" Text="" FontSize="12.5" Foreground="#EC4899" Margin="4,6,0,0" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPrewarm" Text="" FontSize="12" Foreground="#C4B5D6" Margin="4,4,0,0" TextWrapping="Wrap"/>
-                            </StackPanel>
                         <!-- Home budget summary kept for lookups; the budget cards below show the same readings. -->
                         <Grid Visibility="Collapsed">
                                 <Border x:Name="HomeBudgetCard" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12">
@@ -890,71 +881,120 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     </StackPanel>
                                 </Border>
                         </Grid>
-                        <TextBlock x:Name="TxtBudgetTitle" Text="พรีเซต &amp; ประสิทธิภาพ" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
-                            <Ellipse Width="8" Height="8" Fill="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="TxtBudgetLive" Text="สถานะเครื่อง (CPU / RAM / VRAM)" FontSize="13" Foreground="#C4B5D6"/>
-                        </StackPanel>
-                        <UniformGrid Columns="3">
-                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="118">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="การใช้งาน CPU" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock x:Name="TxtBudCpu" Text="-" FontSize="30" FontWeight="Bold" Foreground="#EC4899"/>
-                                    <TextBlock x:Name="TxtBudCpuSub" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,2,0,6"/>
-                                    <ProgressBar x:Name="BarBudCpu" Style="{StaticResource BudgetBar}" Foreground="#FBBF24" Height="8" Minimum="0" Maximum="100"/>
-                                    <Grid Margin="0,12,0,0">
-                                        <StackPanel>
-                                            <TextBlock x:Name="TxtBudAssist" Text="ลดคอขวด CPU" FontSize="13" FontWeight="SemiBold" Foreground="#FFF7ED"/>
-                                            <TextBlock x:Name="TxtBudAssistNote" Text="ช่วยให้ลื่นขึ้นตอน CPU ตัน (cpu_assist)" FontSize="11" Foreground="#C4B5D6" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                        <CheckBox x:Name="TogCpuAssist" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="118">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <TextBlock Text="&#xEEA0;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="การใช้งาน RAM" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock x:Name="TxtBudRam" Text="-" FontSize="28" FontWeight="Bold" Foreground="#EC4899" Margin="0,10,0,0"/>
-                                    <TextBlock x:Name="TxtBudRamSub" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,2,0,6"/>
-                                    <ProgressBar x:Name="BarBudRam" Style="{StaticResource BudgetBar}" Foreground="#F43F5E" Height="8" Minimum="0" Maximum="100"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" MinHeight="118">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="การใช้งาน VRAM" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock x:Name="TxtBudVram" Text="-" FontSize="28" FontWeight="Bold" Foreground="#EC4899" Margin="0,10,0,0"/>
-                                    <TextBlock x:Name="TxtBudVramSub" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,2,0,6"/>
-                                    <ProgressBar x:Name="BarBudVram" Style="{StaticResource BudgetBar}" Foreground="#C084FC" Height="8" Minimum="0" Maximum="100"/>
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
-                        <TextBlock x:Name="TxtBudgetNote" Text="" FontSize="12" Foreground="#C4B5D6" Margin="2,10,0,0" TextWrapping="Wrap"/>
-                        <!-- P2: budget model estimate (recalculates when a setting changes) -->
-                        <Border x:Name="BudgetPlanCard" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
+                        <TextBlock x:Name="TxtBudgetTitle" Text="ประสิทธิภาพ" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
+                        <TextBlock x:Name="TxtBudgetLive" Text="ประมาณการจากการตั้งค่าปัจจุบัน — คิดจากสเปคเครื่องนี้ (ไม่ใช่ค่าที่ใช้อยู่จริง)" FontSize="12.5" Foreground="#C4B5D6" Margin="0,3,0,10" TextWrapping="Wrap"/>
+                        <!-- PRIMARY: estimate for the current settings (what-if, recalculates on every change) -->
+                        <Border x:Name="BudgetPlanCard" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12">
                             <StackPanel>
-                                <TextBlock x:Name="TxtPlanTitle" Text="งบประมาณการใช้งาน (ประเมิน)" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED"/>
-                                <TextBlock x:Name="TxtPlanProfile" Text="" FontSize="12" Foreground="#C4B5D6" Margin="0,2,0,8" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPlanVram" Text="VRAM: -" FontSize="13" Foreground="#FFF7ED" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPlanRam" Text="RAM: -" FontSize="13" Foreground="#FFF7ED" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPlanCpu" Text="CPU: -" FontSize="13" Foreground="#FFF7ED" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPlanStatus" Text="" FontSize="14" FontWeight="SemiBold" Foreground="#FBBF24" Margin="0,8,0,0" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPlanAdvice" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="TxtPlanMinReq" Text="" FontSize="12" Foreground="#C4B5D6" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#FBBF24" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock x:Name="TxtPlanTitle" Text="ประมาณการจากการตั้งค่าปัจจุบัน" FontSize="16" FontWeight="Bold" Foreground="#FFF7ED"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtPlanStatus" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="#10B981" HorizontalAlignment="Right" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </Grid>
+                                <UniformGrid Columns="3" Margin="0,10,0,0">
+                                    <Border Background="#A00F081A" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,10,0">
+                                        <StackPanel>
+                                            <TextBlock Text="VRAM (ประมาณการ)" FontSize="12.5" FontWeight="SemiBold" Foreground="#C4B5D6"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <TextBlock x:Name="TxtPlanVramBig" Text="-" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
+                                                <TextBlock x:Name="TxtPlanVramPct" Text="" FontSize="13" FontWeight="SemiBold" Foreground="#C4B5D6" VerticalAlignment="Bottom" Margin="8,0,0,4"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtPlanVram" Text="คาดว่าจะใช้ - / เพดาน - / เหลือ - (± -)" FontSize="11.5" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                            <ProgressBar x:Name="BarPlanVram" Style="{StaticResource BudgetBar}" Foreground="#C084FC" Height="8" Minimum="0" Maximum="100"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#A00F081A" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,10,0">
+                                        <StackPanel>
+                                            <TextBlock Text="RAM (ประมาณการ)" FontSize="12.5" FontWeight="SemiBold" Foreground="#C4B5D6"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <TextBlock x:Name="TxtPlanRamBig" Text="-" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
+                                                <TextBlock x:Name="TxtPlanRamPct" Text="" FontSize="13" FontWeight="SemiBold" Foreground="#C4B5D6" VerticalAlignment="Bottom" Margin="8,0,0,4"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtPlanRam" Text="คาดว่าจะใช้ - / เพดาน - / เหลือ - (± -)" FontSize="11.5" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                            <ProgressBar x:Name="BarPlanRam" Style="{StaticResource BudgetBar}" Foreground="#F43F5E" Height="8" Minimum="0" Maximum="100"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Background="#A00F081A" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                                        <StackPanel>
+                                            <TextBlock Text="CPU (ประมาณการ)" FontSize="12.5" FontWeight="SemiBold" Foreground="#C4B5D6"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                <TextBlock x:Name="TxtPlanCpuBig" Text="-" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
+                                                <TextBlock x:Name="TxtPlanCpuPct" Text="" FontSize="13" FontWeight="SemiBold" Foreground="#C4B5D6" VerticalAlignment="Bottom" Margin="8,0,0,4"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="TxtPlanCpu" Text="คาดว่าจะใช้ - / เพดาน - / เหลือ - (± -)" FontSize="11.5" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,2,0,6"/>
+                                            <ProgressBar x:Name="BarPlanCpu" Style="{StaticResource BudgetBar}" Foreground="#FBBF24" Height="8" Minimum="0" Maximum="100"/>
+                                        </StackPanel>
+                                    </Border>
+                                </UniformGrid>
+                                <TextBlock x:Name="TxtPlanAdvice" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanProfile" Text="" FontSize="12" Foreground="#FFF7ED" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanDeltas" Text="" FontSize="12" Foreground="#C4B5D6" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanMinReq" Text="" FontSize="11.5" Foreground="#C4B5D6" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <!-- What-if preview: does not change saved settings until you apply them on the cards / Pro Mode -->
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="What-if (ดูผลก่อน ไม่บันทึก):" FontSize="12" Foreground="#FBBF24" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="WhatIfResolution" Foreground="#1A1026" Background="#F3F0F7" Width="126" Height="28" FontSize="11.5" BorderBrush="#3D2460" VerticalAlignment="Center" ToolTip="ความละเอียด output (what-if)"/>
+                                    <ComboBox x:Name="WhatIfScale" Foreground="#1A1026" Background="#F3F0F7" Width="112" Height="28" FontSize="11.5" BorderBrush="#3D2460" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="resolution scale % (what-if)"/>
+                                    <ComboBox x:Name="WhatIfFps" Foreground="#1A1026" Background="#F3F0F7" Width="96" Height="28" FontSize="11.5" BorderBrush="#3D2460" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="fps cap (what-if)"/>
+                                    <ComboBox x:Name="WhatIfAssist" Foreground="#1A1026" Background="#F3F0F7" Width="136" Height="28" FontSize="11.5" BorderBrush="#3D2460" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="cpu_assist (what-if)"/>
+                                    <Button x:Name="BtnWhatIfClear" Style="{StaticResource SmallBtn}" Height="28" Padding="10,0" Margin="6,0,0,0" FontSize="11.5" Content="ล้าง What-if"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtPlanWhatIfNote" Text="" FontSize="11.5" Foreground="#FBBF24" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <Button x:Name="BtnBudgetReset" Style="{StaticResource SmallBtn}" Height="34" Padding="14,0" Content="Reset ค่าประสิทธิภาพ"/>
                                     <Button x:Name="BtnCalibrate" Style="{StaticResource SmallBtn}" Height="34" Padding="14,0" Margin="8,0,0,0" Content="Calibrate จากผล benchmark"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+                        <!-- Preset cards = the controls that drive the estimate above -->
+                        <StackPanel x:Name="ExpSection" Margin="0,14,0,10">
+                            <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="16" FontWeight="Bold" Foreground="#FFF7ED" Margin="4,0,0,9" Visibility="Collapsed"/>
+                            <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
+                            <TextBlock x:Name="TxtExpLine1" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="4,10,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtExpLine2" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="4,3,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtExpNote" Text="" FontSize="12.5" Foreground="#EC4899" Margin="4,6,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtPrewarm" Text="" FontSize="12" Foreground="#C4B5D6" Margin="4,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <!-- SECONDARY: live machine status (actual readings right now) -->
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                            <Ellipse Width="8" Height="8" Fill="#10B981" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="TxtLiveTitle" Text="สถานะเครื่องตอนนี้ (ของจริง) — ไม่ใช่ประมาณการ" FontSize="13" FontWeight="SemiBold" Foreground="#C4B5D6"/>
+                        </StackPanel>
+                        <UniformGrid Columns="3">
+                            <Border Background="#B0100B1E" BorderBrush="#2E1D49" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,10,0" MinHeight="78">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="CPU ตอนนี้" FontSize="12" FontWeight="SemiBold" Foreground="#C4B5D6" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtBudCpu" Text="-" FontSize="19" FontWeight="Bold" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="8,0,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBudCpuSub" Text="" FontSize="11" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,1,0,4"/>
+                                    <ProgressBar x:Name="BarBudCpu" Style="{StaticResource BudgetBar}" Foreground="#FBBF24" Height="6" Minimum="0" Maximum="100"/>
+                                    <Grid Margin="0,6,0,0">
+                                        <TextBlock x:Name="TxtBudAssist" Text="ช่วย CPU (cpu_assist)" FontSize="11.5" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
+                                        <CheckBox x:Name="TogCpuAssist" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#B0100B1E" BorderBrush="#2E1D49" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,10,0" MinHeight="78">
+                                <StackPanel>
+                                    <TextBlock Text="RAM ตอนนี้" FontSize="12" FontWeight="SemiBold" Foreground="#C4B5D6"/>
+                                    <TextBlock x:Name="TxtBudRam" Text="-" FontSize="19" FontWeight="Bold" Foreground="#FFF7ED" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="TxtBudRamSub" Text="" FontSize="11" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,1,0,4"/>
+                                    <ProgressBar x:Name="BarBudRam" Style="{StaticResource BudgetBar}" Foreground="#F43F5E" Height="6" Minimum="0" Maximum="100"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#B0100B1E" BorderBrush="#2E1D49" BorderThickness="1" CornerRadius="10" Padding="12,8" MinHeight="78">
+                                <StackPanel>
+                                    <TextBlock Text="VRAM ตอนนี้" FontSize="12" FontWeight="SemiBold" Foreground="#C4B5D6"/>
+                                    <TextBlock x:Name="TxtBudVram" Text="-" FontSize="19" FontWeight="Bold" Foreground="#FFF7ED" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="TxtBudVramSub" Text="" FontSize="11" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,1,0,4"/>
+                                    <ProgressBar x:Name="BarBudVram" Style="{StaticResource BudgetBar}" Foreground="#C084FC" Height="6" Minimum="0" Maximum="100"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <TextBlock x:Name="TxtBudgetNote" Text="" FontSize="11" Foreground="#8E7FA8" Margin="2,8,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -1874,6 +1914,8 @@ function Show-WpfLauncher($cfg, $gpu) {
         }
         # Keep the Performance tab estimate in sync with every change that refreshes the main window
         # (experience cards, CPU assist, Advanced window, language switch, ini restore...).
+        # A saved change replaces any what-if preview.
+        if ($script:LnwDashState -and $script:LnwDashState.ClearWhatIf) { try { & $script:LnwDashState.ClearWhatIf } catch { } }
         if ($script:LnwDashState -and $script:LnwDashState.UpdatePlan) { try { & $script:LnwDashState.UpdatePlan @{} } catch { } }
     }
 

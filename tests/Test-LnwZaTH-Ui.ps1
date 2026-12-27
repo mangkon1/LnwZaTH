@@ -1,4 +1,4 @@
-<#
+﻿<#
   UI integrity tests: XAML well-formed, names, FindName targets, CornerRadius placement,
   dashboard wiring, and budget text units. Runs on pwsh / Windows PowerShell.
     pwsh -NoProfile -File tests\Test-LnwZaTH-Ui.ps1
@@ -41,9 +41,20 @@ $missing = @($calls | Sort-Object -Unique | Where-Object { -not $allNames.Contai
 Assert-True ($missing.Count -eq 0) ('every FindName target exists ' + ($missing -join ','))
 $badRadius = @([regex]::Matches($xamlText, '<(Button|TextBox|Grid|ComboBox|CheckBox|ListBox|StackPanel|DockPanel|ScrollViewer)\b[^>]*\bCornerRadius\s*='))
 Assert-True ($badRadius.Count -eq 0) 'no CornerRadius on controls that do not support it'
-foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon', 'TxtPacingNote', 'TxtPerfChecklist', 'BtnPerfReset', 'BtnRecheck', 'TxtPlanProfile', 'TxtPlanVram', 'TxtPlanRam', 'TxtPlanCpu', 'TxtPlanStatus', 'TxtPlanAdvice', 'BtnBudgetReset', 'BtnCalibrate', 'GuidePanel', 'BtnExportDiag', 'BtnMinReq', 'BtnSysChecklistNow', 'TxtSafeReason', 'TxtGuideNote', 'TxtHomePlanSummary', 'BudgetPlanCard', 'TxtBudgetNote')) {
+foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon', 'TxtPacingNote', 'TxtPerfChecklist', 'BtnPerfReset', 'BtnRecheck', 'TxtPlanProfile', 'TxtPlanVram', 'TxtPlanVramBig', 'TxtPlanVramPct', 'BarPlanVram', 'TxtPlanRam', 'TxtPlanRamBig', 'TxtPlanRamPct', 'BarPlanRam', 'TxtPlanCpu', 'TxtPlanCpuBig', 'TxtPlanCpuPct', 'BarPlanCpu', 'TxtPlanDeltas', 'TxtPlanStatus', 'TxtPlanAdvice', 'BtnBudgetReset', 'BtnCalibrate', 'WhatIfResolution', 'WhatIfScale', 'WhatIfFps', 'WhatIfAssist', 'BtnWhatIfClear', 'TxtPlanWhatIfNote', 'TxtLiveTitle', 'TxtBudgetLive', 'GuidePanel', 'BtnExportDiag', 'BtnMinReq', 'BtnSysChecklistNow', 'TxtSafeReason', 'TxtGuideNote', 'TxtHomePlanSummary', 'BudgetPlanCard', 'TxtBudgetNote')) {
     Assert-True ($allNames.ContainsKey($need)) ("element " + $need)
 }
+# Estimate first, live status demoted below it, with clearly separated labels.
+$iPlan = $ui.IndexOf('x:Name="BudgetPlanCard"'); $iExp = $ui.IndexOf('x:Name="ExpSection"'); $iLiveTitle = $ui.IndexOf('x:Name="TxtLiveTitle"'); $iLiveCards = $ui.IndexOf('x:Name="TxtBudCpu"'); $iTitle = $ui.IndexOf('x:Name="TxtBudgetTitle"')
+Assert-True ($iTitle -gt 0 -and $iTitle -lt $iPlan) 'performance tab title comes before the estimate card'
+Assert-True ($iPlan -gt 0 -and $iPlan -lt $iExp) 'estimate card is above the experience cards'
+Assert-True ($iExp -lt $iLiveTitle -and $iLiveTitle -lt $iLiveCards) 'live status section is below the estimate and the experience cards'
+Assert-True ($iPlan -lt $iLiveCards) 'estimate card comes before the live status cards'
+Assert-True ($ui -match 'ประมาณการจากการตั้งค่าปัจจุบัน') 'estimate section label exists'
+Assert-True ($ui -match 'สถานะเครื่องตอนนี้ \(ของจริง\)') 'live status label says it is the real current state'
+Assert-True ($ui -match 'ไม่ใช่ประมาณการ') 'live status label says it is not the estimate'
+Assert-True ($ui -match 'คาดว่าจะใช้ .*เพดาน .*เหลือ') 'estimate cards show used / cap / left'
+Assert-True ($ui -match 'MinHeight="78"') 'live status cards are compact'
 Assert-True ($ui -match 'Initialize-LnwDash') 'dashboard is initialised from Show-WpfLauncher'
 Assert-True (([IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH.ps1'))) -match 'LnwZaTH-Ui-Dash\.ps1') 'dashboard file is loaded'
 # Crash guard toggle must not be labelled as the INI backup anymore.
@@ -75,10 +86,21 @@ $dgpuBlock = [regex]::Match($dash, '(?s)\$dgpuSw\.Add_Click\(\{.*?\}\.GetNewClos
 Assert-True ($dgpuBlock -match '& \$updatePlan') 'dGPU switch recalculates the estimate'
 Assert-True ($dash -match 'TxtHomePlanSummary') 'home page shows the plan summary'
 Assert-True ($dash -match 'FactorsText') 'estimate factors are shown in the UI'
+Assert-True ($dash -match 'DeltasText') 'estimate deltas vs the model base are shown in the UI'
+Assert-True ($dash -match 'TxtPlanVramBig' -and $dash -match 'TxtPlanRamBig' -and $dash -match 'TxtPlanCpuBig') 'estimate cards show the used / cap big numbers'
+Assert-True ($dash -match 'TxtPlanVramPct' -and $dash -match 'BarPlanVram' -and $dash -match 'BarPlanRam' -and $dash -match 'BarPlanCpu') 'estimate cards have percent and bars'
 Assert-True ($dash -match 'TxtPlanVram' -and $dash -match 'TxtPlanRam' -and $dash -match 'TxtPlanCpu' -and $dash -match 'TxtPlanStatus' -and $dash -match 'TxtPlanAdvice') 'budget card fields are all updated'
+Assert-True ($dash -match 'TxtPlanDeltas' -and $dash -match 'TxtPlanProfile') 'profile and delta lines are updated'
+Assert-True ($dash -match '\$S\.WhatIf' -and $dash -match 'WhatIfResolution' -and $dash -match 'WhatIfScale' -and $dash -match 'WhatIfFps' -and $dash -match 'WhatIfAssist') 'what-if selectors drive the estimate'
+$whatIfBlock = [regex]::Match($dash, '(?s)\$setWhatIf = \{.*?\}\.GetNewClosure\(\)').Value
+Assert-True ($whatIfBlock -match '\$S\.WhatIf' -and $whatIfBlock -match '& \$updatePlan') 'what-if updates the preview immediately'
+Assert-True ($dash -match 'What-if เปิดอยู่') 'active what-if is labelled as not saved'
+$homeIdx = $dash.IndexOf("TxtHomePlanSummary")
+$homeSlice = if ($homeIdx -ge 0) { $dash.Substring($homeIdx, [math]::Min(1400, $dash.Length - $homeIdx)) } else { '' }
+Assert-True ($homeSlice -match 'VramEstMB' -and $homeSlice -match 'VramCapMB' -and $homeSlice -match 'CpuPct' -and $homeSlice -match 'StatusText') 'home summary uses the same estimate values'
 Assert-True ($ui -match 'LnwDashState\.UpdatePlan') 'refreshMain (experience cards, Advanced, language) recalculates the estimate'
+Assert-True ($ui -match 'LnwDashState\.ClearWhatIf') 'a saved change clears the what-if preview'
 Assert-True ($ui -match 'TxtHomePlanSummary') 'home summary element exists in the XAML'
-Assert-True ($ui -match 'MinHeight="118"') 'live status cards are compact so the budget card fits on screen'
 Assert-True ($dash -match 'LastError') 'live reader errors are surfaced instead of a silent "-"'
 Assert-True ($dash -match 'Restore-LnwPerfChanges -OnlyGameExit') 'game DVR toggle-off restores pending changes'
 Assert-True ($dash -match 'Get-LnwPerfChecklistLines') 'Pro Mode shows the read-only checklist'

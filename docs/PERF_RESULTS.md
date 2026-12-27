@@ -112,11 +112,11 @@ Windows build, ไดรเวอร์ GPU, CPU/GPU/RAM, refresh rate, power pl
 |---|---|
 | Parse ทุกไฟล์ `.ps1` ที่เพิ่ม/แก้ | ผ่าน 0 error |
 | `tests/Test-LnwZaTH-Perf.ps1` | ผ่าน 54/54 |
-| `tests/Test-LnwZaTH-Ui.ps1` | ผ่าน 111/111 |
+| `tests/Test-LnwZaTH-Ui.ps1` | ผ่าน 146/146 |
 | `tests/Test-LnwZaTH-Updater.ps1` | ผ่าน 85/85 |
-| `tests/Test-LnwZaTH-P2P5.ps1` | ผ่าน 79/79 (รวม recalc ตาม toggle/slider/preset) |
+| `tests/Test-LnwZaTH-P2P5.ps1` | ผ่าน 86/86 (รวม recalc/deltas ตาม toggle/slider/preset) |
 | `tests/Test-LnwZaTH-Live.ps1` | ผ่าน 32/32 (mock parsing + live snapshot + background runspace + log redaction) |
-| `tests/Test-LnwZaTH-Ps5Preset.ps1` | ผ่าน 56/56 (experience mapping, fps plan/pacing, native DLAA ceiling, mode writes vs settings catalog, budget recalc, lang/docs) |
+| `tests/Test-LnwZaTH-Ps5Preset.ps1` | ผ่าน 60/60 (experience mapping, fps plan/pacing, native DLAA ceiling, mode writes vs settings catalog, budget recalc/deltas, lang/docs) |
 | `-PerfStatus` (เครื่อง Mangkon, `-NoAutoUpdate`) | ทำงาน; ค่าเริ่มต้นทั้งหมด, `owner=reflex (overlap: reflex + vsync)` จากค่าผู้ใช้เดิม, ReBAR unknown, HAGS on |
 | `-PerfBudget` / `-ExportSettings` / `-ImportSettings` / `-ExportDiagnostics` / `-SysChecklist` | ทำงาน (ตรวจในเทสต์/CLI) — ดู manual checklist ด้านล่างสำหรับของที่ต้องรันกับเครื่องจริง |
 | ตัวแปรชนกันเพราะตัวพิมพ์ | ไม่มีคู่ใหม่ที่ทำให้ parse/รันพัง (พบ `$home` ชน `$HOME` ระหว่างพัฒนาและแก้เป็น `$userHome` แล้ว) |
@@ -192,3 +192,14 @@ tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
 - **ไม่ต้องใช้ overlay/data.rpf และไม่ได้แตะไฟล์เกม**; overlay manifest template ใน mapping ตั้ง `enabled_by_default=false`
 - ยังไม่ได้ทดสอบ A/B/ภาพจริงในเกม — ต้องทดสอบ manual (ข้อ 9 + `docs/PS5_FIDELITY_PRESET.md`)
 - ข้อควรระวัง: เอนจิน docs แนะนำ Series S สำหรับการ์ด 12 GB (มี 2 รายงานที่ใช้ Series X บน RTX 4070 ได้) — ถ้า VRAM ตึงให้เปลี่ยนการ์ดเป็นสมดุล/สวยสุด หรือลด resolution/upscaler_mode
+
+## 7.2 ปรับ layout แท็บ "ประสิทธิภาพ": ประมาณการเป็นพระเอก, live status เป็นรอง (27 ธ.ค. 2026)
+
+- ลำดับใหม่ในแท็บประสิทธิภาพ: ชื่อแท็บ → **การ์ดประมาณการ 3 ใบ (VRAM / RAM / CPU)** → การ์ด experience (ตัวควบคุม) → **"สถานะเครื่องตอนนี้ (ของจริง) — ไม่ใช่ประมาณการ"** (การ์ดเล็กลง, ด้านล่างสุด)
+- การ์ดประมาณการแต่ละใบแสดง: คาดว่าจะใช้ X / เพดาน Y / เหลือ Z / ช่วง ± (LO–HI) + % + แถบ + สถานะรวม พอดี/ใกล้เต็ม/เกิน + คำแนะนำ
+- บรรทัด "ประเมินจาก:" แสดง experience, preset, resolution, scale/upscaler, fps, frame_gen, cpu_assist, Pro Mode (factors)
+- บรรทัด "ผลต่างจากค่าฐานของโมเดล:" แสดง delta ต่อทรัพยากรของทุกปัจจัย เช่น `fps 30: -8 CPU`, `cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`, `ps5-fidelity (...): +684 MB VRAM +200 MB RAM +2 CPU`, `DLAA/native (scale 100%)`, `texture low: -1.46 GB VRAM ...` (`Get-LnwBudgetEstimate().Deltas/DeltasText`)
+- **What-if** (ไม่บันทึก): ComboBox resolution / resolution scale / fps cap / cpu_assist ในหน้าการ์ดประมาณการ เปลี่ยนแล้วตัวเลข/แถบ/สถานะ/ผลต่างขยับทันที; ปุ่ม "ล้าง What-if" และการเปลี่ยนค่าจริง (experience card / Pro Mode / Advanced) จะล้าง what-if
+- หน้าหลัก `TxtHomePlanSummary` ใช้ค่า estimate ชุดเดียวกัน (VRAM/RAM/CPU/สถานะ)
+- เทสต์: Ui 146/146 (ลำดับ element, label แยกประมาณการ/ของจริง, what-if, home summary ใช้ estimate), P2P5 86/86 (deltas, caps ตามสเปคเครื่อง 12 GB VRAM / 32 GB RAM / 80 CPU แต้ม), Ps5Preset 60/60, Live 32/32, Perf 54/54, Updater 85/85; parse 0 error
+- GUI smoke 10 วิ (UI Automation คลิกแท็บประสิทธิภาพ + อ่านค่า + screenshot): `TxtPlanVramBig=3.78 / 8.8 GB (43%)`, `TxtPlanRamBig=5.7 / 29.5 GB (19%)`, `TxtPlanCpuBig=38.7 / 80 (48%)`, สถานะ "พอดี (ใช้สูงสุด 48% ของเพดาน)", บรรทัดประเมินจาก = `experience=quality preset=rtx4070-12-quality (scale 67%) resolution=1080p cpu_assist=on fps=60 frame_gen=auto`, deltas = `scale 67%: -1.99 GB VRAM -396 MB RAM -7.3 CPU • frame_gen auto: +200 MB VRAM +1 CPU • cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`; live card ด้านล่างแสดง `TxtBudCpu=1–13%`, VRAM `1.0 / 12.0 GB`; launcher-error ไม่โต; screenshot เก็บที่ `D:\LnwZaTH\logs\ui-smoke\performance-tab-*.png` (ไม่ commit)

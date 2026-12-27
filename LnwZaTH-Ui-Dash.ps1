@@ -161,28 +161,60 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
     & $showPage 'home'
     $S.ShowPage = $showPage
 
-    # ---------------- budget estimate (P2, pure calculation; instant when a setting changes)
+    # ---------------- ESTIMATE for the current settings (primary): what-if + instant recalc
+    $S.WhatIf = @{}
     $updatePlan = {
         param($overrides = @{})
         try {
-            $be = Get-LnwBudgetEstimate $cfg $gpu $cpuInfo $overrides
+            $ov = @{}
+            if ($S.WhatIf) { foreach ($wk in @($S.WhatIf.Keys)) { $ov[$wk] = $S.WhatIf[$wk] } }
+            if ($overrides) { foreach ($ok in @($overrides.Keys)) { $ov[$ok] = $overrides[$ok] } }
+            $be = Get-LnwBudgetEstimate $cfg $gpu $cpuInfo $ov
             $S.LastPlan = $be
-            $leftGb = { param($mb) [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.0}', $mb / 1024.0) }
-            $win.FindName('TxtPlanProfile').Text = ($be.ProfileText + "`n" + $be.FactorsText)
-            $vLeftTxt = if ($be.VramLeftMB -ge 0) { 'เหลือ ' + (& $leftGb $be.VramLeftMB) + ' GB' } else { 'เกิน ' + (& $leftGb ([math]::Abs($be.VramLeftMB))) + ' GB' }
-            $rLeftTxt = if ($be.RamLeftMB -ge 0) { 'เหลือ ' + (& $leftGb $be.RamLeftMB) + ' GB' } else { 'เกิน ' + (& $leftGb ([math]::Abs($be.RamLeftMB))) + ' GB' }
-            $cLeftTxt = if ($be.CpuLeft -ge 0) { 'เหลือ ' + [string]$be.CpuLeft + ' แต้ม' } else { 'เกิน ' + [string][math]::Abs($be.CpuLeft) + ' แต้ม' }
-            $win.FindName('TxtPlanVram').Text = ('VRAM: ' + $be.VramText + '  (' + $vLeftTxt + ')')
-            $win.FindName('TxtPlanRam').Text = ('RAM: ' + $be.RamText + '  (' + $rLeftTxt + ')')
-            $win.FindName('TxtPlanCpu').Text = ('CPU: ' + $be.CpuText + '  (' + $cLeftTxt + ', ภาระโดยประมาณ)')
+            $inv = [Globalization.CultureInfo]::InvariantCulture
+            $fmtGb1 = { param($mb) [string]::Format($inv, '{0:0.0}', $mb / 1024.0) }
+            $fmtGb2 = { param($mb) [string]::Format($inv, '{0:0.00}', $mb / 1024.0) }
             $col = if ($be.Status -eq 'ok') { '#10B981' } elseif ($be.Status -eq 'low') { '#FBBF24' } else { '#F43F5E' }
+            $barCol = { param($pct) if ($pct -gt 90) { '#F43F5E' } elseif ($pct -gt 75) { '#FBBF24' } else { '#10B981' } }
+            $vLeftTxt = if ($be.VramLeftMB -ge 0) { 'เหลือ ' + (& $fmtGb1 $be.VramLeftMB) + ' GB' } else { 'เกินเพดาน ' + (& $fmtGb1 ([math]::Abs($be.VramLeftMB))) + ' GB' }
+            $rLeftTxt = if ($be.RamLeftMB -ge 0) { 'เหลือ ' + (& $fmtGb1 $be.RamLeftMB) + ' GB' } else { 'เกินเพดาน ' + (& $fmtGb1 ([math]::Abs($be.RamLeftMB))) + ' GB' }
+            $cLeftTxt = if ($be.CpuLeft -ge 0) { 'เหลือ ' + [string]$be.CpuLeft + ' แต้ม' } else { 'เกินเพดาน ' + [string][math]::Abs($be.CpuLeft) + ' แต้ม' }
+            # VRAM card
+            $win.FindName('TxtPlanVramBig').Text = $(if ($be.VramCapMB -gt 0) { '{0} / {1} GB' -f (& $fmtGb2 $be.VramEstMB), (& $fmtGb1 $be.VramCapMB) } else { (& $fmtGb2 $be.VramEstMB) + ' GB' })
+            $win.FindName('TxtPlanVramPct').Text = ('{0}%' -f $be.VramPct)
+            $vHalf = [math]::Round(($be.VramHiMB - $be.VramLoMB) / 2.0 / 1024.0, 2)
+            $win.FindName('TxtPlanVram').Text = ('คาดว่าจะใช้ {0} GB / เพดาน {1} GB / {2}  (±{3} GB: {4}–{5} GB)' -f (& $fmtGb2 $be.VramEstMB), (& $fmtGb1 $be.VramCapMB), $vLeftTxt, (& $fmtGb2 ([double]$vHalf * 1024.0)), (& $fmtGb1 $be.VramLoMB), (& $fmtGb1 $be.VramHiMB))
+            $win.FindName('BarPlanVram').Value = [math]::Min(100.0, [math]::Max(0.0, [double]$be.VramPct))
+            $win.FindName('BarPlanVram').Foreground = New-WpfBrush (& $barCol ([double]$be.VramPct))
+            # RAM card
+            $win.FindName('TxtPlanRamBig').Text = $(if ($be.RamCapMB -gt 0) { '{0} / {1} GB' -f (& $fmtGb1 $be.RamEstMB), (& $fmtGb1 $be.RamCapMB) } else { (& $fmtGb1 $be.RamEstMB) + ' GB' })
+            $win.FindName('TxtPlanRamPct').Text = ('{0}%' -f $be.RamPct)
+            $rHalf = [math]::Round(($be.RamHiMB - $be.RamLoMB) / 2.0 / 1024.0, 2)
+            $win.FindName('TxtPlanRam').Text = ('คาดว่าจะใช้ {0} GB / เพดาน {1} GB / {2}  (±{3} GB: {4}–{5} GB)' -f (& $fmtGb1 $be.RamEstMB), (& $fmtGb1 $be.RamCapMB), $rLeftTxt, (& $fmtGb2 ([double]$rHalf * 1024.0)), (& $fmtGb1 $be.RamLoMB), (& $fmtGb1 $be.RamHiMB))
+            $win.FindName('BarPlanRam').Value = [math]::Min(100.0, [math]::Max(0.0, [double]$be.RamPct))
+            $win.FindName('BarPlanRam').Foreground = New-WpfBrush (& $barCol ([double]$be.RamPct))
+            # CPU card
+            $win.FindName('TxtPlanCpuBig').Text = ('{0} / {1}' -f [math]::Round([double]$be.CpuEst, 1), [math]::Round([double]$be.CpuCap, 1))
+            $win.FindName('TxtPlanCpuPct').Text = ('{0}%' -f $be.CpuPct)
+            $cHalf = [math]::Round(($be.CpuHi - $be.CpuLo) / 2.0, 1)
+            $win.FindName('TxtPlanCpu').Text = ('คาดว่าจะใช้ {0} / เพดาน {1} แต้ม / {2}  (±{3}: {4}–{5} แต้ม, ภาระ CPU โดยประมาณ)' -f [math]::Round([double]$be.CpuEst, 1), [math]::Round([double]$be.CpuCap, 1), $cLeftTxt, $cHalf, [math]::Round([double]$be.CpuLo, 1), [math]::Round([double]$be.CpuHi, 1))
+            $win.FindName('BarPlanCpu').Value = [math]::Min(100.0, [math]::Max(0.0, [double]$be.CpuPct))
+            $win.FindName('BarPlanCpu').Foreground = New-WpfBrush (& $barCol ([double]$be.CpuPct))
             $st = $win.FindName('TxtPlanStatus')
-            $st.Text = ('สถานะ: ' + $be.StatusText + ' (' + $be.Status + ', ใช้สูงสุด ' + [string]$be.WorstPct + '%)' + $(if ($be.Calibrated) { ' • calibrated' } else { ' • ยังไม่ calibrate' }))
+            $st.Text = ('สถานะ: ' + $be.StatusText + ' (ใช้สูงสุด ' + [string]$be.WorstPct + '% ของเพดาน' + $(if ($be.Calibrated) { ' • calibrated' } else { ' • ยังไม่ calibrate' }) + ')')
             $st.Foreground = New-WpfBrush $col
             $win.FindName('TxtPlanAdvice').Text = ('คำแนะนำ: ' + ($be.Recommendations -join ' | '))
+            $win.FindName('TxtPlanProfile').Text = ('ประเมินจาก: ' + $be.FactorsText)
+            $win.FindName('TxtPlanDeltas').Text = ('ผลต่างจากค่าฐานของโมเดล: ' + $(if ($be.DeltasText) { $be.DeltasText } else { 'ไม่มีการเปลี่ยนแปลง' }))
+            $wiNote = ''
+            if ($S.WhatIf -and @($S.WhatIf.Keys).Count -gt 0) {
+                $wiParts = @(); foreach ($wk in @($S.WhatIf.Keys | Sort-Object)) { $wiParts += ($wk + '=' + [string]$S.WhatIf[$wk]) }
+                $wiNote = 'What-if เปิดอยู่ (ยังไม่บันทึก): ' + ($wiParts -join ', ') + ' — กด "ล้าง What-if" เพื่อกลับไปใช้ค่าที่บันทึก'
+            }
+            $win.FindName('TxtPlanWhatIfNote').Text = $wiNote
             $homeSum = $win.FindName('TxtHomePlanSummary')
             if ($homeSum) {
-                $homeSum.Text = ('ประมาณการตามการตั้งค่า: VRAM ' + $be.VramText + ' • RAM ' + $be.RamText + ' • CPU ' + $be.CpuText + ' • สถานะ: ' + $be.StatusText)
+                $homeSum.Text = ('ประมาณการ (สเปคเครื่องนี้): VRAM {0} GB / {1} GB ({2}%) • RAM {3} GB / {4} GB • CPU {5}% • สถานะ: {6}' -f (& $fmtGb2 $be.VramEstMB), (& $fmtGb1 $be.VramCapMB), $be.VramPct, (& $fmtGb1 $be.RamEstMB), (& $fmtGb1 $be.RamCapMB), $be.CpuPct, $be.StatusText)
                 $homeSum.Foreground = New-WpfBrush $col
             }
         } catch {
@@ -190,6 +222,35 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         }
     }.GetNewClosure()
     $S.UpdatePlan = $updatePlan
+
+    # What-if selectors (preview only; nothing is saved to the ini)
+    $wiRes = $win.FindName('WhatIfResolution'); foreach ($x in @('resolution: ตามค่า', '1080p', '1440p', '4k')) { [void]$wiRes.Items.Add($x) }; $wiRes.SelectedIndex = 0
+    $wiScale = $win.FindName('WhatIfScale'); foreach ($x in @('scale: ตามค่า', '100%', '77%', '67%', '58%', '50%')) { [void]$wiScale.Items.Add($x) }; $wiScale.SelectedIndex = 0
+    $wiFps = $win.FindName('WhatIfFps'); foreach ($x in @('fps: ตามค่า', '30', '45', '60', '90', '120')) { [void]$wiFps.Items.Add($x) }; $wiFps.SelectedIndex = 0
+    $wiAssist = $win.FindName('WhatIfAssist'); foreach ($x in @('cpu_assist: ตามค่า', 'เปิด on', 'ปิด off')) { [void]$wiAssist.Items.Add($x) }; $wiAssist.SelectedIndex = 0
+    $setWhatIf = {
+        param([string]$key, $combo, [string[]]$values)
+        if ($S.Sync) { return }
+        $idx = [int]$combo.SelectedIndex
+        if ($idx -le 0) { $S.WhatIf.Remove($key) }
+        else { $S.WhatIf[$key] = [string]$values[$idx - 1] }
+        & $updatePlan @{}
+    }.GetNewClosure()
+    $wiRes.Add_SelectionChanged({ & $setWhatIf 'resolution' $wiRes @('1080p', '1440p', '4k') }.GetNewClosure())
+    $wiScale.Add_SelectionChanged({ & $setWhatIf 'resolution_scale' $wiScale @('100', '77', '67', '58', '50') }.GetNewClosure())
+    $wiFps.Add_SelectionChanged({ & $setWhatIf 'fps_cap' $wiFps @('30', '45', '60', '90', '120') }.GetNewClosure())
+    $wiAssist.Add_SelectionChanged({ & $setWhatIf 'cpu_assist' $wiAssist @('on', 'off') }.GetNewClosure())
+    $S.ClearWhatIf = {
+        if (@($S.WhatIf.Keys).Count -eq 0) { return }
+        $S.WhatIf = @{}
+        $S.Sync = $true
+        try { $wiRes.SelectedIndex = 0; $wiScale.SelectedIndex = 0; $wiFps.SelectedIndex = 0; $wiAssist.SelectedIndex = 0 } finally { $S.Sync = $false }
+    }.GetNewClosure()
+    $win.FindName('BtnWhatIfClear').Add_Click({
+            $S.Sync = $true
+            try { $S.WhatIf = @{}; $wiRes.SelectedIndex = 0; $wiScale.SelectedIndex = 0; $wiFps.SelectedIndex = 0; $wiAssist.SelectedIndex = 0 } finally { $S.Sync = $false }
+            & $updatePlan @{}
+        }.GetNewClosure())
 
     # ---------------- live machine status: sampled in a background runspace; UI only applies the result
     $applyBudget = {

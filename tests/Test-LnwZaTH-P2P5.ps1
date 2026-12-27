@@ -73,6 +73,7 @@ $beOk = Get-LnwBudgetEstimate (New-Cfg @{}) $gpuN $cpu6
 Assert-True ($beOk.Status -eq 'ok') ('12 GB card is ok (' + $beOk.Status + ' ' + $beOk.WorstPct + '%)')
 Assert-True ($beOk.VramLoMB -lt $beOk.VramEstMB -and $beOk.VramEstMB -lt $beOk.VramHiMB) 'VRAM has a +/- range'
 Assert-True ($beOk.VramCapMB -gt 0 -and $beOk.RamCapMB -gt 0 -and $beOk.CpuCap -gt 0) 'caps for VRAM/RAM/CPU are positive'
+Assert-True ($beOk.VramCapMB -eq 8970 -and $beOk.RamCapMB -eq 30208 -and [double]$beOk.CpuCap -eq 80) ('caps follow this PC capacity (12 GB VRAM / 32 GB RAM / 80 CPU points): ' + $beOk.VramCapMB + ' / ' + $beOk.RamCapMB + ' / ' + $beOk.CpuCap)
 Assert-True ($beOk.VramText -match 'GB' -and $beOk.VramText -match '%') ('VRAM text has GB and percent: ' + $beOk.VramText)
 Assert-True (@($beOk.Recommendations).Count -ge 1) 'always at least one advice line'
 $beOver = Get-LnwBudgetEstimate (New-Cfg @{ texture_tier = 'high'; ray_tracing = 'on'; resolution_scale = '100' }) $gpuSmall $cpu6
@@ -87,6 +88,15 @@ Assert-True ($beLow.ProfileText -ne $beHigh.ProfileText) 'perf_profile changes t
 $rlines = Format-LnwBudgetReport $beOk
 Assert-True (@($rlines | Where-Object { $_ -match 'status:' }).Count -eq 1) 'budget report has a status line'
 Assert-True ($beOk.FactorsText -match 'preset=' -and $beOk.FactorsText -match 'fps=') 'estimate lists its factors'
+Assert-True ($beOk.FactorsText -match 'experience=') 'estimate lists the experience'
+Assert-True (@($beOk.Deltas).Count -ge 1 -and $beOk.DeltasText.Length -gt 0) ('estimate has per-factor deltas: ' + $beOk.DeltasText)
+Assert-True ($beOk.DeltasText -match 'scale 67%' -and $beOk.DeltasText -match 'VRAM') 'deltas show the render-scale VRAM effect'
+$beTexLowD = Get-LnwBudgetEstimate (New-Cfg @{ texture_tier = 'low' }) $gpuN $cpu6
+Assert-True ($beTexLowD.DeltasText -match 'texture low: -[\d.]+ (MB|GB) VRAM') ('texture low delta shows negative VRAM: ' + $beTexLowD.DeltasText)
+$beCap30D = Get-LnwBudgetEstimate (New-Cfg @{ fps_cap = '30' }) $gpuN $cpu6
+Assert-True ($beCap30D.DeltasText -match 'fps 30: -8 CPU') ('fps 30 delta shows -8 CPU: ' + $beCap30D.DeltasText)
+$beAssistD = Get-LnwBudgetEstimate (New-Cfg @{ cpu_assist = 'on' }) $gpuN $cpu6
+Assert-True ($beAssistD.DeltasText -match 'cpu_assist on: .*-150 MB VRAM.*-300 MB RAM.*-10 CPU') ('cpu_assist delta shows its savings: ' + $beAssistD.DeltasText)
 
 # ---- recalculation on every setting change (toggles, slider, preset, resolution, experience)
 $beBase2 = Get-LnwBudgetEstimate (New-Cfg @{}) $gpuN $cpu6

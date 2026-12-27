@@ -30,7 +30,7 @@
 
 ## วิธีใช้
 
-1. เปิด launcher → แท็บ **ประสิทธิภาพ** → เลือกการ์ด **"ภาพสวยระดับ PS5 · 30 FPS"** (สีทอง) → การ์ดงบประมาณด้านล่างจะคำนวณใหม่ทันที (แสดงปัจจัย `ps5-fidelity ...`)
+1. เปิด launcher → แท็บ **ประสิทธิภาพ** → ด้านบนสุดคือ **การ์ดประมาณการ (VRAM/RAM/CPU)** ของค่าที่ตั้งอยู่ → เลือกการ์ด **"ภาพสวยระดับ PS5 · 30 FPS"** (สีทอง) → ตัวเลข/แถบ/สถานะ/บรรทัด "ประเมินจาก" และ "ผลต่างจากค่าฐาน" จะคำนวณใหม่ทันที (ไม่ต้องกดเล่น) และมีแถว **What-if** ให้ลองเปลี่ยน resolution / scale / fps / cpu_assist ดูผลก่อนโดยไม่บันทึก
 2. กดเล่นได้ทันที (ไม่ต้อง restart launcher) — ครั้งแรก `Update-GameSettings` จะสำรอง `settings.ini` เกมก่อนเขียน
 3. ตรวจใน `logs\perf\<session>\launch.json`: `preset`, `frame_rate=30`, `frame_generation=off`, `upscaler_mode=native`, `perf_mode_used=ps5-fidelity`, `stream_budget=3000`
 4. กลับไปโหมดเดิม: เลือกการ์ด "สมดุล/สวยสุด/ลื่นที่สุด" — `Set-Experience` จะคืน `fps_cap=0`, `frame_pacing_owner=auto`, `frame_generation=auto`, `perf_mode` เดิม และคีย์ `mode.*` ของ `ps5-fidelity` จะถูกคืนเป็นค่าเดิมของเกม (เฉพาะคีย์ที่ยังไม่ได้แก้ใน F10)

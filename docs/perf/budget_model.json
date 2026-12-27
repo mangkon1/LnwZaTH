@@ -1,0 +1,32 @@
+{
+  "schema": "lnwzath-budget-model-1",
+  "version": 1,
+  "note": "First model for the 'ประสิทธิภาพ' tab. Conservative starting values (plan section 2.2/2.3), not measurements. Calibrate per PC with -PerfCalibrate; hardware-specific results go to docs/perf/budget_calibration.json (not committed).",
+  "base": { "vram_mb": 5600, "ram_mb": 6200, "cpu_points": 55 },
+  "texture_tier": {
+    "low": { "vram": -1500, "ram": -900, "cpu": 0 },
+    "medium": { "vram": -750, "ram": -420, "cpu": 0 },
+    "high": { "vram": 0, "ram": 0, "cpu": 0 }
+  },
+  "shadow_tier": {
+    "low": { "vram": -350, "ram": -120, "cpu": -6 },
+    "medium": { "vram": -180, "ram": -60, "cpu": -3 },
+    "high": { "vram": 0, "ram": 0, "cpu": 0 }
+  },
+  "ray_tracing": {
+    "off": { "vram": 0, "ram": 0, "cpu": 0 },
+    "on": { "vram": 900, "ram": 250, "cpu": 8 }
+  },
+  "crowd_density": {
+    "low": { "vram": -250, "ram": -800, "cpu": -8 },
+    "medium": { "vram": -120, "ram": -400, "cpu": -4 },
+    "high": { "vram": 0, "ram": 0, "cpu": 0 }
+  },
+  "resolution": { "vram_factor": 1.1, "ram_mb_per_pct": 12, "cpu_per_pct": 0.22 },
+  "fps_cap": { "0": 0, "30": -8, "45": -5, "60": 0, "90": 4, "120": 6, "144": 8, "240": 10 },
+  "uncertainty": { "vram_pct": 12, "ram_pct": 10, "cpu_pct": 20 },
+  "reserve": { "vram_ratio": 0.12, "vram_min_mb": 700, "ram_mb": 2560, "cpu_margin_pct": 20 },
+  "thresholds": { "ok_max_pct": 75, "low_max_pct": 90 },
+  "launcher_vram_mb": 250,
+  "launcher_ram_mb": 350
+}

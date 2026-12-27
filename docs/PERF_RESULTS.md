@@ -1,24 +1,29 @@
-# ผลการปรับปรุงประสิทธิภาพ LnwZaTH (P0 / P1)
+# ผลการปรับปรุงประสิทธิภาพ LnwZaTH (P0 / P1 / P2 / P5 + เครื่องมือ P3/P4)
 
-เอกสารนี้บันทึกผลของแผน `docs/OPTIMIZATION_PLAN.md` (สำเนาตรงกับ `LnwZaTH_OPTIMIZATION_PLAN.md`) และ prompt `docs/AI_TEAM_PROMPT.md`
+เอกสารนี้บันทึกผลของแผน `docs/OPTIMIZATION_PLAN.md` และ prompt `docs/AI_TEAM_PROMPT.md`
+> หมายเหตุความถูกต้องของสำเนาเอกสาร: ครั้งแรก (commit `7e7e056`) สำเนาแผนและ prompt ตรงกับไฟล์ต้นฉบับทุกไบต์
+> แต่ commit `6f38eec` ได้แก้ถ้อยคำใน `docs/OPTIMIZATION_PLAN.md` (+15/-15) และ `docs/AI_TEAM_PROMPT.md` (+3/-3)
+> (เปลี่ยนชื่อแท็บ "งบเครื่อง" → "ประสิทธิภาพ") และ commit `4f88b70` แก้ `docs/PERF_RESULTS.md` เอง
+> ดังนั้นสำเนาใน repo **ไม่ตรงกับไฟล์ต้นฉบับภายนอกทุกไบต์อีกต่อไป** และไม่มีไฟล์ต้นฉบับภายนอกในเครื่องให้เทียบ
 
 | รายการ | ค่า |
 |---|---|
 | วันที่ | 27 ธันวาคม 2026 (เวลาไทย UTC+7) |
-| Branch ที่พัฒนา | `perf/p0-p1-launcher` แตกจาก branch เดิมของงาน (PR #1) ที่ `64d3224` |
-| เหตุผลที่ไม่แตกจาก `main` | `main` มีเพียง commit แรก `35532fd` (README.md ไฟล์เดียว) โค้ด launcher ทั้งหมดอยู่บน branch ของ PR #1 ที่ยังเปิดอยู่ |
+| Branch ที่พัฒนา | `perf/p0-p1-launcher` แตกจาก `lnwzath-rx9060xt` (PR #1) ที่ `64d3224`; PR #2 เปิดอยู่ |
+| เหตุผลที่ไม่แตกจาก `main` | `main` มีเพียง commit แรก `35532fd` (README.md ไฟล์เดียว) โค้ด launcher ทั้งหมดอยู่บน branch ของ PR #1 |
 | Launcher | PowerShell 5.1 + WPF |
-| เครื่องทดสอบเกมจริง | ยังไม่ทดสอบบนเครื่องจริง (เครื่อง Windows ออฟไลน์) |
+| เครื่องทดสอบเกมจริง | **ยังไม่ทดสอบกับเกมจริง** — การทดสอบทั้งหมดในเอกสารนี้เป็นการทดสอบโค้ด/logic บน Windows PowerShell 5.1 (เครื่อง Mangkon) |
 
 ## 1. สถานะผลวัด
 
-**ยังไม่ทดสอบบนเครื่องจริง (เครื่อง Windows ออฟไลน์)**
+**ยังไม่ทดสอบบนเครื่องจริงกับเกม**
 
-ยังไม่มีตัวเลข avg FPS, 1% low, p95, p99, RAM, VRAM หรือ launch time จากการเล่นเกมจริงในเอกสารนี้ ตัวเลขเป้าหมายในแผนเป็นเป้าหมายเชิงออกแบบ ไม่ใช่ผลวัด และไม่ได้คัดลอกมาเป็นผล
+ยังไม่มีตัวเลข avg FPS, 1% low, p95, p99, RAM, VRAM หรือ launch time จากการเล่นเกมจริงในเอกสารนี้
+ตัวเลขเป้าหมายในแผนเป็นเป้าหมายเชิงออกแบบ ไม่ใช่ผลวัด และไม่ได้คัดลอกมาเป็นผล
+การตรวจที่ทำได้คือ parse, logic test (`tests\Test-LnwZaTH-*.ps1`), `-PerfStatus`, `-PerfBudget`,
+`-ExportSettings`/`-ImportSettings`, `-ExportDiagnostics`, `-ScanGame` (อ่านเท่านั้น) — ไม่ใช่การวัด FPS
 
-การตรวจที่ทำได้ในรอบนี้เป็นการตรวจโค้ดบน Linux ด้วย PowerShell 7.4.6 (parse, logic test, คำสั่ง `-PerfStatus` / `-PerfBackup` / `-PerfBaseline`) ไม่ใช่การวัด FPS
-
-## 2. ตารางผล A/B (template)
+## 2. ตารางผล A/B (template — ยังไม่ได้วัด)
 
 ทำอย่างน้อย 3 ฉากคงที่ ฉากละอย่างน้อย 3 รอบ ลำดับ A-B-A-B หรือ A-B-B-A warm-up 10-30 วินาที แล้วเก็บ 60-180 วินาที
 
@@ -27,101 +32,126 @@
 
 | วันที่ | เครื่อง | game build | config (A/B) | ฉาก | รอบ | avg FPS | 1% low | p95 ms | p99 ms | RAM | VRAM | launch time | raw log | หมายเหตุ |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| - | Mangkon | ยังไม่ได้วัด | A baseline | ฉาก 1 | 1-3 | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | - | ยังไม่ทดสอบบนเครื่องจริง (เครื่อง Windows ออฟไลน์) |
-| - | Mangkon | ยังไม่ได้วัด | B | ฉาก 1 | 1-3 | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | - | ยังไม่ทดสอบบนเครื่องจริง (เครื่อง Windows ออฟไลน์) |
+| - | Mangkon | ยังไม่ได้วัด | A baseline | ฉาก 1 | 1-3 | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | - | ยังไม่ทดสอบกับเกมจริง |
+| - | Mangkon | ยังไม่ได้วัด | B | ฉาก 1 | 1-3 | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | ยังไม่ได้วัด | - | ยังไม่ทดสอบกับเกมจริง |
 
-สรุป: **ยังไม่ได้วัด** จึงยังไม่ตัดสินว่าผ่าน / ไม่ผ่าน / neutral และไม่เปิด tweak ใดเป็นค่าเริ่มต้น
+สรุป: **ยังไม่ได้วัด** จึงยังไม่ตัดสินว่าผ่าน / ไม่ผ่าน / neutral และไม่เปิด tweak ใดเป็นค่าเริ่มต้นเกินกว่าเดิม
 
 ### สูตรที่ใช้
-
 - avg FPS = 1000 / ค่าเฉลี่ย frame time (ms)
 - 1% low = 1000 / ค่าเฉลี่ยของ 1% เฟรมที่ช้าที่สุด (สูตรเดียวกับ `LnwZaTH-Analyze.ps1`)
 - p95 / p99 = frame time ที่ตำแหน่ง ceil(n × 0.95) − 1 และ ceil(n × 0.99) − 1 ของรายการที่เรียงแล้ว
 
-### วิธีเก็บข้อมูลบน Windows
-
+### วิธีเก็บข้อมูลบน Windows (manual steps)
 ```
 LnwZaTH.cmd -NoGui -PerfBaseline
 tools\perf\Capture-LnwZaTH-Counters.ps1 -Label A-scene1-run1 -Seconds 120
 PresentMon (ผู้ใช้ติดตั้งเอง) เก็บ CSV ไว้ที่ docs\perf\raw\
 tools\perf\Measure-LnwZaTH-Frames.ps1 -Csv docs\perf\raw\A-scene1-run1.csv -SkipSeconds 20
+LnwZaTH.cmd -NoGui -PerfAnalyzeFrames docs\perf\raw\A-scene1-run1.csv
 ```
-
-launch time ฝั่ง launcher อยู่ใน `logs\perf-baseline\launch-timing.csv` (เวลาจากเริ่ม Start-Game ถึงเริ่ม process ของ engine) ส่วนเวลาถึงเฟรมแรกต้องอ่านจาก PresentMon
+launch time ฝั่ง launcher อยู่ใน `logs\perf-baseline\launch-timing.csv` (เริ่มจากช่วง perf ของ `Start-Game` ถึงเริ่ม process ของ engine)
+ส่วนเวลาถึงเฟรมแรกต้องอ่านจาก PresentMon — เป็นตัวชี้วัดย่อย ไม่ใช่คลิก Play → เฟรมแรกเต็มรูปแบบ
 
 ## 3. สภาพแวดล้อมที่ต้องบันทึก
-
-Windows build, ไดรเวอร์ GPU, CPU/GPU/RAM, refresh rate, power plan, HAGS, game build, launcher commit บันทึกด้วย `-PerfBaseline` ลง `logs\perf-baseline\environment-*.json` ค่าที่อ่านไม่ได้จะเป็น `unknown`
+Windows build, ไดรเวอร์ GPU, CPU/GPU/RAM, refresh rate, power plan, HAGS, game build, launcher commit
+บันทึกด้วย `-PerfBaseline` ลง `logs\perf-baseline\environment-*.json` และ `-ExportDiagnostics` (redact secrets/`%USERPROFILE%`)
 
 ## 4. สิ่งที่เพิ่มใน P0
-
 | รายการ | ไฟล์ | สถานะ |
 |---|---|---|
-| สำเนาแผนและ prompt | `docs/OPTIMIZATION_PLAN.md`, `docs/AI_TEAM_PROMPT.md` | ตรงกับไฟล์ต้นฉบับทุกไบต์ |
+| สำเนาแผนและ prompt | `docs/OPTIMIZATION_PLAN.md`, `docs/AI_TEAM_PROMPT.md` | นำเข้า `7e7e056`; ถูกแก้ถ้อยคำภายหลังใน `6f38eec` (ดูหมายเหตุด้านบน) |
 | สถิติ frame time จาก CSV | `LnwZaTH-Benchmark.ps1`, `tools/perf/Measure-LnwZaTH-Frames.ps1` | ทดสอบด้วยข้อมูลจำลอง |
-| snapshot สภาพแวดล้อม + typeperf | `tools/perf/Capture-LnwZaTH-Counters.ps1`, `-PerfBaseline` | `-PerfBaseline` รันบน Linux ได้บางส่วน (ไม่มี CIM) |
+| snapshot สภาพแวดล้อม + typeperf | `tools/perf/Capture-LnwZaTH-Counters.ps1`, `-PerfBaseline` | โค้ดมี; ยังไม่รันกับเกมจริง |
 | launch timing | `logs\perf-baseline\launch-timing.csv` | เขียนเมื่อจบการเล่น |
 | backup ini + hash + atomic write | `LnwZaTH-Safety.ps1`, `Save-Ini` | ทดสอบแล้ว |
-| journal + rollback | `backups\perf\journal.jsonl`, `tools/perf/Rollback-LnwZaTH-Perf.ps1`, `-PerfRollback` | logic สถานะทดสอบแล้ว; การคืน registry/power plan จริงยังไม่ทดสอบบน Windows |
-| crash guard / safe mode | `logs\perf-guard.json` | ทดสอบด้วยการจำลองสถานะ |
+| journal + rollback | `backups\perf\journal.jsonl`, `tools/perf/Rollback-LnwZaTH-Perf.ps1`, `-PerfRollback` | logic ทดสอบแล้ว; การคืน registry/power plan จริงยังต้องทดสอบบน Windows |
+| crash guard / safe mode | `logs\perf-guard.json`, `logs\safe-mode\` | ทดสอบด้วยการจำลองสถานะ |
 | A/B flag | `perf_ab`, `-PerfSet key=value` | ทดสอบแล้ว |
 
-## 5. สิ่งที่เพิ่มใน P1
-
+## 5. สิ่งที่เพิ่ม/แก้ใน P1 และ P1 follow-up
 ค่าเริ่มต้นของ tweak ที่เปลี่ยนระบบหรือ process เป็น "ไม่เปลี่ยน" ทั้งหมด เพราะยังไม่ได้ A/B กับเกมจริง
 
 | รายการ | คีย์ | ค่าเริ่มต้น | ทำอะไร | Rollback |
 |---|---|---|---|---|
-| Profile | `perf_profile` | `auto` | `low` ตั้ง `launch_log=quiet` เฉพาะเมื่อผู้ใช้ยังใช้ค่าเริ่มต้น | คืนค่าใน ini จาก backup |
+| Profile | `perf_profile` | `auto` | base profile + override: `low` ตั้ง `launch_log=quiet` เฉพาะเมื่อยังเป็นค่าเริ่มต้น และกำหนดเป้างบประมาณของ P2 (low 70% / balanced-auto 80% / high 85% ของเพดาน); ค่าที่ผู้ใช้ตั้งเองไม่ถูกเขียนทับ | คืนค่าใน ini จาก backup / Reset |
 | A/B | `perf_ab` | `on` | `off` = ฝั่ง A | - |
-| Affinity | `affinity_mode` | `off` | `pcore_main` / `x3d_ccd` / `auto` ตั้ง affinity ของ process engine เมื่อเปิดขึ้นมา | จบเมื่อ process จบ |
+| Affinity | `affinity_mode` | `off` | `pcore_main` / `x3d_ccd` / `auto` ตั้ง affinity ของ process engine | จบเมื่อ process จบ |
 | Power throttling | `power_throttling` | `unchanged` | `off` ปิด EcoQoS ของ process engine | จบเมื่อ process จบ |
-| dGPU | `dgpu_preference`, `swap_effect_upgrade` | `unchanged`, `off` | `force` เขียน HKCU UserGpuPreferences ของ engine exe หลังบันทึกค่าเดิม | `-PerfRollback` |
-| ค่าเดิมของ launcher | `set_gpu_preference=1` | เปิดอยู่เดิม | ยังทำงานเหมือนเดิม ไม่ได้เปลี่ยน | - |
-| Resizable BAR | `resizable_bar_check` | `on` | อ่านอย่างเดียวจาก `nvidia-smi -q`; ถ้าไม่มีข้อมูลจะขึ้น unknown | ไม่มีการแก้ค่า |
-| NVIDIA profile | `nvidia_profile` | `checklist` | แสดง checklist ใน `-PerfStatus` ไม่แก้ไดรเวอร์ | - |
-| Power plan | `power_plan_mode` | `unchanged` | `high_performance` ระหว่างเล่น แล้วคืน GUID เดิมเมื่อเกมจบ; ไม่สร้าง plan ใหม่ | อัตโนมัติเมื่อเกมจบ หรือ `-PerfRollback` |
-| Game Bar/DVR | `game_dvr` | `unchanged` | `off` ตั้งค่า HKCU 2 ค่า หลังบันทึกค่าเดิม | `-PerfRollback` |
-| HAGS | `hags_preference` | `unchanged` | checklist เท่านั้น ไม่เขียน HKLM | - |
-| SHA-256 cache | `sha_cache_enabled` | `on` | ใช้ hash เดิมเมื่อ path, size, mtime ไม่เปลี่ยน; ยังเทียบกับ hash ที่ปักไว้เสมอ | ลบ `cache\sha256.json` |
+| dGPU / swap effect | `dgpu_preference`, `swap_effect_upgrade` | `unchanged`, `off` | `force` เขียน HKCU `UserGpuPreferences` ของ engine exe หลังบันทึกค่าเดิม | `-PerfRollback` |
+| Resizable BAR | `resizable_bar_check` | `on` | read-only จาก `nvidia-smi -q`; ไม่พบ = unknown; แสดงทั้ง `-PerfStatus` และใน Pro Mode | ไม่มีการแก้ค่า |
+| NVIDIA profile | `nvidia_profile` | `checklist` | checklist ใน `-PerfStatus` และ Pro Mode; ไม่แก้ไดรเวอร์ | - |
+| Power plan | `power_plan_mode` | `unchanged` | `high_performance` ระหว่างเล่น คืน GUID เดิมเมื่อจบเกม (ตรวจผลด้วย `powercfg /getactivescheme` ก่อนนับว่าสำเร็จ) | อัตโนมัติเมื่อเกมจบ หรือ `-PerfRollback` |
+| Game Bar/DVR | `game_dvr` | `unchanged` | `off` ตั้ง HKCU 2 ค่า หลังบันทึกค่าเดิม แล้ว **คืนค่าอัตโนมัติเมื่อจบเกม หรือเมื่อปิดสวิตช์ใน UI** (เดิมค้างจนกด Rollback) | จบเกม / ปิดสวิตช์ / `-PerfRollback` |
+| HAGS | `hags_preference` | `unchanged` | checklist เท่านั้น ไม่เขียน HKLM; แสดงใน `-PerfStatus` และ Pro Mode | - |
+| SHA-256 cache | `sha_cache_enabled` | `on` | ใช้ hash เดิมเมื่อ path, size, mtime ไม่เปลี่ยน; ยังเทียบกับ pinned hash เสมอ | ลบ `cache\sha256.json` |
 | Log | `launch_log` | `normal` | `quiet` ลดบรรทัดรายละเอียด CPU ตอนเปิด | ตั้งกลับ |
-| Frame pacing | `frame_pacing_owner`, `fps_cap` | `auto`, `0` | เลือกเจ้าของเดียวและเตือนเมื่อซ้อน; ตั้ง `LARP_FRAME_RATE` เฉพาะ launch นั้นเมื่อ launcher เป็นเจ้าของและ fps_cap > 0 | ไม่เขียนไฟล์ |
-| Crash guard | `crash_guard`, `perf_safe_mode` | `on`, `auto` | crash เร็ว 2 ครั้งติด (หรือ launcher หายไป 2 ครั้ง) เข้า safe mode ซึ่งปิด tweak P1 | `-PerfResetSafeMode` |
-| คีย์ P2+ | `timer_resolution`, `io_priority`, ... | ตามแผน | เก็บและตรวจค่าเท่านั้น ยังไม่มีผลใน P0/P1 | - |
+| Frame pacing | `frame_pacing_owner`, `fps_cap` | `auto`, `0` | เลือกเจ้าของเดียว + เตือน overlap ใน console และ UI (`TxtPacingNote`); ตั้ง `LARP_FRAME_RATE` เฉพาะ launch เมื่อ launcher เป็นเจ้าของและ fps_cap > 0; slider บันทึกแบบ debounce 500 ms | ไม่เขียนไฟล์ |
+| Crash guard | `crash_guard`, `perf_safe_mode` | `on`, `auto` | crash เร็ว 2 ครั้งติด (หรือ launch ไม่จบ 2 ครั้ง) → safe mode (ดู P5) | `-PerfResetSafeMode` |
 
-หน้าต่าง WPF ปิดก่อน `Start-Game` อยู่แล้ว จึงไม่มี UI timer ทำงานระหว่างเล่น การลด timer ตอน idle จึงไม่มีจุดให้ลดในรอบนี้
+## 6. สิ่งที่เพิ่มใน P2/P5 (follow-up)
+| รายการ | ไฟล์/คีย์ | รายละเอียด |
+|---|---|---|
+| Hardware detect | `LnwZaTH-Perf-Detect.ps1` | `Get-LnwHardwareFingerprint` (16 hex), `Test-LnwMinRequirements` (CPU/RAM/VRAM/พื้นที่ดิสก์ → pass/below/unknown + คำแนะนำ) |
+| Budget model | `LnwZaTH-Perf-Budget.ps1`, `docs/perf/budget_model.json` | ประมาณ VRAM/RAM/CPU เป็นช่วง ±, เพดาน/เหลือ, สถานะ พอดี/เหลือน้อย/เกิน (เกณฑ์ 75%/90%), คำแนะนำ 1-2 ข้อ, รองรับ override ชั่วคราวตอนลาก slider (คำนวณทันทีไม่ต้องบันทึก), `-PerfBudget` |
+| Calibration | `docs/perf/budget_calibration.json` (ไม่ commit), `-PerfCalibrate <csv\|avg_fps>`, ปุ่ม Calibrate | ผูกกับ hardware fingerprint; ใช้ `frames-summary.csv` จาก `Measure-LnwZaTH-Frames.ps1` |
+| Community presets | `docs/perf/community_gpu_presets.json`, `-PerfCommunity`, `-PerfApplyCommunity <id>` | schema_version 1, ตรวจ hash ของแต่ละรายการก่อน apply, backup ini, เปลี่ยนเฉพาะคีย์ `preset` |
+| Export/Import settings | `-ExportSettings <file>`, `-ImportSettings <file>` | JSON มี schema_version, launcher_version, created_at, profile, settings (allowlist), notes, sha256; import ตรวจ allowlist/ค่า/ช่วง, แสดง diff, backup INI ก่อน |
+| Benchmark report | `-PerfAnalyzeFrames <csv>` | สรุป avg/1% low/p95/p99 + คำแนะนำ preset, เขียน `docs/perf/raw/benchmark-report.json` |
+| Low-spec pack tooling | `tools/perf/New-LnwLowSpecPack.ps1`, `Install-LnwLowSpecPack.ps1`, `docs/LOWSPEC_PACK_SPEC.md` | สร้าง manifest + SHA-256, ติดตั้งแบบตรวจ hash ก่อน/สำรอง/ถอนได้; ยังไม่มีแพ็กจริง (ไม่มี asset ที่แจกได้) |
+| Safe mode เต็ม | `Invoke-LnwSafeModeRecovery` (`LnwZaTH-Safety.ps1`) | คืนค่า INI backup ล่าสุด, rollback system changes ที่ค้าง, เขียน `logs\safe-mode\safe-mode-<time>.txt` (เหตุผล + audit tail), UI แสดงสาเหตุ + ปุ่ม "ลองอีกครั้ง"; ไม่แตะ save/ไฟล์เกม |
+| Diagnostics | `Export-LnwDiagnostics` (`-ExportDiagnostics <file>`) | รวม environment, fingerprint, [perf], crash guard, budget, benchmark ล่าสุด, log ท้าย; redact token/password และ `%USERPROFILE%` |
+| คู่มือใน launcher | `docs/GUIDE_WINDOWS_NVIDIA.md`, `Get-LnwGuideItems`, หน้า Guide ในแท็บสำรอง/ย้อนกลับ | checklist 9 ข้อ ติ๊ก "ทำแล้ว" เก็บใน `guide_*`; launcher ไม่แก้ระบบ |
+| Game-version guard | `Get-LnwGameVersion`, `Test-LnwGameVersionGuard`, `game_build` | อ่าน build จาก exe (file version หรือ size+mtime) และปิดฟีเจอร์ที่ผูกกับ build เมื่อไม่ตรง |
+| Offline update / mirror | `LnwZaTH-Updater.ps1`, `tools/perf/New-LnwUpdatePackage.ps1`, `-OfflineUpdate <zip> -OfflineUpdateSha256 <sha>` | auto-update **ปิดโดยดีฟอลต์** (`auto_update=off`); เปิดด้วย `auto_update=on` / `-AutoUpdate` / `LNWZATH_AUTO_UPDATE=1`; ถามยืนยันก่อน, ตรวจ blob hash ทุกไฟล์กับ commit tree, สำรอง+สลับไฟล์แบบ atomic, mirror github→codeload; offline package ตรวจ sha256 ของ zip + manifest ภายใน; ไม่มี delta patch (ดูข้อจำกัด) |
+| P3 read-only | `LnwZaTH-Perf-Game.ps1`, `-ScanGame [auto\|path]`, `tools/perf/New-LnwOverlay.ps1`, `docs/OVERLAY_SPEC.md` | สแกน `*.rpf` แบบอ่านเท่านั้น + hash ไฟล์ ≤100 MB + เขียน `docs/perf/game_tables.<build>.json`; overlay manifest ปิดโดยดีฟอลต์ ต้องมี build match/dry-run/backup; **ไม่มีการแก้ data.rpf** |
+| P4 guidance | `-SysChecklist`, `docs/GUIDE_WINDOWS_NVIDIA.md` | แสดง power plan, HAGS, ReBAR, Game DVR, refresh, pagefile, จำนวน Defender exclusion, RAM ว่าง แบบอ่านเท่านั้น |
 
-## 6. ผลตรวจโค้ด (27 ธ.ค. 2026, Linux, pwsh 7.4.6)
-
+## 7. ผลตรวจโค้ด/เทสต์ (Windows PowerShell 5.1, 27 ธ.ค. 2026)
 | การตรวจ | ผล |
 |---|---|
-| Parse ทุกไฟล์ .ps1 ที่เพิ่ม/แก้ | ผ่าน 0 error |
+| Parse ทุกไฟล์ `.ps1` ที่เพิ่ม/แก้ | ผ่าน 0 error |
 | `tests/Test-LnwZaTH-Perf.ps1` | ผ่าน 54/54 |
-| `-PerfStatus`, `-PerfSet`, `-PerfBackup`, `-PerfBaseline` | ทำงาน; ค่าไม่ถูกต้องขึ้น warning และใช้ค่าเริ่มต้น |
-| คู่ตัวแปรที่ชนกันเพราะตัวพิมพ์ | ไม่มีคู่ใหม่ (คู่ที่พบใน `LnwZaTH.ps1` และ `LnwZaTH-Runtimes.ps1` มีอยู่ก่อนแล้ว) |
-| DMCA | ไฟล์ใหม่และ diff ไม่มีคำต้องห้าม; มีของเดิม 2 จุดใน `LnwZaTH-LangPack.ps1` บรรทัด 221 และ 225 (ชื่อไฟล์ของ mod ภาษาไทย) ซึ่งไม่ได้แก้ในรอบนี้ |
+| `tests/Test-LnwZaTH-Ui.ps1` | ผ่าน 88/88 |
+| `tests/Test-LnwZaTH-Updater.ps1` | ผ่าน 85/85 |
+| `tests/Test-LnwZaTH-P2P5.ps1` | ผ่าน 59/59 |
+| `-PerfStatus` (เครื่อง Mangkon, `-NoAutoUpdate`) | ทำงาน; ค่าเริ่มต้นทั้งหมด, `owner=reflex (overlap: reflex + vsync)` จากค่าผู้ใช้เดิม, ReBAR unknown, HAGS on |
+| `-PerfBudget` / `-ExportSettings` / `-ImportSettings` / `-ExportDiagnostics` / `-SysChecklist` | ทำงาน (ตรวจในเทสต์/CLI) — ดู manual checklist ด้านล่างสำหรับของที่ต้องรันกับเครื่องจริง |
+| ตัวแปรชนกันเพราะตัวพิมพ์ | ไม่มีคู่ใหม่ที่ทำให้ parse/รันพัง (พบ `$home` ชน `$HOME` ระหว่างพัฒนาและแก้เป็น `$userHome` แล้ว) |
 
-## 7. Rollback
-
+## 8. Rollback
 ```
 LnwZaTH.cmd -NoGui -PerfRollback
 LnwZaTH.cmd -NoGui -PerfRestoreIni latest
 tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
 ```
+- Backup ก่อน deploy ครั้งล่าสุด: `backups\pre-deploy-20261227-230225\` (ชุด `64d3224`)
+- Backup ก่อนงาน follow-up: `backups\pre-p0p1-work-20261227-231909\` (รวม `LnwZaTH.ini`)
+- การคืน registry/power plan ตรวจผลจริงหลังเขียน; ถ้าตรวจไม่ผ่านจะนับเป็น failed และเก็บไว้ใน state
+- ถ้า launcher หยุดก่อนเกมจบ การเปลี่ยนแปลงที่ค้างจะถูกคืนก่อน launch ครั้งถัดไป; safe mode จะคืนค่าเพิ่ม
 
-ถ้า launcher หยุดก่อนเกมจบ การเปลี่ยนแปลงที่ค้างจะถูกคืนก่อน launch ครั้งถัดไป
-
-## 8. สิ่งที่ยังต้องทดสอบบนเครื่อง Mangkon
-
-- เปิด launcher และเกมจริงด้วยค่าเริ่มต้น เพื่อดูว่าไม่มี regression
-- A/B ของแต่ละ tweak ใน P1 อย่างน้อย 3 ฉาก 3 รอบ
+## 9. สิ่งที่ยังต้องทดสอบบนเครื่อง Mangkon (manual)
+- เปิด launcher และเกมจริงด้วยค่าเริ่มต้น → ดูว่าไม่มี regression (ภาพ/เสียง/input/save/alt-tab)
+- A/B ของแต่ละ tweak ใน P1 อย่างน้อย 3 ฉาก 3 รอบ → กรอกตารางข้อ 2
 - คืนค่า registry (UserGpuPreferences, Game DVR) และ power plan บน Windows จริง
-- affinity บน Intel hybrid และ AMD X3D
-- crash guard เมื่อเกม crash จริง
+- affinity บน Intel hybrid และ AMD X3D; power throttling
+- crash guard เมื่อเกม crash จริง + safe mode recovery (INI restore/log)
 - เวลาเปิด launcher ก่อน/หลังใช้ SHA-256 cache
+- Calibrate งบประมาณด้วย `-PerfCalibrate docs\perf\raw\frames-summary.csv` หลังวัดจริง
+- `-ScanGame auto` กับโฟลเดอร์เกมจริง (อ่านเท่านั้น) และเก็บ `game_tables.<build>.json`
+- ทดสอบ auto-update แบบ opt-in: ตั้ง `auto_update=on` ชั่วคราว หรือ `LnwZaTH.cmd -NoGui -AutoUpdate` (มีการถามยืนยัน)
+- ทดสอบ low-spec pack: สร้างด้วย `New-LnwLowSpecPack.ps1` จากไฟล์ที่คุณมีสิทธิ์ แล้ว `-WhatIf` ก่อนติดตั้ง
+- Overlay: ยังไม่มีpatcher — ต้องทำตาม `docs/OVERLAY_SPEC.md` (dry-run, backup, version guard) ก่อนใช้
 
-## 9. Checklist สำหรับผู้ใช้ (ต้อง admin หรือทำเอง)
-
+## 10. Checklist สำหรับผู้ใช้ (ต้อง admin หรือทำเอง)
 - HAGS: Settings > System > Display > Graphics แล้ว reboot ทำ A/B เอง launcher ไม่เปลี่ยนให้
-- NVIDIA profile: ตั้งเองตาม checklist ใน `-PerfStatus`
+- NVIDIA profile: ตั้งเองตาม checklist ใน `-PerfStatus` / แท็บ Pro Mode / `docs/GUIDE_WINDOWS_NVIDIA.md`
 - Resizable BAR: ตรวจใน BIOS / GPU-Z / หน้าไดรเวอร์
+- Pagefile / Defender exclusion: ตาม `docs/GUIDE_WINDOWS_NVIDIA.md` และ `-SysChecklist` (อ่านเท่านั้น)
+
+## 11. ข้อจำกัดที่ยังเหลือ
+- P3: ยังไม่มี overlay applier/patcher — ทำได้แค่ scan read-only + manifest tooling + สเปก (ห้ามแก้ไฟล์เกมถ้าไม่มี backup/rollback ที่ทดสอบแล้ว)
+- P4: เป็น guidance/checklist เท่านั้น (timeBeginPeriod, I/O priority, late-frame rebase, VRR cap ยังไม่ implement ใน engine/launcher)
+- Updater: ไม่มี delta patch (ใช้ zip เต็ม); mirror มี 2 แหล่ง (github, codeload); signature ระดับแพ็กยังไม่มี — ใช้ SHA-256 + git blob hash + TLS
+- Low-spec pack: ยังไม่มีแพ็กจริงใน `D:\LnwZaTHSUB` (repo นั้นไม่ถูกแก้ในรอบนี้)
+- ตัวเลข FPS/VRAM/RAM จริงทั้งหมดยัง "ยังไม่ได้วัด"

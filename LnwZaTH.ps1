@@ -38,28 +38,30 @@ param(
     [string]$PerfRestoreIni,
     [switch]$PerfResetSafeMode,
     [switch]$PerfBaseline,
-    # Skip the startup self-update check (offline use, tests, development).
-    [switch]$NoAutoUpdate
+    # Opt-in self-update (auto_update=on in the ini or -AutoUpdate). Off by default; -NoAutoUpdate always wins.
+    [switch]$AutoUpdate,
+    [switch]$NoAutoUpdate,
+    # P2/P5 tools: settings export/import, diagnostics export, offline update package, budget/benchmark,
+    # community presets, system checklist, read-only game scan, calibration.
+    [string]$ExportSettings,
+    [string]$ImportSettings,
+    [string]$ExportDiagnostics,
+    [string]$OfflineUpdate,
+    [string]$OfflineUpdateSha256,
+    [switch]$PerfBudget,
+    [string]$PerfAnalyzeFrames,
+    [switch]$PerfCommunity,
+    [string]$PerfApplyCommunity,
+    [string]$PerfCalibrate,
+    [switch]$SysChecklist,
+    [string]$ScanGame
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-# Self-update: when GitHub has a newer commit of the launcher, show a notice, update now
-# (no confirmation) and restart. Offline or any failure: keep this version and continue.
+# Self-update (opt-in, off by default): loaded here, called after the ini is read so auto_update=on decides.
 $updFile = Join-Path $Root 'LnwZaTH-Updater.ps1'
-if (Test-Path -LiteralPath $updFile) {
-    try {
-        . $updFile
-        $updArgs = @()
-        foreach ($uk in $PSBoundParameters.Keys) {
-            $uv = $PSBoundParameters[$uk]
-            if ($uv -is [switch]) { if ($uv.IsPresent) { $updArgs += ('-' + $uk) } }
-            elseif ($uv -is [array]) { $updArgs += ('-' + $uk); $updArgs += (($uv | ForEach-Object { [string]$_ }) -join ',') }
-            else { $updArgs += ('-' + $uk); $updArgs += [string]$uv }
-        }
-        if ((Invoke-LnwZaTHAutoUpdate -Root $Root -NoAutoUpdate:$NoAutoUpdate -LauncherArgs $updArgs) -eq 'restart') { exit 0 }
-    } catch { }
-}
+if (Test-Path -LiteralPath $updFile) { try { . $updFile } catch { } }
 $IniPath = Join-Path $Root 'LnwZaTH.ini'
 $DefaultIni = Join-Path $Root 'LnwZaTH.default.ini'
 $GameExeName = 'game_scarlett_master.exe'
@@ -79,6 +81,9 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'LnwZaTH-Safety.ps1')
 . (Join-Path $Root 'LnwZaTH-Perf.ps1')
 . (Join-Path $Root 'LnwZaTH-Perf-Apply.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Detect.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Budget.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Game.ps1')
 . (Join-Path $Root 'LnwZaTH-Benchmark.ps1')
 . (Join-Path $Root 'LnwZaTH-Ui.ps1')
 # Dashboard shell (mockup redesign): sidebar tabs, hardware budget, Pro Mode [perf] controls, backup / rollback page.
@@ -182,6 +187,10 @@ $IniKeys = [ordered]@{
     budget_model_version = '1'; timer_resolution = 'off'; io_priority = 'normal'; resolution_scale = 'auto'; upscaler = 'auto'
     texture_tier = 'auto'; shadow_tier = 'auto'; ray_tracing = 'auto'; crowd_density = 'auto'; streaming_budget_mb = 'auto'
     shader_warm = 'auto'; pause_fps_cap = '0'
+    # P2/P5: opt-in self-update (off by default), game-version guard, in-launcher guide progress
+    auto_update = 'off'; game_build = ''
+    guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
+    guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -1006,7 +1015,25 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         $perfEff = Get-LnwPerfSafeConfig $perfEff
         Write-Host '  [perf] safe mode: the last launches crashed, so the P1 tweaks are off for this launch (-PerfResetSafeMode leaves safe mode)' -ForegroundColor Yellow
     }
-    if ($guardRun.Entered) { Write-Host '  [perf] crash guard: safe mode starts now' -ForegroundColor Yellow }
+    if ($guardRun.Entered) {
+        Write-Host '  [perf] crash guard: safe mode starts now' -ForegroundColor Yellow
+        if (-not $DryRun) {
+            # Full safe mode (P5): restore the newest ini backup, roll back pending system changes,
+            # keep a log with the reason. Never touches saves or game files.
+            try { [void](Restore-LnwPerfChanges -why 'safe-mode') } catch { }
+            $smr = Invoke-LnwSafeModeRecovery $IniPath $guardRun.State
+            if ($smr.IniRestored) {
+                $fresh = Read-Ini
+                foreach ($fk in @($cfg.Keys)) { if ($fk -notin $fresh.Keys) { $cfg.Remove($fk) } }
+                foreach ($fk in @($fresh.Keys)) { $cfg[$fk] = $fresh[$fk] }
+                $r2 = Resolve-LnwPerfConfig $cfg $script:LnwPerfAbSet
+                $guardOn = ([string]$r2.Perf['crash_guard'] -eq 'on')
+                $perfEff = Get-LnwPerfSafeConfig $r2.Perf
+                Write-Host ('  [perf] safe mode: restored ini backup ' + (Split-Path -Leaf ([string]$smr.Backup))) -ForegroundColor Yellow
+            }
+            if ($smr.LogFile) { Write-Host ('  [perf] safe mode log: ' + $smr.LogFile) -ForegroundColor Yellow }
+        }
+    }
     $script:LnwShaDiskEnabled = ([string]$perfEff['sha_cache_enabled'] -eq 'on')
     $perfQuiet = ([string]$perfEff['launch_log'] -eq 'quiet')
     $perfPacing = Get-LnwFramePacingOwner $perfEff $cfg $gpu
@@ -1015,6 +1042,15 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host ('  [perf] profile={0} ab={1} pacing owner={2}{3}' -f $perfEff['perf_profile'], $perfEff['perf_ab'], $perfPacing.Owner, $(if ($perfSafe) { ' (safe mode)' } else { '' })) -ForegroundColor DarkGray
         foreach ($pn in $perfPacing.Notes) { Write-Host ('  [perf] ' + $pn) -ForegroundColor Yellow }
     }
+    # From here on the game run is guarded: any launcher error still runs the after-launch restore and
+    # crash guard update below instead of leaving pending changes behind.
+    $rc = 1
+    $perfProcStart = $perfLaunchStart
+    $started = Get-Date
+    $hasConsole = $false
+    $launchFile = $null
+    $launch = $null
+    try {
 
     Get-ChildItem Env: | Where-Object { $_.Name -like 'LARP_*' -or $_.Name -like 'LNWZATH_*' } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
     $bin = Split-Path -Parent $exe
@@ -1349,6 +1385,14 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         # The launcher saw the game end (whatever its exit code): not an unclean exit.
         Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
         if ($perfWatch) { try { $perfWatch.Stop(); $perfWatch.Dispose() } catch { } }
+    }
+    } catch {
+        # A launcher error after the before-launch hooks: remember the reason; the blocks below
+        # still restore the system changes, close the crash guard and write the timing row.
+        Write-LnwPerfAudit 'launch' 'exception-before-game-end' $_.Exception.Message
+        try { Write-Host ('  [perf] launch error: ' + $_.Exception.Message) -ForegroundColor Yellow } catch { }
+        $rc = 1
+        if ($launchFile) { try { $launch['error'] = $_.Exception.Message } catch { } }
     }
     # P0/P1: put back changes that last only while the game runs, update the crash guard,
     # save the SHA-256 cache and write the launch timing row.
@@ -3020,6 +3064,22 @@ function Show-Launcher($cfg, $gpu) {
 # ================================================================ main
 $firstRun = -not (Test-Path -LiteralPath $IniPath)
 $cfg = Read-Ini
+# Self-update is opt-in (auto_update=on in the ini, or -AutoUpdate) and never runs for tool commands.
+$toolCmd = [bool]($PerfStatus -or $PerfBackup -or $PerfRollback -or $PerfRestoreIni -or $PerfResetSafeMode -or $PerfBaseline -or $ExportSettings -or $ImportSettings -or $ExportDiagnostics -or $OfflineUpdate -or $PerfBudget -or $PerfAnalyzeFrames -or $PerfCommunity -or $PerfApplyCommunity -or $PerfCalibrate -or $SysChecklist -or $ScanGame)
+if (-not $toolCmd -and -not $NoAutoUpdate -and ($cfg['auto_update'] -eq 'on' -or $AutoUpdate)) {
+    try {
+        if (Get-Command Invoke-LnwZaTHAutoUpdate -ErrorAction SilentlyContinue) {
+            $updArgs = @()
+            foreach ($uk in $PSBoundParameters.Keys) {
+                $uv = $PSBoundParameters[$uk]
+                if ($uv -is [switch]) { if ($uv.IsPresent) { $updArgs += ('-' + $uk) } }
+                elseif ($uv -is [array]) { $updArgs += ('-' + $uk); $updArgs += (($uv | ForEach-Object { [string]$_ }) -join ',') }
+                else { $updArgs += ('-' + $uk); $updArgs += [string]$uv }
+            }
+            if ((Invoke-LnwZaTHAutoUpdate -Root $Root -AutoUpdate -NoAutoUpdate:$NoAutoUpdate -LauncherArgs $updArgs) -eq 'restart') { exit 0 }
+        }
+    } catch { }
+}
 if ($Language) { $cfg['language'] = $Language }
 [void](Set-LnwLanguage $cfg['language'])
 $cfg['language'] = Get-LnwLanguage
@@ -3106,6 +3166,71 @@ if ($PerfRestoreIni -or $PerfRollback -or $PerfBackup -or $PerfResetSafeMode -or
         exit 0
     } catch {
         Write-Host ('[perf] command failed: ' + $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
+}
+
+# ---- P2 / P5 / P3 / P4 tool commands (settings export/import, diagnostics, offline update, budget,
+# benchmark report, community presets, calibration, system checklist, read-only game scan).
+if ($ExportSettings -or $ImportSettings -or $ExportDiagnostics -or $OfflineUpdate -or $PerfBudget -or $PerfAnalyzeFrames -or $PerfCommunity -or $PerfApplyCommunity -or $PerfCalibrate -or $SysChecklist -or $ScanGame) {
+    try {
+        if ($ExportSettings) {
+            $xs = Export-LnwSettings $cfg $ExportSettings
+            Write-Host ('[settings] exported: ' + $xs.Path + ' sha256=' + $xs.Sha256)
+        }
+        if ($ImportSettings) {
+            $isr = Import-LnwSettings $cfg $ImportSettings $IniPath
+            if (-not $isr.Ok) { Write-Host ('[settings] import rejected: ' + $isr.Why) -ForegroundColor Yellow; exit 1 }
+            if ($isr.Changed -gt 0) { Save-Ini $cfg }
+            Write-Host ('[settings] imported {0} key(s); backup: {1}' -f $isr.Changed, $isr.Backup)
+            foreach ($dl in $isr.Diff) { Write-Host ('  ' + $dl) }
+        }
+        if ($ExportDiagnostics) {
+            $dg = Export-LnwDiagnostics $ExportDiagnostics $cfg $gpu $Cpu
+            Write-Host ('[diag] exported: ' + $dg.Path + ' secrets redacted: ' + $dg.Redacted)
+        }
+        if ($OfflineUpdate) {
+            $ou = Import-LnwOfflineUpdate -ZipPath $OfflineUpdate -Root $Root -ExpectedSha256 $OfflineUpdateSha256 -Branch ([string]$script:LnwUpdBranch) -NoRestart
+            Write-Host ('[update] offline import: ' + $ou)
+            if ($ou -ne 'updated') { exit 1 }
+        }
+        if ($PerfBudget) {
+            $be = Get-LnwBudgetEstimate $cfg $gpu $Cpu
+            Format-LnwBudgetReport $be | ForEach-Object { Write-Host $_ }
+        }
+        if ($PerfAnalyzeFrames) {
+            $ba = Get-LnwBenchmarkReport $PerfAnalyzeFrames $cfg $gpu $Cpu
+            Format-LnwBenchmarkReport $ba | ForEach-Object { Write-Host $_ }
+            if (-not $ba.Ok) { exit 1 }
+        }
+        if ($PerfCommunity) {
+            $cl = Get-LnwCommunityPresetList $gpu
+            foreach ($row in $cl) { Write-Host ('  {0} | {1} | VRAM {2}+ GB | preset {3} | confidence {4} | {5}' -f $row.id, $row.vendor, $row.vram_min_gb, $row.preset, $row.confidence, $row.note) }
+            if (@($cl).Count -eq 0) { Write-Host '  (no community preset matches this GPU)' }
+        }
+        if ($PerfApplyCommunity) {
+            $ca = Apply-LnwCommunityPreset $cfg $PerfApplyCommunity $gpu $IniPath
+            if (-not $ca.Ok) { Write-Host ('[community] rejected: ' + $ca.Why) -ForegroundColor Yellow; exit 1 }
+            Save-Ini $cfg
+            Write-Host ('[community] applied preset ' + $ca.Preset + ' (backup: ' + $ca.Backup + ')')
+        }
+        if ($PerfCalibrate) {
+            $cv = Set-LnwBudgetCalibration $PerfCalibrate $cfg $gpu $Cpu
+            if (-not $cv.Ok) { Write-Host ('[calibrate] ' + $cv.Why) -ForegroundColor Yellow; exit 1 }
+            Write-Host ('[calibrate] saved: ' + $cv.Path + ' (' + $cv.Summary + ')')
+        }
+        if ($SysChecklist) {
+            Get-LnwSystemChecklist $cfg $gpu | ForEach-Object { Write-Host $_ }
+        }
+        if ($ScanGame) {
+            $gdir = if ($ScanGame -eq 'auto' -or $ScanGame -eq '1') { [string]$cfg['game_dir'] } else { $ScanGame }
+            $sg = Invoke-LnwGameArchiveScan $gdir $gpu
+            if (-not $sg.Ok) { Write-Host ('[scan] ' + $sg.Why) -ForegroundColor Yellow; exit 1 }
+            Write-Host ('[scan] read-only report: ' + $sg.Path + ' (' + $sg.Archives + ' archive(s), ' + $sg.Files + ' file(s))')
+        }
+        exit 0
+    } catch {
+        Write-Host ('[tool] command failed: ' + $_.Exception.Message) -ForegroundColor Red
         exit 1
     }
 }

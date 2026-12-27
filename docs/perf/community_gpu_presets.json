@@ -1,0 +1,84 @@
+{
+    "schema_version":  "1",
+    "game_build":  "",
+    "note":  "Community GPU presets. Each entry is hash-checked before apply and only changes the preset key. Review before publishing.",
+    "presets":  [
+                    {
+                        "id":  "nvidia12-balanced",
+                        "gpu_match":  {
+                                          "vendor":  "nvidia",
+                                          "vram_min_gb":  11
+                                      },
+                        "preset":  "rtx4070-12-balanced",
+                        "confidence":  "high",
+                        "submitter_note":  "RTX 4070 12 GB class: DLSS Quality + Series S profile, the shipped default for 12 GB NVIDIA cards",
+                        "sha256":  "d662701f6bcecb9ec29d4cb1314f84c307b332a1ad13ad175a49a3f4407badfb"
+                    },
+                    {
+                        "id":  "nvidia12-performance",
+                        "gpu_match":  {
+                                          "vendor":  "nvidia",
+                                          "vram_min_gb":  11
+                                      },
+                        "preset":  "rtx4070-12-performance",
+                        "confidence":  "medium",
+                        "submitter_note":  "12 GB NVIDIA card that wants more frames: DLSS Balanced + Series S profile",
+                        "sha256":  "2eaa52a4153289e47a84b5a672fab187b690dc1590f275e34ed788d9fcd42961"
+                    },
+                    {
+                        "id":  "nvidia12-quality",
+                        "gpu_match":  {
+                                          "vendor":  "nvidia",
+                                          "vram_min_gb":  11
+                                      },
+                        "preset":  "rtx4070-12-quality",
+                        "confidence":  "medium",
+                        "submitter_note":  "RTX 4070 12 GB: Series X profile + DLSS Quality + 3000 MB stream budget, needs VRAM headroom",
+                        "sha256":  "330aa51a1504b34a363e7ac4f805b7715cbe4dc7b4d6bd73d5efc81fc99e5026"
+                    },
+                    {
+                        "id":  "amd16-balanced",
+                        "gpu_match":  {
+                                          "vendor":  "amd",
+                                          "vram_min_gb":  16
+                                      },
+                        "preset":  "amd16-balanced",
+                        "confidence":  "medium",
+                        "submitter_note":  "AMD 16 GB class: FSR Balanced + Series X profile",
+                        "sha256":  "4b1d27d3fa2a28c54247e0ff7be2c776ab3bef43428c9a12da57fda3145dc651"
+                    },
+                    {
+                        "id":  "amd16-performance",
+                        "gpu_match":  {
+                                          "vendor":  "amd",
+                                          "vram_min_gb":  16
+                                      },
+                        "preset":  "amd16-performance",
+                        "confidence":  "medium",
+                        "submitter_note":  "AMD 16 GB class, more frames: FSR Performance + Series X profile",
+                        "sha256":  "c1dd3538782a89f216227308f8e979a3887038cdabd4fa443589dc1d8fdf29fb"
+                    },
+                    {
+                        "id":  "lowvram-8gb",
+                        "gpu_match":  {
+                                          "vendor":  "any",
+                                          "vram_min_gb":  6
+                                      },
+                        "preset":  "lowvram-8gb",
+                        "confidence":  "low",
+                        "submitter_note":  "8 GB class cards: Series S profile with 2500 MB stream budget",
+                        "sha256":  "5937f98e960e1f471c86911fce46add91889a016fad6e2ed3d250ebf469bed85"
+                    },
+                    {
+                        "id":  "lowend",
+                        "gpu_match":  {
+                                          "vendor":  "any",
+                                          "vram_min_gb":  0
+                                      },
+                        "preset":  "lowend",
+                        "confidence":  "low",
+                        "submitter_note":  "Weak PC or notebook: Performance profile on Series S",
+                        "sha256":  "8f9df14c94ad1c1f6cebbcc14be3558930bb5e25b8b377362b5a93fc21f81ccb"
+                    }
+                ]
+}

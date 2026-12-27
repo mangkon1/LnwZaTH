@@ -1,48 +1,33 @@
 ﻿<#
-  LnwZaTH dashboard shell (mockup redesign): sidebar tabs, hardware budget
-  readings, Pro Mode [perf] controls and the backup / rollback page.
-  Dot-sourced by LnwZaTH.ps1 after LnwZaTH-Ui.ps1. Called once from
-  Show-WpfLauncher with the loaded window and its refresh scriptblock.
-
-  Budget readings are real system reads (CIM + performance counters). When a
-  counter is not available the value shows "-" instead of a guess. Memory is
-  always shown in GB. The refresh timer runs only while the window is open.
+  LnwZaTH dashboard shell: sidebar tabs, live hardware readings (sampled off the UI thread),
+  the P2 budget estimate, Pro Mode [perf] controls (P1), safe mode / backup / rollback,
+  the P5 guide and diagnostics export. Dot-sourced by LnwZaTH.ps1 after LnwZaTH-Ui.ps1.
+  Called once from Show-WpfLauncher with the loaded window and its refresh scriptblock.
 #>
 
 function Format-LnwGb([double]$gb) {
     return ([string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.0}', $gb))
 }
 
+# Synchronous snapshot (kept for tools/tests). The dashboard itself calls the same reads in a
+# background runspace so CIM / performance counters never block the window.
 function Get-LnwBudgetSnapshot($gpu, $cpuInfo) {
     $snap = @{ CpuPct = $null; RamUsedGB = $null; RamTotalGB = $null; VramUsedGB = $null; VramTotalGB = $null; CpuGHz = $null; Cores = 0 }
     if ($cpuInfo) { $snap.Cores = [int]$cpuInfo.Cores }
-    # CPU load
     try {
         $load = (Get-CimInstance Win32_Processor -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average).Average
         if ($null -ne $load) { $snap.CpuPct = [math]::Round([double]$load) }
     } catch { }
-    if ($null -eq $snap.CpuPct) {
-        try {
-            $pc = New-Object System.Diagnostics.PerformanceCounter('Processor', '% Processor Time', '_Total')
-            [void]$pc.NextValue(); Start-Sleep -Milliseconds 120
-            $snap.CpuPct = [math]::Round([double]$pc.NextValue()); $pc.Dispose()
-        } catch { }
-    }
     try {
         $mhz = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).CurrentClockSpeed
         if ($mhz) { $snap.CpuGHz = [math]::Round([double]$mhz / 1000.0, 1) }
     } catch { }
-    # RAM (KB from CIM -> GB)
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $totalKb = [double]$os.TotalVisibleMemorySize; $freeKb = [double]$os.FreePhysicalMemory
-        if ($totalKb -gt 0) {
-            $snap.RamTotalGB = $totalKb / 1MB
-            $snap.RamUsedGB = ($totalKb - $freeKb) / 1MB
-        }
+        if ($totalKb -gt 0) { $snap.RamTotalGB = $totalKb / 1MB; $snap.RamUsedGB = ($totalKb - $freeKb) / 1MB }
     } catch { }
     if ($null -eq $snap.RamTotalGB -and $cpuInfo -and $cpuInfo.RamGB) { $snap.RamTotalGB = [double]$cpuInfo.RamGB }
-    # VRAM: dedicated usage summed over adapters (bytes -> GB)
     if ($gpu -and $gpu.VramGB) { $snap.VramTotalGB = [double]$gpu.VramGB }
     try {
         $samples = (Get-Counter '\GPU Adapter Memory(*)\Dedicated Usage' -ErrorAction Stop).CounterSamples
@@ -124,6 +109,7 @@ function New-LnwCombo([string[]]$items, [double]$width = 170) {
 
 function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
     $thai = ((Get-LnwLanguage) -eq 'th')
+    $cpuInfo = $Cpu
     $pages = @{
         home   = $win.FindName('PageHome')
         budget = $win.FindName('PageBudget')
@@ -137,6 +123,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         safe   = $win.FindName('BtnNavSafe')
     }
     $script:LnwDashPage = 'home'
+    $script:LnwDashControls = @{}
     $showPage = {
         param([string]$page)
         $script:LnwDashPage = $page
@@ -151,7 +138,6 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
             }
         }
         if ($page -eq 'safe') { & $script:LnwDashRefreshSafe }
-        # Home shows its own poster Play button, so hide the duplicate footer Play there.
         $ctaBar = $win.FindName('CtaBar')
         if ($ctaBar) { $ctaBar.Visibility = if ($page -eq 'home') { 'Collapsed' } else { 'Visible' } }
     }.GetNewClosure()
@@ -163,12 +149,56 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
     & $showPage 'home'
     $script:LnwDashShowPage = $showPage
 
-    # ---------------- budget readings + timer (stopped when the window closes)
-    $updateBudget = {
-        $snap = Get-LnwBudgetSnapshot $gpu $Cpu
+    # ---------------- budget estimate (P2, pure calculation; instant when a setting changes)
+    $updatePlan = {
+        param($overrides = @{})
+        try {
+            $be = Get-LnwBudgetEstimate $cfg $gpu $cpuInfo $overrides
+            $win.FindName('TxtPlanProfile').Text = $be.ProfileText
+            $win.FindName('TxtPlanVram').Text = ('VRAM: ' + $be.VramText + '  (±' + [string]$be.VramEstMB + ' MB โดยประมาณ)')
+            $win.FindName('TxtPlanRam').Text = ('RAM: ' + $be.RamText)
+            $win.FindName('TxtPlanCpu').Text = ('CPU: ' + $be.CpuText + '  (ภาระโดยประมาณ)')
+            $col = if ($be.Status -eq 'ok') { '#10B981' } elseif ($be.Status -eq 'low') { '#FBBF24' } else { '#F43F5E' }
+            $st = $win.FindName('TxtPlanStatus')
+            $st.Text = ('สถานะ: ' + $be.StatusText + ' (' + $be.Status + ', ใช้สูงสุด ' + [string]$be.WorstPct + '%)' + $(if ($be.Calibrated) { ' • calibrated' } else { '' }))
+            $st.Foreground = New-WpfBrush $col
+            $win.FindName('TxtPlanAdvice').Text = ('คำแนะนำ: ' + ($be.Recommendations -join ' | '))
+        } catch { }
+    }.GetNewClosure()
+
+    # ---------------- hardware readings: sampled in a background runspace; the UI only reads results
+    $sampler = {
+        param($vramTotal)
+        $snap = @{ CpuPct = $null; RamUsedGB = $null; RamTotalGB = $null; VramUsedGB = $null; VramTotalGB = $(if ($vramTotal -gt 0) { [double]$vramTotal } else { $null }); CpuGHz = $null; Cores = 0 }
+        try {
+            $c = @(Get-CimInstance Win32_Processor -ErrorAction Stop)
+            if ($c.Count -gt 0) {
+                $load = ($c | Measure-Object -Property LoadPercentage -Average).Average
+                if ($null -ne $load) { $snap.CpuPct = [math]::Round([double]$load) }
+                $mhz = ($c | Select-Object -First 1).CurrentClockSpeed
+                if ($mhz) { $snap.CpuGHz = [math]::Round([double]$mhz / 1000.0, 1) }
+                $snap.Cores = [int](($c | Measure-Object NumberOfCores -Sum).Sum)
+            }
+        } catch { }
+        try {
+            $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+            $totalKb = [double]$os.TotalVisibleMemorySize; $freeKb = [double]$os.FreePhysicalMemory
+            if ($totalKb -gt 0) { $snap.RamTotalGB = $totalKb / 1MB; $snap.RamUsedGB = ($totalKb - $freeKb) / 1MB }
+        } catch { }
+        try {
+            $samples = (Get-Counter '\GPU Adapter Memory(*)\Dedicated Usage' -ErrorAction Stop).CounterSamples
+            $bytes = ($samples | Measure-Object -Property CookedValue -Sum).Sum
+            if ($null -ne $bytes) { $snap.VramUsedGB = [double]$bytes / 1GB }
+        } catch { }
+        return $snap
+    }
+    $script:LnwBudgetAsync = $null
+    $script:LnwBudgetAsyncPower = $null
+    $script:LnwBudgetLast = @{ CpuPct = $null; RamUsedGB = $null; RamTotalGB = $(if ($cpuInfo) { [double]$cpuInfo.RamGB } else { $null }); VramUsedGB = $null; VramTotalGB = $(if ($gpu) { [double]$gpu.VramGB } else { $null }); CpuGHz = $null; Cores = $(if ($cpuInfo) { [int]$cpuInfo.Cores } else { 0 }) }
+    $applyBudget = {
+        param($snap)
         $txt = Get-LnwBudgetTexts $snap ((Get-LnwLanguage) -eq 'th')
         $win.FindName('TxtHomeCpu').Text = $txt.Cpu
-        # Compact home bars: GB plus used percent, e.g. 11.4 / 32.0 GB (36%)
         $win.FindName('TxtHomeRam').Text = if ($null -ne $snap.RamUsedGB -and $snap.RamTotalGB) { '{0} ({1}%)' -f $txt.Ram, [int]$txt.RamPct } else { $txt.Ram }
         $win.FindName('TxtHomeVram').Text = if ($null -ne $snap.VramUsedGB -and $snap.VramTotalGB) { '{0} ({1}%)' -f $txt.Vram, [int]$txt.VramPct } else { $txt.Vram }
         $win.FindName('BarHomeCpu').Value = [double]$txt.CpuPct
@@ -187,56 +217,106 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         $win.FindName('TxtHomeRam').ToolTip = $txt.Ram
         $win.FindName('TxtHomeVram').ToolTip = $txt.Vram
     }.GetNewClosure()
+    $startSample = {
+        if ($script:LnwBudgetAsync) { return }
+        try {
+            $ps = [powershell]::Create()
+            [void]$ps.AddScript($sampler.ToString()).AddArgument($(if ($gpu) { [double]$gpu.VramGB } else { 0 }))
+            $script:LnwBudgetAsync = $ps
+            $script:LnwBudgetAsyncPower = $ps.BeginInvoke()
+        } catch { $script:LnwBudgetAsync = $null; $script:LnwBudgetAsyncPower = $null }
+    }.GetNewClosure()
     $timer = New-Object System.Windows.Threading.DispatcherTimer
-    $timer.Interval = [TimeSpan]::FromSeconds(3)
-    $timer.Add_Tick({ try { & $updateBudget } catch { } }.GetNewClosure())
-    try { & $updateBudget } catch { }
-    $timer.Start()
-    $win.Add_Closed({ try { $timer.Stop() } catch { } }.GetNewClosure())
+    $timer.Interval = [TimeSpan]::FromSeconds(4)
+    $timer.Add_Tick({
+            try {
+                if ($script:LnwBudgetAsync) {
+                    if ($script:LnwBudgetAsyncPower.IsCompleted) {
+                        try {
+                            $res = $script:LnwBudgetAsync.EndInvoke($script:LnwBudgetAsyncPower)
+                            if ($res -and $res[0]) { $script:LnwBudgetLast = $res[0]; & $applyBudget $script:LnwBudgetLast }
+                        } catch { } finally { try { $script:LnwBudgetAsync.Dispose() } catch { }; $script:LnwBudgetAsync = $null; $script:LnwBudgetAsyncPower = $null }
+                    }
+                } else { & $startSample }
+            } catch { }
+        }.GetNewClosure())
+    $win.Add_Closed({
+            try { $timer.Stop() } catch { }
+            try { if ($script:LnwBudgetAsync) { $script:LnwBudgetAsync.Dispose() } } catch { }
+            $script:LnwBudgetAsync = $null
+        }.GetNewClosure())
     $win.FindName('BtnPlay').Add_PreviewMouseLeftButtonDown({ try { $timer.Stop() } catch { } }.GetNewClosure())
+    try { & $applyBudget $script:LnwBudgetLast } catch { }
+    & $startSample
+    $timer.Start()
+    & $updatePlan @{}
 
     # ---------------- CPU assist toggle (budget page)
     $assist = $win.FindName('TogCpuAssist')
-    $assist.IsChecked = ((Get-CpuAssist $cfg $Cpu $gpu).Active)
+    $assist.IsChecked = ((Get-CpuAssist $cfg $cpuInfo $gpu).Active)
     $assist.Add_Click({
             $cfg['cpu_assist'] = if ($assist.IsChecked) { 'on' } else { 'off' }
             $cfg['experience'] = 'custom'
             try { Save-Ini $cfg } catch { }
             & $refreshMain
+            & $updatePlan @{}
         }.GetNewClosure())
 
     # ---------------- Pro Mode [perf] controls
     $panel = $win.FindName('PerfPanel')
     $script:LnwDashSync = $false
+    $updateNotes = {
+        try {
+            $rp = Resolve-LnwPerfConfig $cfg @()
+            $pace = Get-LnwFramePacingOwner $rp.Perf $cfg $gpu
+            $note = 'Frame pacing owner: ' + $pace.Owner
+            if (@($pace.Notes).Count -gt 0) { $note += '  |  คำเตือน: ' + (@($pace.Notes) -join '; ') }
+            $tn = $win.FindName('TxtPacingNote')
+            $tn.Text = $note
+            $tn.Foreground = New-WpfBrush $(if (@($pace.Notes).Count -gt 0) { '#FBBF24' } else { '#10B981' })
+            $cl = @(Get-LnwPerfChecklistLines $rp.Perf $gpu)
+            if ($cl.Count -gt 0) { $win.FindName('TxtPerfChecklist').Text = (($cl | ForEach-Object { '• ' + $_.Text }) -join "`n") } else { $win.FindName('TxtPerfChecklist').Text = '' }
+        } catch { }
+    }.GetNewClosure()
     $savePerf = {
         param([string]$key, [string]$value)
         if ($script:LnwDashSync) { return }
         $cfg[$key] = $value
         try { Save-Ini $cfg } catch { }
-    }
+        & $updateNotes
+        & $updatePlan @{}
+    }.GetNewClosure()
     $addToggle = {
         param([string]$title, [string]$note, [string]$key, [string]$onValue, [string]$offValue)
         $sw = New-Object System.Windows.Controls.CheckBox
         $sw.Style = $win.FindResource('Switch')
         $sw.IsChecked = ([string]$cfg[$key] -eq $onValue)
+        $sw.Tag = $key
+        $script:LnwDashControls[$key] = $sw
         $sw.Add_Click({
                 $val = if ($sw.IsChecked) { $onValue } else { $offValue }
                 & $savePerf $key $val
+                # Turning Game DVR back to unchanged restores the registry values right away (also restored at game exit).
+                if ($key -eq 'game_dvr' -and $val -eq 'unchanged') {
+                    try { [void](Restore-LnwPerfChanges -OnlyGameExit -why 'ui-game-dvr-off') } catch { }
+                }
             }.GetNewClosure())
         [void]$panel.Children.Add((New-LnwPerfRow $title $note $sw))
         return $sw
-    }
+    }.GetNewClosure()
     $addCombo = {
         param([string]$title, [string]$note, [string]$key, [string[]]$values)
         $combo = New-LnwCombo $values
         $cur = [string]$cfg[$key]
         if ($cur -in $values) { $combo.SelectedItem = $cur } else { $combo.SelectedIndex = 0 }
+        $combo.Tag = $key
+        $script:LnwDashControls[$key] = $combo
         $combo.Add_SelectionChanged({
                 if ($null -ne $combo.SelectedItem) { & $savePerf $key ([string]$combo.SelectedItem) }
             }.GetNewClosure())
         [void]$panel.Children.Add((New-LnwPerfRow $title $note $combo))
         return $combo
-    }
+    }.GetNewClosure()
 
     if ($thai) {
         [void](& $addCombo 'CPU Affinity & Priority' 'เลือกคอร์ให้เกม (off = ไม่แตะ)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
@@ -244,27 +324,25 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         $dgpuSw = (& $addToggle 'บังคับการ์ดจอแยก (dGPU)' 'บังคับใช้การ์ดจอแยกสำหรับเกม (ช่วยโน้ตบุ๊กสองการ์ด)' 'dgpu_preference' 'force' 'unchanged')
         [void](& $addToggle 'สลับ Power Plan อัตโนมัติ' 'ระหว่างเล่นใช้ High performance แล้วคืนค่าเดิม กันเครื่องลดคล็อก' 'power_plan_mode' 'high_performance' 'unchanged')
         [void](& $addCombo 'คุม Frame Pacing' 'ให้มีตัวคุมจังหวะเฟรมแค่ตัวเดียว จะได้ไม่กระตุก' 'frame_pacing_owner' @('auto', 'vsync', 'reflex', 'cap'))
-        [void](& $addToggle 'ปิด Game DVR' 'ลดงานเบื้องหลังจาก Game Bar (อัดคลิปด้วย Game Bar ไม่ได้จนกว่าจะคืนค่า)' 'game_dvr' 'off' 'unchanged')
+        [void](& $addToggle 'ปิด Game DVR' 'ลดงานเบื้องหลังจาก Game Bar ระหว่างเล่น แล้วคืนค่าเดิมตอนจบเกม/ปิดสวิตช์' 'game_dvr' 'off' 'unchanged')
         [void](& $addToggle 'แคช SHA-256' 'ใช้ผลตรวจไฟล์เดิมเมื่อไฟล์ไม่เปลี่ยน (เปิด launcher เร็วขึ้น)' 'sha_cache_enabled' 'on' 'off')
         [void](& $addToggle 'โหมดทดสอบ A/B (perf_ab)' 'ปิด = ฝั่ง A ของการทดสอบ ใช้ค่าเริ่มต้นทั้งหมด' 'perf_ab' 'on' 'off')
         [void](& $addToggle 'ปิด Power Throttling ของเกม' 'ไม่ให้ Windows หน่วงโปรเซสเกม เฟรมจะได้ไม่ตก' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'บันทึกตอนเปิดเกม (launch_log)' 'quiet = เขียน log น้อยลงตอนเริ่ม' 'launch_log' @('normal', 'quiet'))
-        [void](& $addCombo 'โหมดประสิทธิภาพ (perf_profile)' 'low = ลดรายละเอียด log ตอนเปิด' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addCombo 'โหมดประสิทธิภาพ (perf_profile)' 'low = เป้าทรัพยากรต่ำ + log เงียบ | balanced/high = เป้างบประมาณสูงขึ้น' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
     } else {
         [void](& $addCombo 'CPU Affinity & Priority' 'Choose cores for the engine (affinity_mode: off = unchanged)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
         [void](& $addCombo 'Process priority (cpu_priority)' 'Keep normal; higher can make workers compete' 'cpu_priority' @('normal', 'abovenormal', 'high'))
         $dgpuSw = (& $addToggle 'Force discrete GPU (dGPU)' 'Use the faster GPU for the game (helps dual-GPU laptops)' 'dgpu_preference' 'force' 'unchanged')
         [void](& $addToggle 'Auto Power Plan' 'High performance while playing, restored after (fewer clock drops)' 'power_plan_mode' 'high_performance' 'unchanged')
         [void](& $addCombo 'Frame Pacing owner' 'One owner of frame pacing (fewer judders)' 'frame_pacing_owner' @('auto', 'vsync', 'reflex', 'cap'))
-        [void](& $addToggle 'Turn off Game DVR' 'Less Game Bar background work (Game Bar recording stops until restored)' 'game_dvr' 'off' 'unchanged')
+        [void](& $addToggle 'Turn off Game DVR' 'Less Game Bar background work while playing; restored at game exit or when turned off' 'game_dvr' 'off' 'unchanged')
         [void](& $addToggle 'SHA-256 cache' 'Reuse file checks while files are unchanged (faster launcher start)' 'sha_cache_enabled' 'on' 'off')
         [void](& $addToggle 'A/B test mode (perf_ab)' 'Off = side A of the test, all defaults' 'perf_ab' 'on' 'off')
         [void](& $addToggle 'Disable power throttling for the game' 'Stops Windows slowing the game process (fewer slow frames)' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'Launch log (launch_log)' 'quiet = fewer log lines at start' 'launch_log' @('normal', 'quiet'))
-        [void](& $addCombo 'Performance profile (perf_profile)' 'low = quieter launch log' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addCombo 'Performance profile (perf_profile)' 'low = lower budget target + quiet log | balanced/high = higher budget target' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
     }
-    # The launcher already sets GpuPreference=2 when set_gpu_preference=1 (default).
-    # Keep that key in step with the dGPU switch so turning it off really stops the preference.
     if ($dgpuSw) {
         $dgpuSw.IsChecked = (([string]$cfg['dgpu_preference'] -eq 'force') -or ([string]$cfg['set_gpu_preference'] -eq '1'))
         $dgpuSw.Add_Click({
@@ -272,7 +350,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
                 try { Save-Ini $cfg } catch { }
             }.GetNewClosure())
     }
-    # FPS cap slider + number
+    # FPS cap slider + number: save once after the user stops dragging (debounce), never on every tick.
     $capPanel = New-Object System.Windows.Controls.StackPanel
     $capPanel.Orientation = 'Horizontal'
     $slider = New-Object System.Windows.Controls.Slider
@@ -280,21 +358,90 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
     $slider.Width = 130; $slider.VerticalAlignment = 'Center'
     $capNow = 0; [void][int]::TryParse([string]$cfg['fps_cap'], [ref]$capNow)
     $slider.Value = [math]::Min(240, [math]::Max(0, $capNow))
+    $slider.Tag = 'fps_cap'
     $capLbl = New-Object System.Windows.Controls.TextBlock
     $capLbl.Text = [string][int]$slider.Value; $capLbl.Width = 34; $capLbl.Foreground = New-WpfBrush '#FFF7ED'
     $capLbl.VerticalAlignment = 'Center'; $capLbl.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
     [void]$capPanel.Children.Add($slider); [void]$capPanel.Children.Add($capLbl)
+    $script:LnwDashControls['fps_cap'] = $slider
+    $capSaveTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $capSaveTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+    $script:LnwCapSaveTimer = $capSaveTimer
+    $capSaveTimer.Add_Tick({
+            $capSaveTimer.Stop()
+            if ($script:LnwDashSync) { return }
+            $newVal = [string][int]$slider.Value
+            if ([string]$cfg['fps_cap'] -ne $newVal) {
+                $cfg['fps_cap'] = $newVal
+                try { Save-Ini $cfg } catch { }
+            }
+            & $updateNotes
+            & $updatePlan @{}
+        }.GetNewClosure())
     $slider.Add_ValueChanged({
             $capLbl.Text = [string][int]$slider.Value
-            & $savePerf 'fps_cap' ([string][int]$slider.Value)
+            # Live preview in the budget card while dragging; the ini is written by the debounce timer.
+            & $updatePlan @{ fps_cap = [string][int]$slider.Value }
+            $capSaveTimer.Stop(); $capSaveTimer.Start()
         }.GetNewClosure())
     if ($thai) { [void]$panel.Children.Add((New-LnwPerfRow 'จำกัด FPS (fps_cap)' '0 = ไม่ล็อก FPS ใช้เมื่อ launcher เป็นตัวคุมจังหวะเฟรม' $capPanel)) }
     else { [void]$panel.Children.Add((New-LnwPerfRow 'FPS cap (fps_cap)' '0 = no launcher cap; used when the launcher owns pacing' $capPanel)) }
+    & $updateNotes
+
+    # ---------------- reset [perf] keys / re-check checklist
+    $win.FindName('BtnPerfReset').Add_Click({
+            if ($script:LnwDashSync) { return }
+            $changed = @(Reset-LnwPerfKeys $cfg)
+            try { Save-Ini $cfg } catch { }
+            $script:LnwDashSync = $true
+            try {
+                foreach ($k in $script:LnwDashControls.Keys) {
+                    $ctl = $script:LnwDashControls[$k]
+                    $val = [string]$cfg[$k]
+                    if ($ctl -is [System.Windows.Controls.CheckBox]) {
+                        $onVal = $null
+                        foreach ($pair in @(@('dgpu_preference', 'force'), @('power_plan_mode', 'high_performance'), @('game_dvr', 'off'), @('sha_cache_enabled', 'on'), @('perf_ab', 'on'), @('power_throttling', 'off'))) {
+                            if ($pair[0] -eq $k) { $onVal = $pair[1] }
+                        }
+                        $ctl.IsChecked = ($null -ne $onVal -and $val -eq $onVal)
+                    } elseif ($ctl -is [System.Windows.Controls.ComboBox]) {
+                        $ctl.SelectedItem = $val
+                    } elseif ($ctl -is [System.Windows.Controls.Slider]) {
+                        $n = 0; [void][int]::TryParse($val, [ref]$n); $ctl.Value = $n
+                    }
+                }
+            } finally { $script:LnwDashSync = $false }
+            & $updateNotes
+            & $updatePlan @{}
+            $win.FindName('TxtSafeStatus').Text = if ($thai) { 'Reset ค่า [perf] เป็นค่าเริ่มต้นแล้ว (' + $changed.Count + ' คีย์)' } else { 'Reset [perf] keys to defaults (' + $changed.Count + ' key(s))' }
+        }.GetNewClosure())
+    $win.FindName('BtnRecheck').Add_Click({ & $updateNotes }.GetNewClosure())
+    $win.FindName('BtnBudgetReset').Add_Click({
+            if ($script:LnwDashSync) { return }
+            [void](Reset-LnwPerfKeys $cfg)
+            try { Save-Ini $cfg } catch { }
+            & $updatePlan @{}
+        }.GetNewClosure())
+    $win.FindName('BtnCalibrate').Add_Click({
+            $csv = Join-Path $Root 'docs\perf\raw\frames-summary.csv'
+            if (-not (Test-Path -LiteralPath $csv)) {
+                $alt = @(Get-ChildItem -LiteralPath (Join-Path $Root 'docs\perf\raw') -Filter '*frames-summary*.csv' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+                if ($alt.Count -gt 0) { $csv = $alt[0].FullName } else { $csv = '' }
+            }
+            if (-not $csv) {
+                $win.FindName('TxtPlanStatus').Text = if ($thai) { 'ยังไม่มีไฟล์ผล benchmark: รัน tools\perf\Measure-LnwZaTH-Frames.ps1 ก่อน' } else { 'No benchmark summary yet: run tools\perf\Measure-LnwZaTH-Frames.ps1 first' }
+            } else {
+                $cv = Set-LnwBudgetCalibration $csv $cfg $gpu $cpuInfo
+                $win.FindName('TxtPlanStatus').Text = if ($cv.Ok) { 'Calibrate แล้ว: ' + $cv.Summary } else { 'Calibrate ไม่สำเร็จ: ' + $cv.Why }
+                & $updatePlan @{}
+            }
+        }.GetNewClosure())
 
     $win.FindName('BtnOpenAdv').Add_Click({
             $win.Cursor = [System.Windows.Input.Cursors]::Wait
             try { Show-Advanced $cfg $gpu $null } finally { $win.Cursor = [System.Windows.Input.Cursors]::Arrow }
             & $refreshMain
+            & $updatePlan @{}
         }.GetNewClosure())
 
     # ---------------- safety page
@@ -305,15 +452,18 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         $gs = Read-LnwCrashGuard
         $badge = $win.FindName('TxtCrashBadge')
         $reset = $win.FindName('BtnResetSafe')
+        $reason = $win.FindName('TxtSafeReason')
         if ($gs['safe_mode']) {
             $badge.Text = if ($thai) { 'Crash Guard: Safe Mode' } else { 'Crash Guard: safe mode' }
             $reset.Visibility = 'Visible'
+            $reason.Text = if ($thai) { 'สาเหตุ: ' + [string]$gs['reason'] + ' | ครั้งล่าสุด: ' + [string]$gs['last'] } else { 'Reason: ' + [string]$gs['reason'] + ' | last: ' + [string]$gs['last'] }
             $win.FindName('TxtFootSafe').Text = 'Safe Mode'
-            $win.FindName('TxtFootSafeSub').Text = if ($thai) { 'เปิดเพราะเกมหลุดซ้ำ' } else { 'on after repeated crashes' }
+            $win.FindName('TxtFootSafeSub').Text = if ($thai) { 'เปิดเพราะเกมหลุดซ้ำ — ดูเหตุผลในแท็บสำรอง' } else { 'on after repeated crashes' }
         } else {
             $on = ([string]$cfg['crash_guard'] -ne 'off')
             $badge.Text = if ($thai) { if ($on) { 'Crash Guard: พร้อม' } else { 'Crash Guard: ปิด' } } else { if ($on) { 'Crash Guard: ready' } else { 'Crash Guard: off' } }
             $reset.Visibility = 'Collapsed'
+            $reason.Text = ''
             $win.FindName('TxtFootSafe').Text = 'Safe Mode'
             $win.FindName('TxtFootSafeSub').Text = if ($thai) { if ($on) { 'สำรองและกู้คืนเปิดอยู่' } else { 'Crash Guard ปิดอยู่' } } else { if ($on) { 'Backup & Restore on' } else { 'Crash Guard off' } }
         }
@@ -333,7 +483,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         }.GetNewClosure())
     $win.FindName('BtnResetSafe').Add_Click({
             [void](Reset-LnwCrashGuard)
-            $status.Text = if ($thai) { 'ออกจาก Safe Mode แล้ว' } else { 'Left safe mode' }
+            $status.Text = if ($thai) { 'ออกจาก Safe Mode แล้ว — ลองเปิดเกมอีกครั้งได้เลย' } else { 'Left safe mode - try launching again' }
             & $script:LnwDashRefreshSafe
         }.GetNewClosure())
     $win.FindName('BtnBackupNow').Add_Click({
@@ -355,6 +505,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
                 foreach ($key in @($fresh.Keys)) { $cfg[$key] = $fresh[$key] }
                 $status.Text = if ($thai) { 'กู้คืน INI จาก ' + $name } else { 'INI restored from ' + $name }
                 & $refreshMain
+                & $updatePlan @{}
             } else {
                 $status.Text = if ($thai) { 'กู้คืนไม่สำเร็จ: ' + $rs.Why } else { 'Restore failed: ' + $rs.Why }
             }
@@ -365,5 +516,39 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
             $status.Text = if ($thai) { 'Rollback: คืนค่า {0}, ไม่สำเร็จ {1}, เหลือ {2}' -f $rb.Restored, $rb.Failed, $rb.Left } else { 'Rollback: restored {0}, failed {1}, left {2}' -f $rb.Restored, $rb.Failed, $rb.Left }
             & $script:LnwDashRefreshSafe
         }.GetNewClosure())
-    & $script:LnwDashRefreshSafe
+    $win.FindName('BtnSysChecklistNow').Add_Click({
+            try { $status.Text = ((Get-LnwSystemChecklist $cfg $gpu) -join "`r`n") } catch { $status.Text = 'checklist failed: ' + $_.Exception.Message }
+        }.GetNewClosure())
+
+    # ---------------- P5 guide (checklist bound to guide_* ini keys; nothing changes the system)
+    $guidePanel = $win.FindName('GuidePanel')
+    foreach ($gi in @(Get-LnwGuideItems)) {
+        $cb = New-Object System.Windows.Controls.CheckBox
+        $cb.Content = ($gi.Title + ' — ' + $gi.Detail + '  [ความเสี่ยง: ' + $gi.Risk + ']')
+        $cb.Foreground = New-WpfBrush '#FFF7ED'
+        $cb.FontSize = 12
+        $cb.Margin = New-Object System.Windows.Thickness(0, 3, 0, 3)
+        $cb.IsChecked = ([string]$cfg[$gi.Key] -eq '1')
+        $gkey = [string]$gi.Key
+        $cb.Add_Click({
+                $cfg[$gkey] = if ($cb.IsChecked) { '1' } else { '0' }
+                try { Save-Ini $cfg } catch { }
+            }.GetNewClosure())
+        [void]$guidePanel.Children.Add($cb)
+    }
+    $win.FindName('BtnExportDiag').Add_Click({
+            try {
+                $dg = Export-LnwDiagnostics '' $cfg $gpu $cpuInfo
+                $win.FindName('TxtGuideNote').Text = if ($thai) { 'ส่งออกแล้ว: ' + $dg.Path } else { 'Exported: ' + $dg.Path }
+            } catch { $win.FindName('TxtGuideNote').Text = 'diagnostics failed: ' + $_.Exception.Message }
+        }.GetNewClosure())
+    $win.FindName('BtnMinReq').Add_Click({
+            try {
+                $mr = Test-LnwMinRequirements $gpu $cpuInfo $cfg
+                $txt = ($mr.Rows | ForEach-Object { '{0}: {1} ({2}) {3}' -f $_.Item, $_.State, $_.Detail, $_.Advice }) -join "`r`n"
+                $win.FindName('TxtGuideNote').Text = ('สรุปขั้นต่ำ: ' + $mr.Overall + "`r`n" + $txt)
+                $win.FindName('TxtPlanMinReq').Text = ('ขั้นต่ำของเครื่อง: ' + $mr.Overall + ' | ' + (($mr.Rows | ForEach-Object { $_.Item + '=' + $_.State }) -join ', '))
+            } catch { $win.FindName('TxtGuideNote').Text = 'min requirements failed: ' + $_.Exception.Message }
+        }.GetNewClosure())
+    try { & $script:LnwDashRefreshSafe } catch { }
 }

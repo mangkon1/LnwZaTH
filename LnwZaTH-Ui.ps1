@@ -936,6 +936,23 @@ function Show-WpfLauncher($cfg, $gpu) {
                             </Border>
                         </UniformGrid>
                         <TextBlock x:Name="TxtBudgetNote" Text="" FontSize="12" Foreground="#C4B5D6" Margin="2,10,0,0" TextWrapping="Wrap"/>
+                        <!-- P2: budget model estimate (recalculates when a setting changes) -->
+                        <Border x:Name="BudgetPlanCard" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtPlanTitle" Text="งบประมาณการใช้งาน (ประเมิน)" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED"/>
+                                <TextBlock x:Name="TxtPlanProfile" Text="" FontSize="12" Foreground="#C4B5D6" Margin="0,2,0,8" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanVram" Text="VRAM: -" FontSize="13" Foreground="#FFF7ED" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanRam" Text="RAM: -" FontSize="13" Foreground="#FFF7ED" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanCpu" Text="CPU: -" FontSize="13" Foreground="#FFF7ED" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanStatus" Text="" FontSize="14" FontWeight="SemiBold" Foreground="#FBBF24" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanAdvice" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPlanMinReq" Text="" FontSize="12" Foreground="#C4B5D6" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="BtnBudgetReset" Style="{StaticResource SmallBtn}" Height="34" Padding="14,0" Content="Reset ค่าประสิทธิภาพ"/>
+                                    <Button x:Name="BtnCalibrate" Style="{StaticResource SmallBtn}" Height="34" Padding="14,0" Margin="8,0,0,0" Content="Calibrate จากผล benchmark"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -945,6 +962,17 @@ function Show-WpfLauncher($cfg, $gpu) {
                         <TextBlock x:Name="TxtAdvTitle" Text="ตั้งค่าขั้นสูง (Pro Mode)" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
                         <TextBlock x:Name="TxtAdvSub" Text="ปรับค่าเองได้ละเอียดขึ้น" FontSize="13" Foreground="#C4B5D6" Margin="0,2,0,12"/>
                         <UniformGrid x:Name="PerfPanel" Columns="2"/>
+                        <!-- P1: frame pacing warning + read-only checklists + reset -->
+                        <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,10,10">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtPacingNote" Text="" FontSize="12.5" Foreground="#FBBF24" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPerfChecklist" Text="" FontSize="12" Foreground="#C4B5D6" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="BtnPerfReset" Style="{StaticResource SmallBtn}" Height="34" Padding="14,0" Content="Reset ค่า [perf] ทั้งหมด"/>
+                                    <Button x:Name="BtnRecheck" Style="{StaticResource SmallBtn}" Height="34" Padding="14,0" Margin="8,0,0,0" Content="ตรวจ HAGS / ReBAR / NVIDIA อีกครั้ง"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <Grid Margin="0,6,0,12">
                             <Button x:Name="BtnOpenAdv" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal">
@@ -1120,10 +1148,10 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 </Grid>
                                 <Grid Margin="0,14,0,0">
                                     <StackPanel>
-                                        <TextBlock x:Name="TxtCrashGuardLbl" Text="สำรองค่า INI อัตโนมัติ" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFF7ED"/>
-                                        <TextBlock x:Name="TxtCrashGuardNote" Text="สำรองการตั้งค่าทุกครั้งก่อนปรับเปลี่ยน (backups\ini)" FontSize="11.5" Foreground="#C4B5D6"/>
+                                        <TextBlock x:Name="TxtCrashGuardLbl" Text="Crash Guard / Safe Mode อัตโนมัติ" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFF7ED"/>
+                                        <TextBlock x:Name="TxtCrashGuardNote" Text="เกมหลุดซ้ำ 2 ครั้งใน 5 นาที → ปิด tweak, คืนค่า INI ล่าสุด, เก็บ log (สำรอง INI อัตโนมัติทุกครั้งที่บันทึก, backups\ini)" FontSize="11.5" Foreground="#C4B5D6" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <CheckBox x:Name="TogCrashGuard" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="TogCrashGuard" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="เปิด/ปิด Crash Guard (ไม่ใช่การสำรอง INI ซึ่งทำงานอัตโนมัติเสมอ)"/>
                                 </Grid>
                                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                                     <Button x:Name="BtnRollbackNow" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Margin="0,0,8,0">
@@ -1133,9 +1161,24 @@ function Show-WpfLauncher($cfg, $gpu) {
                                         </StackPanel>
                                     </Button>
                                     <Button x:Name="BtnBackupNow" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Margin="0,0,8,0" Content="สำรอง INI ตอนนี้"/>
-                                    <Button x:Name="BtnResetSafe" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Content="ออกจาก Safe Mode" Visibility="Collapsed"/>
+                                    <Button x:Name="BtnResetSafe" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Margin="0,0,8,0" Content="ลองอีกครั้ง (ออกจาก Safe Mode)" Visibility="Collapsed"/>
+                                    <Button x:Name="BtnSysChecklistNow" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Content="ตรวจระบบ (อ่านเท่านั้น)"/>
                                 </StackPanel>
-                                <TextBlock x:Name="TxtSafeStatus" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtSafeReason" Text="" FontSize="12.5" Foreground="#FBBF24" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtSafeStatus" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <!-- P5: in-launcher guide and diagnostics export -->
+                        <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtGuideTitle" Text="คู่มือ: ตั้งค่า Windows + NVIDIA ให้ลื่นขึ้น" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED"/>
+                                <TextBlock x:Name="TxtGuideSub" Text="ติ๊กเมื่อทำแล้ว — launcher ไม่แก้ระบบให้เอง ทุกข้อเป็นทางเลือก" FontSize="11.5" Foreground="#C4B5D6" Margin="0,2,0,8"/>
+                                <StackPanel x:Name="GuidePanel"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="BtnExportDiag" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Margin="0,0,8,0" Content="ส่งออกข้อมูลวินิจฉัย (redact แล้ว)"/>
+                                    <Button x:Name="BtnMinReq" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Content="ตรวจขั้นต่ำของเครื่อง"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtGuideNote" Text="" FontSize="12" Foreground="#C4B5D6" Margin="0,8,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
                         <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12">
@@ -2120,7 +2163,16 @@ function Show-WpfLauncher($cfg, $gpu) {
     })
 
     & $refreshMain
-    if (Get-Command Initialize-LnwDash -ErrorAction SilentlyContinue) { try { Initialize-LnwDash $win $cfg $gpu $refreshMain } catch { } }
+    if (Get-Command Initialize-LnwDash -ErrorAction SilentlyContinue) {
+        try { Initialize-LnwDash $win $cfg $gpu $refreshMain }
+        catch {
+            # Never leave the dashboard failure silent: write the reason to logs\launcher-error.txt and keep the old UI usable.
+            try {
+                $dashErrDir = Join-Path $PSScriptRoot 'logs'; if (-not (Test-Path -LiteralPath $dashErrDir)) { New-Item -ItemType Directory -Path $dashErrDir -Force | Out-Null }
+                [IO.File]::AppendAllText((Join-Path $dashErrDir 'launcher-error.txt'), ("{0}`r`nDASHBOARD: {1}`r`n{2}`r`n" -f (Get-Date -Format s), $_.Exception.Message, $_.ScriptStackTrace), (New-Object System.Text.UTF8Encoding($true)))
+            } catch { }
+        }
+    }
     [void]$win.ShowDialog()
     Save-Ini $cfg
     return $script:launch

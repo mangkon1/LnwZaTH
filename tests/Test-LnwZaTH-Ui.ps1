@@ -41,11 +41,24 @@ $missing = @($calls | Sort-Object -Unique | Where-Object { -not $allNames.Contai
 Assert-True ($missing.Count -eq 0) ('every FindName target exists ' + ($missing -join ','))
 $badRadius = @([regex]::Matches($xamlText, '<(Button|TextBox|Grid|ComboBox|CheckBox|ListBox|StackPanel|DockPanel|ScrollViewer)\b[^>]*\bCornerRadius\s*='))
 Assert-True ($badRadius.Count -eq 0) 'no CornerRadius on controls that do not support it'
-foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon')) {
+foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon', 'TxtPacingNote', 'TxtPerfChecklist', 'BtnPerfReset', 'BtnRecheck', 'TxtPlanProfile', 'TxtPlanVram', 'TxtPlanRam', 'TxtPlanCpu', 'TxtPlanStatus', 'TxtPlanAdvice', 'BtnBudgetReset', 'BtnCalibrate', 'GuidePanel', 'BtnExportDiag', 'BtnMinReq', 'BtnSysChecklistNow', 'TxtSafeReason', 'TxtGuideNote')) {
     Assert-True ($allNames.ContainsKey($need)) ("element " + $need)
 }
 Assert-True ($ui -match 'Initialize-LnwDash') 'dashboard is initialised from Show-WpfLauncher'
 Assert-True (([IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH.ps1'))) -match 'LnwZaTH-Ui-Dash\.ps1') 'dashboard file is loaded'
+# Crash guard toggle must not be labelled as the INI backup anymore.
+Assert-True ($ui -match 'TxtCrashGuardLbl" Text="Crash Guard') 'crash guard toggle has the crash guard label'
+Assert-True ($ui -notmatch 'TxtCrashGuardLbl" Text="[^"]*INI') 'crash guard toggle is not labelled as INI backup'
+Assert-True ($ui -match 'DASHBOARD: ') 'dashboard init failure is logged'
+# The FPS slider saves through a debounce timer, not on every ValueChanged.
+Assert-True ($dash -match 'capSaveTimer') 'fps slider has a debounce timer'
+Assert-True ($dash -match 'Background|BeginInvoke|\[powershell\]::Create\(\)') 'budget snapshot runs off the UI thread'
+Assert-True ($dash -match 'Get-LnwBudgetEstimate') 'budget page uses the P2 estimate'
+Assert-True ($dash -match 'Restore-LnwPerfChanges -OnlyGameExit') 'game DVR toggle-off restores pending changes'
+Assert-True ($dash -match 'Get-LnwPerfChecklistLines') 'Pro Mode shows the read-only checklist'
+Assert-True ($dash -match 'Export-LnwDiagnostics') 'diagnostics export is wired'
+Assert-True ($dash -match 'Reset-LnwPerfKeys') 'reset button uses Reset-LnwPerfKeys'
+Assert-True ($dash -match 'Get-LnwGuideItems') 'guide items are rendered'
 
 # Every [perf] control writes a real key.
 . (Join-Path $repo 'LnwZaTH-Safety.ps1')

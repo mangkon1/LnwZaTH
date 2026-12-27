@@ -1,19 +1,24 @@
 ﻿<#
   LnwZaTH launcher self-update (Windows PowerShell 5.1+).
-  On startup the launcher asks GitHub whether mangkon1/LnwZaTH has a newer commit on the
-  configured branch. When it has, a notice is shown and the launcher updates itself right
-  away (no confirmation), then restarts. User settings, backups and logs are never touched.
-  Any network, download or extraction problem is logged and the current version keeps running.
-  Skip with -NoAutoUpdate or the environment variable LNWZATH_NO_AUTO_UPDATE=1.
+  OFF by default. Updates run only when the user turns on auto_update=on in LnwZaTH.ini,
+  passes -AutoUpdate on the command line, or sets LNWZATH_AUTO_UPDATE=1.
+  Before any file is written the user is asked to confirm (skip with -AssumeYes for scripts).
+  The download is verified file by file against the commit's Git blob ids, the current files
+  are backed up, and each file is swapped in atomically with rollback on any failure.
+  User settings, backups and logs are never touched. Any network, download or extraction
+  problem is logged and the current version keeps running.
+  Offline packages: Import-LnwOfflineUpdate -ZipPath <file> -ExpectedSha256 <sha256>.
 #>
 
 # ---------------------------------------------------------------- one place to configure
 $script:LnwUpdRepo        = 'mangkon1/LnwZaTH'
-$script:LnwUpdBranch      = 'main'
+$script:LnwUpdBranch      = 'lnwzath-rx9060xt'
 $script:LnwUpdTimeoutSec  = 5
 $script:LnwUpdApiBase     = 'https://api.github.com'
 $script:LnwUpdArchiveBase = 'https://github.com'
+$script:LnwUpdMirrors     = @('github', 'codeload')
 $script:LnwUpdStateName   = '.lnwzath-version.json'
+$script:LnwUpdManifestName = 'lnwzath-update-manifest.json'
 # Top-level folders that hold user data or runtime output: never written by an update.
 $script:LnwUpdKeepDirs    = @('backups', 'logs', 'data', 'cache', 'cache.prev', 'bin', 'mods', '.git')
 
@@ -22,7 +27,7 @@ function Write-LnwUpdateLog([string]$Root, [string]$Message) {
         $dir = Join-Path $Root 'logs'
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
         $line = "{0} {1}`r`n" -f (Get-Date -Format 's'), $Message
-        [IO.File]::AppendAllText((Join-Path $dir 'updater.log'), $line, (New-Object System.Text.UTF8Encoding($true)))
+        [IO.File]::AppendAllText((Join-Path $dir 'updater.log'), $line, (New-Object System.Text.UTF8Encoding($false)))
     } catch { }
 }
 
@@ -86,6 +91,26 @@ function Get-LnwUpdateRemote([string]$Repo, [string]$Branch, [int]$TimeoutSec, [
     } catch { return $null }
 }
 
+# Recursive tree of a commit: path (repo-relative, '/' separated) -> git blob SHA-1.
+# Used to verify every downloaded file against the commit before installing it.
+function Get-LnwUpdateTree([string]$Repo, [string]$Sha, [int]$TimeoutSec, [string]$ApiBase) {
+    if (-not $ApiBase) { $ApiBase = $script:LnwUpdApiBase }
+    $url = '{0}/repos/{1}/git/trees/{2}?recursive=1' -f $ApiBase.TrimEnd('/'), $Repo, $Sha
+    $text = Get-LnwUpdateText $url $TimeoutSec
+    if (-not $text) { return $null }
+    try {
+        $obj = $text | ConvertFrom-Json
+        if ($obj.truncated) { return $null }
+        $map = @{}
+        foreach ($entry in @($obj.tree)) {
+            if ([string]$entry.type -ne 'blob') { continue }
+            $map[[string]$entry.path] = ([string]$entry.sha).ToLowerInvariant()
+        }
+        if ($map.Count -eq 0) { return $null }
+        return $map
+    } catch { return $null }
+}
+
 # Latest stable release, or $null (prereleases are not returned by /releases/latest).
 function Get-LnwUpdateRelease([string]$Repo, [int]$TimeoutSec, [string]$ApiBase) {
     if (-not $ApiBase) { $ApiBase = $script:LnwUpdApiBase }
@@ -112,8 +137,9 @@ function Write-LnwUpdateState([string]$Root, [string]$Sha, [string]$Version, [st
     $obj = [ordered]@{ repo = $script:LnwUpdRepo; branch = $Branch; sha = $Sha; version = $Version; commitDate = $Date; updatedAt = (Get-Date).ToUniversalTime().ToString('o') }
     $tmp = $path + '.tmp'
     [IO.File]::WriteAllText($tmp, ($obj | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    if (Test-Path -LiteralPath $path) {
+        try { [IO.File]::Replace($tmp, $path, [NullString]::Value) } catch { Move-Item -LiteralPath $tmp -Destination $path -Force }
+    } else { Move-Item -LiteralPath $tmp -Destination $path -Force }
 }
 
 function Read-LnwUpdateVersion([string]$Root) {
@@ -152,7 +178,6 @@ function ConvertTo-LnwUpdateDate([string]$Text) {
 }
 
 # Decide whether the remote commit should be installed.
-# Known = $false means this copy has never recorded which commit it is.
 function Test-LnwUpdateNeeded([string]$LocalVersion, [string]$RemoteVersion, [string]$LocalSha, [string]$RemoteSha, [string]$LocalDate, [string]$RemoteDate, [bool]$Known) {
     $vcmp = 0
     if ($LocalVersion -or $RemoteVersion) { $vcmp = Compare-LnwUpdateVersion $RemoteVersion $LocalVersion }
@@ -187,15 +212,42 @@ function Test-LnwUpdateKeep([string]$Rel) {
     if ($script:LnwUpdKeepDirs -contains $parts[0].ToLowerInvariant()) { return $true }
     $leaf = $parts[$parts.Count - 1]
     if ($leaf -ieq $script:LnwUpdStateName) { return $true }
+    if ($leaf -ieq $script:LnwUpdManifestName) { return $true }
     if ($leaf -like '*.log') { return $true }
     # User settings (LnwZaTH.ini, controls.ini, ...) stay; only the shipped default is updated.
     if ($leaf -like '*.ini' -and $leaf -ine 'LnwZaTH.default.ini') { return $true }
     return $false
 }
 
+# Git blob SHA-1 of a file: SHA1("blob <length>\0" + bytes). Matches the GitHub tree API.
+function Get-LnwGitBlobSha1([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $header = [Text.Encoding]::ASCII.GetBytes(('blob {0}{1}' -f $bytes.Length, [char]0))
+    $all = New-Object byte[] ($header.Length + $bytes.Length)
+    [Array]::Copy($header, 0, $all, 0, $header.Length)
+    [Array]::Copy($bytes, 0, $all, $header.Length, $bytes.Length)
+    $sha = [Security.Cryptography.SHA1]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($all)) -replace '-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
+# Ask the user before installing. Returns $false when the dialog cannot be shown.
+# $script:LnwUpdConfirmHandler (optional scriptblock) lets tests answer without showing a window.
+function Confirm-LnwUpdateInstall([string]$Text) {
+    try {
+        if ($script:LnwUpdConfirmHandler) { return [bool](& $script:LnwUpdConfirmHandler $Text) }
+        if (-not [Environment]::UserInteractive) { return $false }
+        Add-Type -AssemblyName PresentationFramework -ErrorAction Stop
+        $ans = [System.Windows.MessageBox]::Show($Text, 'LnwZaTH', 'YesNo', 'Question')
+        return ($ans -eq 'Yes')
+    } catch { return $false }
+}
+
 # Extract a repo archive and copy it over Root. Returns @{ Ok; Changed; Backup; Why }.
-# Files are staged first, current files are backed up, then each file is swapped in.
-function Install-LnwUpdateArchive([string]$ZipPath, [string]$Root, [string]$WorkDir) {
+# Files are staged first, verified against $VerifyBlobs (repo-relative path -> git blob SHA-1)
+# and $VerifySha256 (path -> sha256) when given, current files are backed up, then each file
+# is swapped with File.Replace (atomic) and the previous files are restored on any failure.
+function Install-LnwUpdateArchive([string]$ZipPath, [string]$Root, [string]$WorkDir, [hashtable]$VerifyBlobs = $null, [hashtable]$VerifySha256 = $null) {
     $result = @{ Ok = $false; Changed = 0; Backup = ''; Why = '' }
     $stage = Join-Path $WorkDir 'stage'
     $backup = Join-Path $Root ('backups\updater-' + (Get-Date -Format 'yyyyMMdd_HHmmss'))
@@ -233,7 +285,19 @@ function Install-LnwUpdateArchive([string]$ZipPath, [string]$Root, [string]$Work
         $plan = New-Object System.Collections.ArrayList
         foreach ($item in $files) {
             $rel = $item.FullName.Substring($srcFull.Length).TrimStart('\', '/')
+            if ($rel -ieq $script:LnwUpdManifestName) { continue }
             if (Test-LnwUpdateKeep $rel) { continue }
+            $key = $rel -replace '\\', '/'
+            if ($VerifyBlobs) {
+                if (-not $VerifyBlobs.ContainsKey($key)) { throw ('file not in commit tree: ' + $key) }
+                $got = Get-LnwGitBlobSha1 $item.FullName
+                if ($got -ne [string]$VerifyBlobs[$key]) { throw ('hash mismatch: ' + $key) }
+            }
+            if ($VerifySha256) {
+                if (-not $VerifySha256.ContainsKey($key)) { throw ('file not in package manifest: ' + $key) }
+                $got2 = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($got2 -ne ([string]$VerifySha256[$key]).ToLowerInvariant()) { throw ('sha256 mismatch: ' + $key) }
+            }
             [void]$plan.Add(@{ Rel = $rel; Src = $item.FullName })
         }
         if ($plan.Count -eq 0) { throw 'archive has no launcher files' }
@@ -249,12 +313,13 @@ function Install-LnwUpdateArchive([string]$ZipPath, [string]$Root, [string]$Work
                 $bkDir = Split-Path -Parent $bk
                 if (-not (Test-Path -LiteralPath $bkDir)) { New-Item -ItemType Directory -Force -Path $bkDir | Out-Null }
                 Copy-Item -LiteralPath $dest -Destination $bk -Force
+                try { [IO.File]::Replace($tmpDest, $dest, $bk) }
+                catch { Copy-Item -LiteralPath $tmpDest -Destination $dest -Force; Remove-Item -LiteralPath $tmpDest -Force -ErrorAction SilentlyContinue }
                 [void]$replaced.Add(@{ Dest = $dest; Backup = $bk })
-                Remove-Item -LiteralPath $dest -Force
             } else {
+                Move-Item -LiteralPath $tmpDest -Destination $dest -Force
                 [void]$created.Add($dest)
             }
-            Move-Item -LiteralPath $tmpDest -Destination $dest -Force
             $result.Changed = $result.Changed + 1
         }
         if (Test-Path -LiteralPath $backup) { $result.Backup = $backup }
@@ -262,12 +327,10 @@ function Install-LnwUpdateArchive([string]$ZipPath, [string]$Root, [string]$Work
         return $result
     } catch {
         $result.Why = $_.Exception.Message
-        # Put the previous files back so a failed update leaves the launcher as it was.
         foreach ($newFile in $created) { try { if (Test-Path -LiteralPath $newFile) { Remove-Item -LiteralPath $newFile -Force } } catch { } }
         foreach ($old in $replaced) {
             try {
                 if (Test-Path -LiteralPath $old.Backup) {
-                    if (Test-Path -LiteralPath $old.Dest) { Remove-Item -LiteralPath $old.Dest -Force }
                     Copy-Item -LiteralPath $old.Backup -Destination $old.Dest -Force
                 }
             } catch { }
@@ -277,7 +340,7 @@ function Install-LnwUpdateArchive([string]$ZipPath, [string]$Root, [string]$Work
     }
 }
 
-# Visible notice, no buttons and no waiting for an answer. Falls back to the console.
+# Visible notice; falls back to the console.
 function Show-LnwUpdateNotice([string]$Text) {
     Write-Host $Text -ForegroundColor Cyan
     try {
@@ -315,6 +378,14 @@ function Get-LnwUpdateNoticeText([string]$Language) {
     return ($th + "`r`n" + $en)
 }
 
+function Get-LnwUpdateConfirmText([string]$Language, [string]$Sha) {
+    $short = ([string]$Sha).Substring(0, [Math]::Min(7, ([string]$Sha).Length))
+    $th = "มีเวอร์ชันใหม่ของ LnwZaTH ($short) ต้องการอัปเดตเลยหรือไม่? ไฟล์เดิมจะถูกสำรองไว้ก่อน"
+    $en = "A newer LnwZaTH commit ($short) is available. Update now? The current files are backed up first."
+    if ($Language -eq 'en') { return ($en + "`r`n" + $th) }
+    return ($th + "`r`n" + $en)
+}
+
 # Restart the updated launcher with the same arguments. Returns $true when the new process started.
 function Restart-LnwUpdateLauncher([string]$Root, [string[]]$LauncherArgs) {
     try {
@@ -333,14 +404,28 @@ function Restart-LnwUpdateLauncher([string]$Root, [string[]]$LauncherArgs) {
     } catch { return $false }
 }
 
+# Install a verified archive into Root (used by the online path and offline import).
+function Install-LnwUpdateFromArchive([string]$Root, [string]$ZipPath, [string]$WorkDir, [string]$Sha, [string]$Date, [string]$Branch, [hashtable]$VerifyBlobs = $null, [hashtable]$VerifySha256 = $null) {
+    $inst = Install-LnwUpdateArchive $ZipPath $Root $WorkDir $VerifyBlobs $VerifySha256
+    if (-not $inst.Ok) { Write-LnwUpdateLog $Root ('update failed: ' + $inst.Why); return $false }
+    try { Write-LnwUpdateState $Root $Sha (Read-LnwUpdateVersion $Root) $Date $Branch }
+    catch { Write-LnwUpdateLog $Root 'update installed but state file not written' }
+    Write-LnwUpdateLog $Root ("updated {0} files, backup: {1}" -f $inst.Changed, $inst.Backup)
+    return $true
+}
+
 <#
   Startup entry. Returns 'restart' when the launcher was updated and relaunched (caller exits),
   otherwise 'continue'. Never throws.
+  -AutoUpdate must be given by the caller when the user enabled auto_update (the caller reads
+  the ini); without it the function returns immediately and never touches the network.
 #>
 function Invoke-LnwZaTHAutoUpdate {
     param(
         [string]$Root,
+        [switch]$AutoUpdate,
         [switch]$NoAutoUpdate,
+        [switch]$AssumeYes,
         [string[]]$LauncherArgs = @(),
         [string]$Language = 'th',
         [string]$Repo = '',
@@ -354,6 +439,7 @@ function Invoke-LnwZaTHAutoUpdate {
     try {
         if (-not $Root) { return 'continue' }
         if ($NoAutoUpdate -or $env:LNWZATH_NO_AUTO_UPDATE -eq '1') { return 'continue' }
+        if (-not $AutoUpdate -and $env:LNWZATH_AUTO_UPDATE -ne '1') { return 'continue' }
         if ($env:LNWZATH_UPDATED -eq '1') { $env:LNWZATH_UPDATED = ''; return 'continue' }
         if (-not $Repo) { $Repo = $script:LnwUpdRepo }
         if (-not $Branch) { $Branch = $script:LnwUpdBranch }
@@ -372,7 +458,6 @@ function Invoke-LnwZaTHAutoUpdate {
         $remote = Get-LnwUpdateRemote $Repo $Branch $TimeoutSec $ApiBase
         if (-not $remote) { Write-LnwUpdateLog $Root 'check skipped: GitHub not reachable'; return 'continue' }
 
-        # Optional: note the latest stable release in the log (the branch commit decides the update).
         $rel = Get-LnwUpdateRelease $Repo $TimeoutSec $ApiBase
         if ($rel) { Write-LnwUpdateLog $Root ('latest release: ' + $rel.Tag) }
 
@@ -390,35 +475,46 @@ function Invoke-LnwZaTHAutoUpdate {
         }
 
         if (-not $known -and -not $gitInfo) {
-            # A zip copy that never recorded its commit: install the branch once, then remember it.
-            $needed = $true
-            if ($localVersion -and $remoteVersion -and (Compare-LnwUpdateVersion $remoteVersion $localVersion) -lt 0) { $needed = $false }
+            # A zip copy that never recorded its commit: only update when the remote VERSION exists and
+            # is the same or newer (a branch without VERSION is not a launcher bundle).
+            $needed = $false
+            if ($remoteVersion -and (Compare-LnwUpdateVersion $remoteVersion $localVersion) -ge 0) { $needed = $true }
         } else {
             $needed = Test-LnwUpdateNeeded $localVersion $remoteVersion $localSha $remote.Sha $localDate $remote.Date $known
         }
         if (-not $needed) { return 'continue' }
 
+        if (-not $AssumeYes) {
+            $okGo = Confirm-LnwUpdateInstall (Get-LnwUpdateConfirmText $Language $remote.Sha)
+            if (-not $okGo) { Write-LnwUpdateLog $Root 'update cancelled by user or no dialog'; return 'continue' }
+        }
+
         $notice = $null
         if (-not $NoNotice) { $notice = Show-LnwUpdateNotice (Get-LnwUpdateNoticeText $Language) }
         Write-LnwUpdateLog $Root ("update found: " + $localSha + " -> " + $remote.Sha)
+
+        $tree = Get-LnwUpdateTree $Repo $remote.Sha $TimeoutSec $ApiBase
+        if (-not $tree) { Write-LnwUpdateLog $Root 'update failed: cannot verify commit tree'; Close-LnwUpdateNotice $notice; return 'continue' }
 
         $work = Join-Path ([IO.Path]::GetTempPath()) ('lnwzath-update-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $work | Out-Null
         $outcome = 'continue'
         try {
             $zipPath = Join-Path $work 'update.zip'
-            $zipUrl = '{0}/{1}/archive/{2}.zip' -f $ArchiveBase.TrimEnd('/'), $Repo, $remote.Sha
-            if (-not (Save-LnwUpdateFile $zipUrl $zipPath $TimeoutSec)) {
+            $mirrors = @()
+            if ($PSBoundParameters.ContainsKey('ArchiveBase') -and $ArchiveBase) { $mirrors = @($ArchiveBase) }
+            else { $mirrors = @($script:LnwUpdMirrors) }
+            $downloaded = $false
+            foreach ($mir in $mirrors) {
+                if ($mir -eq 'codeload') { $zipUrl = 'https://codeload.github.com/{0}/zip/{1}' -f $Repo, $remote.Sha }
+                elseif ($mir -eq 'github') { $zipUrl = 'https://github.com/{0}/archive/{1}.zip' -f $Repo, $remote.Sha }
+                else { $zipUrl = '{0}/{1}/archive/{2}.zip' -f ([string]$mir).TrimEnd('/'), $Repo, $remote.Sha }
+                if (Save-LnwUpdateFile $zipUrl $zipPath $TimeoutSec) { $downloaded = $true; break }
+            }
+            if (-not $downloaded) {
                 Write-LnwUpdateLog $Root 'update failed: download'
             } else {
-                $inst = Install-LnwUpdateArchive $zipPath $Root $work
-                if (-not $inst.Ok) { Write-LnwUpdateLog $Root ('update failed: ' + $inst.Why) }
-                else {
-                    try { Write-LnwUpdateState $Root $remote.Sha (Read-LnwUpdateVersion $Root) $remote.Date $Branch }
-                    catch { Write-LnwUpdateLog $Root 'update installed but state file not written' }
-                    Write-LnwUpdateLog $Root ("updated {0} files, backup: {1}" -f $inst.Changed, $inst.Backup)
-                    $outcome = 'updated'
-                }
+                if (Install-LnwUpdateFromArchive $Root $zipPath $work $remote.Sha $remote.Date $Branch $tree $null) { $outcome = 'updated' }
             }
         } finally {
             try { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } catch { }
@@ -431,6 +527,53 @@ function Invoke-LnwZaTHAutoUpdate {
         return 'continue'
     } catch {
         try { Write-LnwUpdateLog $Root ('update error: ' + $_.Exception.Message) } catch { }
+        return 'continue'
+    }
+}
+
+<#
+  Offline import: install a package zip that the user downloaded by hand.
+  -ExpectedSha256 must match the zip file. If the zip contains lnwzath-update-manifest.json
+  ({"files":{"LnwZaTH.ps1":"<sha256>", ...}}) every file is also checked against it.
+  Returns 'updated' or 'continue'.
+#>
+function Import-LnwOfflineUpdate {
+    param([string]$ZipPath, [string]$Root, [string]$ExpectedSha256 = '', [string]$Sha = '', [string]$Branch = '', [switch]$NoRestart, [string[]]$LauncherArgs = @())
+    if (-not $Root) { return 'continue' }
+    if (-not $ZipPath -or -not (Test-Path -LiteralPath $ZipPath)) { Write-LnwUpdateLog $Root 'offline update failed: package not found'; return 'continue' }
+    try {
+        if (-not $ExpectedSha256) { Write-LnwUpdateLog $Root 'offline update failed: no expected sha256 given'; return 'continue' }
+        $actual = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $ExpectedSha256.Trim().ToLowerInvariant()) { Write-LnwUpdateLog $Root 'offline update failed: package sha256 mismatch'; return 'continue' }
+        $verify = $null
+        try {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+            try {
+                foreach ($entry in $zip.Entries) {
+                    if ($entry.FullName -like ('*/' + $script:LnwUpdManifestName) -or $entry.FullName -ieq $script:LnwUpdManifestName) {
+                        $reader = New-Object System.IO.StreamReader($entry.Open())
+                        try { $man = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Close() }
+                        if ($man.files) {
+                            $verify = @{}
+                            foreach ($prop in $man.files.PSObject.Properties) { $verify[[string]$prop.Name] = [string]$prop.Value }
+                        }
+                        break
+                    }
+                }
+            } finally { $zip.Dispose() }
+        } catch { $verify = $null }
+        $work = Join-Path ([IO.Path]::GetTempPath()) ('lnwzath-offline-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $work | Out-Null
+        try {
+            if (-not (Install-LnwUpdateFromArchive $Root $ZipPath $work $Sha '' $Branch $null $verify)) { return 'continue' }
+        } finally { try { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } catch { } }
+        Write-LnwUpdateLog $Root ('offline update installed from package sha256=' + $actual)
+        if ($NoRestart) { return 'updated' }
+        if (Restart-LnwUpdateLauncher $Root $LauncherArgs) { return 'restart' }
+        return 'continue'
+    } catch {
+        Write-LnwUpdateLog $Root ('offline update error: ' + $_.Exception.Message)
         return 'continue'
     }
 }

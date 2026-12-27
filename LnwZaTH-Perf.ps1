@@ -1,4 +1,4 @@
-<#
+﻿<#
   LnwZaTH performance settings (optimization plan P0/P1): the [perf] keys,
   their safe defaults, validation, the perf_profile layer, A/B overrides from
   the command line, frame pacing owner and the SHA-256 cache.
@@ -237,4 +237,42 @@ function Clear-LnwShaCache {
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     $script:LnwShaDiskCache = $null
     $script:LnwShaDiskDirty = $false
+}
+
+# ---------------------------------------------------------------- profile targets (P1/P2)
+# perf_profile is the "base profile + override" layer: the keys in $LnwPerfProfiles are applied
+# only while the user has not changed that key (Resolve-LnwPerfConfig), and the budget model and
+# recommendations use these targets. System/process tweaks are never switched on by a profile.
+function Get-LnwPerfProfileTarget([string]$profile) {
+    switch ([string]$profile) {
+        'low'      { return @{ Name = 'low'; TargetUtilPct = 70; VramHeadroomGB = 1.0; Text = 'low: เน้นลื่น ใช้ทรัพยากรน้อย (เป้าใช้ไม่เกิน 70% ของเพดาน)' } }
+        'high'     { return @{ Name = 'high'; TargetUtilPct = 85; VramHeadroomGB = 0.5; Text = 'high: เน้นภาพสวย ใช้ได้ถึง 85% ของเพดาน' } }
+        'balanced' { return @{ Name = 'balanced'; TargetUtilPct = 80; VramHeadroomGB = 0.75; Text = 'balanced: สมดุล (เป้าใช้ไม่เกิน 80% ของเพดาน)' } }
+        default    { return @{ Name = 'auto'; TargetUtilPct = 80; VramHeadroomGB = 0.75; Text = 'auto: สมดุลตามค่าที่ตรวจจากเครื่อง (เป้าใช้ไม่เกิน 80% ของเพดาน)' } }
+    }
+}
+
+# Checklist lines for the UI/status (read-only checks: HAGS, Resizable BAR, NVIDIA profile, swap effect).
+function Get-LnwPerfChecklistLines($perf, $gpu) {
+    $out = New-Object System.Collections.ArrayList
+    try {
+        if ([string]$perf['hags_preference'] -eq 'unchanged') {
+            $hagsNow = if (Get-Command Get-LnwHagsState -ErrorAction SilentlyContinue) { Get-LnwHagsState } else { 'unknown' }
+            [void]$out.Add(@{ Key = 'hags'; Text = ('HAGS: ' + $hagsNow + ' (ต้อง admin + reboot; ตั้งเองใน Settings > System > Display > Graphics)'); Done = ($hagsNow -ne 'unknown') })
+        } else {
+            [void]$out.Add(@{ Key = 'hags'; Text = ('HAGS A/B: ตั้ง Hardware-accelerated GPU scheduling = ' + [string]$perf['hags_preference'] + ' ใน Windows Settings แล้ว reboot, รันชุดทดสอบเดิม, บันทึกผล, แล้วตั้งกลับ'); Done = $false })
+        }
+        if ([string]$perf['resizable_bar_check'] -eq 'on' -and (Get-Command Get-LnwResizableBar -ErrorAction SilentlyContinue)) {
+            $rb = Get-LnwResizableBar $gpu
+            $txt = switch ($rb.State) { 'on' { 'เปิดอยู่ (ตามเครื่องมือที่รายงาน)' } 'off' { 'ปิดอยู่ (ตามเครื่องมือที่รายงาน)' } default { 'ตรวจไม่พบข้อมูล ตรวจใน BIOS / GPU-Z / หน้าไดรเวอร์แล้วยืนยันเอง' } }
+            [void]$out.Add(@{ Key = 'rebar'; Text = ('Resizable BAR: ' + $txt); Done = ($rb.State -ne 'unknown') })
+        }
+        if ([string]$perf['nvidia_profile'] -eq 'checklist' -and $gpu -and $gpu.IsNvidia) {
+            [void]$out.Add(@{ Key = 'nvidia'; Text = 'NVIDIA profile (ตั้งเองใน NVIDIA Control Panel / เครื่องมือที่ติดตั้งเอง): Power management = Prefer maximum performance; Low Latency Mode = On (ไม่ซ้อน Reflex); Shader Cache Size = 10 GB (ต้องมีพื้นที่ดิสก์); Threaded Optimization = On'; Done = $false })
+        }
+        if ([string]$perf['swap_effect_upgrade'] -eq 'on') {
+            [void]$out.Add(@{ Key = 'swap'; Text = 'SwapEffectUpgradeEnable=1 จะถูกเพิ่มใน UserGpuPreferences เฉพาะเมื่อ dgpu_preference=force (คืนค่าได้ด้วย -PerfRollback)'; Done = $false })
+        }
+    } catch { }
+    return @($out)
 }

@@ -105,12 +105,12 @@ function Set-LnwGameDvrOff($perf) {
         try {
             $before = Read-LnwRegValue $item.Path $item.Name
             if ($before.Exists -and [int]$before.Value -eq [int]$item.Off) { continue }
-            Add-LnwPendingChange @{ kind_of_change = 'registry'; path = $item.Path; name = $item.Name; existed = [bool]$before.Exists; old = $before.Value; kind = $(if ($before.Kind) { $before.Kind } else { $item.Kind }); new = $item.Off; restore_when = 'rollback' }
+            Add-LnwPendingChange @{ kind_of_change = 'registry'; path = $item.Path; name = $item.Name; existed = [bool]$before.Exists; old = $before.Value; kind = $(if ($before.Kind) { $before.Kind } else { $item.Kind }); new = $item.Off; restore_when = 'game-exit' }
             Write-LnwRegValue $item.Path $item.Name ([int]$item.Off) $item.Kind
             $done++
         } catch { Write-LnwPerfAudit 'game-dvr' 'failed' $_.Exception.Message }
     }
-    Write-LnwPerfAudit 'game-dvr' 'off' ("changed={0}; Game Bar capture stays off until rollback" -f $done)
+    Write-LnwPerfAudit 'game-dvr' 'off' ("changed={0}; restored when the game ends or with rollback" -f $done)
     return ('off ({0} values)' -f $done)
 }
 
@@ -141,13 +141,31 @@ function Restore-LnwPerfChanges([switch]$OnlyGameExit, [string]$why = 'rollback'
     foreach ($change in $list) {
         if ($OnlyGameExit -and [string]$change.restore_when -ne 'game-exit') { $left += $change; continue }
         try {
+            $restoreOk = $true
             if ([string]$change.kind_of_change -eq 'power') {
-                if ($change.old) { & powercfg.exe /setactive ([string]$change.old) 2>&1 | Out-Null }
+                if ($change.old) {
+                    & powercfg.exe /setactive ([string]$change.old) 2>&1 | Out-Null
+                    $nowBack = Get-LnwActivePowerScheme
+                    if ($nowBack -and $nowBack -ne ([string]$change.old).ToLowerInvariant()) { $restoreOk = $false }
+                } else { $restoreOk = $false }
             } else {
                 Restore-LnwRegValue $change
+                if ($change.existed) {
+                    $chk = Read-LnwRegValue ([string]$change.path) ([string]$change.name)
+                    if (-not $chk.Exists) { $restoreOk = $false }
+                } else {
+                    $chk = Read-LnwRegValue ([string]$change.path) ([string]$change.name)
+                    if ($chk.Exists) { $restoreOk = $false }
+                }
             }
-            $okCount++
-            Add-LnwPerfJournal @{ kind = $change.kind_of_change; path = $change.path; name = $change.name; before = $change.new; after = $change.old; status = ('restored:' + $why) }
+            if ($restoreOk) {
+                $okCount++
+                Add-LnwPerfJournal @{ kind = $change.kind_of_change; path = $change.path; name = $change.name; before = $change.new; after = $change.old; status = ('restored:' + $why) }
+            } else {
+                $badCount++
+                $left += $change
+                Add-LnwPerfJournal @{ kind = $change.kind_of_change; path = $change.path; name = $change.name; status = ('restore-not-verified:' + $why) }
+            }
         } catch {
             $badCount++
             $left += $change

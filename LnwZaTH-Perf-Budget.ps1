@@ -82,7 +82,8 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
     }
     $preset = & $get 'preset'
     $resScale = & $get 'resolution_scale'
-    if (-not $resScale -or $resScale -eq 'auto') {
+    $resScaleAuto = (-not $resScale -or $resScale -eq 'auto')
+    if ($resScaleAuto) {
         $resScale = 'auto'
         $scalePct = 67.0
         $sc = ''
@@ -132,7 +133,7 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
     $dgpu = & $tweak 'dgpu_preference' 'unchanged'
     $experience = & $get 'experience'
     return @{
-        ResolutionScalePct = [double]$scalePct; Texture = $tex; Shadow = $sha; RayTracing = $rt; Crowd = $crowd
+        ResolutionScalePct = [double]$scalePct; ResolutionScaleAuto = [bool]$resScaleAuto; Texture = $tex; Shadow = $sha; RayTracing = $rt; Crowd = $crowd
         FpsCap = [string]$fpsCap; FpsApplied = [int]$fpsTarget; MaxFps = [int]$maxNum; FrameGen = $fg
         StreamingBudgetMb = $stream; Preset = $preset; Resolution = $res; ResolutionFactor = [double]$resFactor
         CpuAssistRaw = $caRaw; PerfAb = $perfAb; PerfOn = $perfOn
@@ -145,6 +146,19 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
 function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $model = Get-LnwBudgetModel
     $s = Resolve-LnwBudgetSettings $cfg $overrides
+    # PS5-class fidelity card: Series X profile + the sharpest upscaler step the memory allows
+    # (mirrors Get-EffectiveScale / Get-ScaleCeiling: native DLAA on 32 GB RAM + 12 GB VRAM, else
+    # ultra quality/quality), RT shadows high, ultra volumetrics and high/ultra picture settings.
+    $expNow = [string]$s.Experience
+    $pmNow = ''
+    try { if ($cfg -and $cfg.Contains('perf_mode')) { $pmNow = [string]$cfg['perf_mode'] } } catch { }
+    $ps5 = ($expNow -eq 'ps5_fidelity30') -or ($pmNow -eq 'ps5-fidelity')
+    if ($ps5 -and $s.ResolutionScaleAuto) {
+        $ramGb0 = $(if ($cpu) { [double]$cpu.RamGB } else { 0.0 })
+        $vramGb0 = $(if ($gpu) { [double]$gpu.VramGB } else { 0.0 })
+        if ($ramGb0 -ge 32 -and $vramGb0 -ge 12) { $s.ResolutionScalePct = 100.0 }
+        elseif ($ramGb0 -ge 24 -and $vramGb0 -ge 10) { $s.ResolutionScalePct = 77.0 }
+    }
     $resFactor = [double]$s.ResolutionFactor; if ($resFactor -le 0) { $resFactor = 1.0 }
     $baseV = [double]$model.base.vram_mb * $resFactor; $baseR = [double]$model.base.ram_mb; $baseC = [double]$model.base.cpu_points
     $dV = 0.0; $dR = 0.0; $dC = 0.0
@@ -183,6 +197,9 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
         try { if (Get-Command Get-CpuAssist -ErrorAction SilentlyContinue) { $cpuAssistActive = [bool](Get-CpuAssist $cfg $cpu $gpu).Active } } catch { $cpuAssistActive = $false }
     }
     if ($cpuAssistActive) { $dV -= 150.0; $dR -= 300.0; $dC -= 10.0 }
+    # PS5-class fidelity picture cost (RT directional/local shadows high, ultra volumetrics, high/ultra
+    # texture streaming and shadows, model's RT off baseline is lifted here).
+    if ($ps5) { $dV += 700.0; $dR += 200.0; $dC += 2.0 }
     # Pro Mode tweaks with a measurable resource effect (only when perf_ab is on)
     $tweakNotes = New-Object System.Collections.ArrayList
     if ([string]$s.PerfAb -eq 'off') { [void]$tweakNotes.Add('perf_ab=off: tweaks ignored') }
@@ -260,6 +277,7 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     [void]$factors.Add('cpu_assist=' + $(if ($cpuAssistActive) { 'on' } else { 'off' }))
     [void]$factors.Add('fps=' + [string]$s.FpsApplied)
     [void]$factors.Add('frame_gen=' + [string]$s.FrameGen)
+    if ($ps5) { [void]$factors.Add('ps5-fidelity: Series X + RT shadows high + ultra volumetrics + DLAA/native (VRAM +700MB)') }
     if ($s.Texture -ne 'high') { [void]$factors.Add('texture=' + [string]$s.Texture) }
     if ($s.Shadow -ne 'high') { [void]$factors.Add('shadow=' + [string]$s.Shadow) }
     if ($s.RayTracing -ne 'off') { [void]$factors.Add('ray_tracing=' + [string]$s.RayTracing) }

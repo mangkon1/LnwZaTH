@@ -1663,7 +1663,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $isRec = ($script:recommended -in $grp.Exps)
 
                 $expKind = [string]$grp.Exp
-                $accentHex = switch ($expKind) { 'smooth' { '#F59E0B' } 'quality' { '#A855F7' } default { '#F43F5E' } }
+                $accentHex = switch ($expKind) { 'smooth' { '#F59E0B' } 'quality' { '#A855F7' } 'ps5_fidelity30' { '#FBBF24' } default { '#F43F5E' } }
                 $accentBrush = New-WpfBrush $accentHex
                 $slab = New-Object System.Windows.Controls.Border
                 $slab.CornerRadius = New-Object System.Windows.CornerRadius(14)
@@ -1697,7 +1697,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                 if ($nGrp -eq 1) { $titleText = T $grp.Title }
                 $tTitle = New-Object System.Windows.Controls.TextBlock
                 $tTitle.Text = $titleText
-                $tTitle.FontSize = 18; $tTitle.FontWeight = 'Bold'
+                $tTitle.FontSize = $(if ($expKind -eq 'ps5_fidelity30') { 14.5 } else { 18 }); $tTitle.FontWeight = 'Bold'
                 $tTitle.Foreground = $accentBrush
                 $tTitle.VerticalAlignment = 'Center'
                 $tTitle.TextTrimming = 'CharacterEllipsis'

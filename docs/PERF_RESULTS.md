@@ -116,6 +116,7 @@ Windows build, ไดรเวอร์ GPU, CPU/GPU/RAM, refresh rate, power pl
 | `tests/Test-LnwZaTH-Updater.ps1` | ผ่าน 85/85 |
 | `tests/Test-LnwZaTH-P2P5.ps1` | ผ่าน 79/79 (รวม recalc ตาม toggle/slider/preset) |
 | `tests/Test-LnwZaTH-Live.ps1` | ผ่าน 32/32 (mock parsing + live snapshot + background runspace + log redaction) |
+| `tests/Test-LnwZaTH-Ps5Preset.ps1` | ผ่าน 56/56 (experience mapping, fps plan/pacing, native DLAA ceiling, mode writes vs settings catalog, budget recalc, lang/docs) |
 | `-PerfStatus` (เครื่อง Mangkon, `-NoAutoUpdate`) | ทำงาน; ค่าเริ่มต้นทั้งหมด, `owner=reflex (overlap: reflex + vsync)` จากค่าผู้ใช้เดิม, ReBAR unknown, HAGS on |
 | `-PerfBudget` / `-ExportSettings` / `-ImportSettings` / `-ExportDiagnostics` / `-SysChecklist` | ทำงาน (ตรวจในเทสต์/CLI) — ดู manual checklist ด้านล่างสำหรับของที่ต้องรันกับเครื่องจริง |
 | ตัวแปรชนกันเพราะตัวพิมพ์ | ไม่มีคู่ใหม่ที่ทำให้ parse/รันพัง (พบ `$home` ชน `$HOME` ระหว่างพัฒนาและแก้เป็น `$userHome` แล้ว) |
@@ -169,3 +170,25 @@ tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
   - budget model รับ resolution / max_fps / frame_generation / cpu_assist / Pro Mode / perf_ab; recalc ทันทีทุกการเปลี่ยน (experience cards ผ่าน `refreshMain`, slider live preview แบบ debounce, toggle/combo, reset, community preset ผ่าน preset)
   - เพิ่มสรุปบนหน้าหลัก (`TxtHomePlanSummary`); ย่อการ์ด live ให้เห็นการ์ดประมาณการในหน้าจอ
 - ทดสอบ GUI จริง 12 วินาทีบนเครื่อง Mangkon: launcher alive, ไม่มี launcher-error ใหม่, `live-status.log` อัปเดตทุก ~2 วิ (CPU 8->26->2->1%, RAM 10.1/31.9 GB, VRAM 0.96/11.99 GB ผ่าน nvidia-smi)
+
+## 12. พรีเซ็ต "ภาพสวยระดับ PS5 · 30 FPS" (experience `ps5_fidelity30`)
+
+เพิ่มเป็น experience ที่ 4 ในแท็บประสิทธิภาพ (ถัดจาก สมดุล / สวยสุด) พร้อมโหมดภาพใหม่ `perf_mode=ps5-fidelity`
+รายละเอียดเต็มและ mapping: `docs/PS5_FIDELITY_PRESET.md`, `docs/perf/ps5_fidelity_mapping.json`
+
+### สิ่งที่พรีเซ็ตตั้งบนเครื่องนี้ (RTX 4070 12 GB, i5-9400F 6c/6t, 32 GB, จอ 1080p 60 Hz)
+| กลุ่ม | ค่า |
+|---|---|
+| preset / stream budget | `rtx4070-12-quality` (Series X profile, DLSS, 3000 MB) |
+| resolution / upscaler | `1080p` / `dlss` + `upscaler_mode=native` (DLAA) เพราะ RAM 32 GB + VRAM 12 GB + Series X (RAM 16 GB → quality, RAM 24 GB → ultra quality, VRAM 8 GB → quality) |
+| frame plan | `max_fps=30`, `frame_generation=off`, `fps_cap=30`, `frame_pacing_owner=cap` → launcher ตั้ง `LARP_FRAME_RATE=30` เฉพาะ launch นั้น |
+| pacing เดียว | `reflex=off`, `no_tearing=0`, `antilag2=0`, `even_pacing=1` (ไม่มี overlap) |
+| CPU | `cpu_assist=on` (worker env + even pacing; ไม่ заменяетโหมดภาพเป็น `cpu-assist`) |
+| โหมดภาพ | `perf_mode=ps5-fidelity` เขียน `settings.ini` ของเกม 30 คีย์ (texture streaming/distance high, shadow ultra/high, volumetrics ultra, RT directional/local shadows high, water/reflection/tree/decal high, crowd/traffic 85%, vehicle_hd 4) |
+
+### ทำได้จริง vs ยังไม่ยืนยัน
+- **มีผลผ่านคีย์ที่ launcher/เอนจินใช้อยู่เดิม**: profile Series X, resolution, upscaler/mode (DLAA/FSR native), frame_rate 30, frame_generation off, LARP_FRAME_RATE cap, ปิด Reflex/VSync, worker env ของ CPU assist
+- **เขียนลง settings.ini แต่ผลภาพยังไม่ยืนยันด้วยตา**: 27 คีย์กลุ่ม "Untested" ของเอนจิน (ตาม `LnwZaTH.settings-catalog.txt`) — เอนจินอ่านค่าได้ (`engine/crates/larp-game/src/settings.rs` field mapping) แต่เอกสารเอนจินระบุว่ายังไม่ผ่านการทดสอบ; ค่า/คีย์ทั้งหมดตรวจกับ catalog แล้วในเทสต์
+- **ไม่ต้องใช้ overlay/data.rpf และไม่ได้แตะไฟล์เกม**; overlay manifest template ใน mapping ตั้ง `enabled_by_default=false`
+- ยังไม่ได้ทดสอบ A/B/ภาพจริงในเกม — ต้องทดสอบ manual (ข้อ 9 + `docs/PS5_FIDELITY_PRESET.md`)
+- ข้อควรระวัง: เอนจิน docs แนะนำ Series S สำหรับการ์ด 12 GB (มี 2 รายงานที่ใช้ Series X บน RTX 4070 ได้) — ถ้า VRAM ตึงให้เปลี่ยนการ์ดเป็นสมดุล/สวยสุด หรือลด resolution/upscaler_mode

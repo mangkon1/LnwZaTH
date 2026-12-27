@@ -25,7 +25,7 @@ param(
     [ValidateSet('off', 'light', 'detailed')]
     [string]$PerfLog,
     [switch]$Analyze,
-    [ValidateSet('auto', 'cpu-saver', 'balanced', 'gpu-max')]
+    [ValidateSet('auto', 'cpu-saver', 'balanced', 'gpu-max', 'ps5-fidelity')]
     [string]$PerfMode,
     [switch]$DryRun,
     [ValidateSet('th', 'en')]
@@ -101,9 +101,11 @@ $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 #  balanced  : the game's own values (keys a mode changed go back to the original file's).
 #  gpu-max   : spend spare GPU time on picture (textures, volumetrics, soft and RT shadows);
 #              meant for CPU-bound runs, where the FPS is set by the CPU anyway.
+#  ps5-fidelity : the "PS5-class fidelity at 30 FPS" preset: high/ultra GPU-side picture settings
+#              with a locked 30 FPS target and only light CPU-side trims (crowd/traffic 85%).
 #  auto      : picks one of them from the last analysed session (analysis.json).
 # These keys are on the engine's "Untested" page: the title reads them, the effect is not verified.
-$ModeNames = @('auto', 'cpu-saver', 'balanced', 'gpu-max')
+$ModeNames = @('auto', 'cpu-saver', 'balanced', 'gpu-max', 'ps5-fidelity')
 $ModeSettings = @{
     'cpu-saver' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; rt_dynamic_shadows = 'off' }
     'gpu-light' = [ordered]@{ rt_dynamic_shadows = 'off' }
@@ -114,6 +116,22 @@ $ModeSettings = @{
     # Textures, resolution, volumetrics, RT and the upscaler stay as they are (GPU side).
     'cpu-assist' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; particle_quality = 'medium'; crowd_density = '65%'; traffic_density = '75%' }
     'gpu-max'   = [ordered]@{ texture_detail = 'full'; texture_distance_all = '1.5'; volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'; shadow_soft_shadows = 'ultra'; rt_directional_shadows = 'high'; rt_local_shadows = 'high' }
+    # PS5-class fidelity at 30 FPS (experience card ps5_fidelity30). Every key below is in
+    # LnwZaTH.settings-catalog.txt and is written to the game's own settings.ini (write_game_settings=1);
+    # the engine's "Untested" page keys are read by the title but their exact visual effect is not
+    # independently verified. GPU-side picture goes to high/ultra; CPU-side only crowd/traffic 85%
+    # and HD vehicles 4 (keeps the 6-thread CPU at 30 FPS without cutting GPU detail).
+    'ps5-fidelity' = [ordered]@{
+        texture_detail = 'full'; texture_streaming_quality = 'high'
+        texture_distance_all = '1.5'; texture_distance_buildings = '1.5'; texture_distance_objects = '1.5'; texture_distance_hd_models = '1.5'; texture_distance_distant = '2'
+        directional_shadow_quality = 'high'; shadow_soft_shadows = 'ultra'; shadow_long_shadows = 'on'; shadow_grass_shadows = 'high'; shadow_alpha_shadow_quality = 'high'; local_shadow_quality = 'high'
+        volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'
+        global_illumination_quality = 'high'; reflection_quality = 'high'; mirror_quality = 'high'
+        water_quality = 'high'; water_lighting_quality = 'high'; particle_quality = 'high'; decal_quality = 'high'; tree_quality = 'high'
+        grass_lod = '1'; object_detail_distance = '1'
+        rt_directional_shadows = 'high'; rt_local_shadows = 'high'
+        crowd_density = '85%'; traffic_density = '85%'; vehicle_hd_count = '4'
+    }
 }
 $ManagedKeys = @('resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'frame_generation', 'frame_generator', 'antilag2')
 
@@ -428,6 +446,11 @@ function Get-ScaleCeiling($preset, $gpu, $cpu) {
 }
 function Get-EffectiveScale($preset, $cfg, $gpu, $cpu) {
     $base = [string]$preset.Scale
+    # PS5-class fidelity card: use the sharpest upscaler step this PC's memory allows (native DLAA /
+    # FSR native AA on 32 GB RAM + 12 GB+ VRAM with the Series X profile; lower on smaller PCs).
+    if ($cfg -and $cfg.Contains('experience') -and [string]$cfg['experience'] -eq 'ps5_fidelity30' -and [string]$preset.Profile -eq 'series-x') {
+        return (Get-ScaleCeiling $preset $gpu $cpu)
+    }
     $i = [array]::IndexOf($ScaleLadder, $base)
     if ($i -lt 0 -or $cfg['gpu_headroom'] -eq 'off') { return $base }
     $step = 0; [void][int]::TryParse([string]$cfg['headroom_step'], [ref]$step)
@@ -590,6 +613,7 @@ function Resolve-PerfMode([string]$mode) {
         'cpu-saver' { $r.Reason = (T 'pmr.cpu_saver') }
         'balanced' { $r.Reason = (T 'pmr.balanced') }
         'gpu-max' { $r.Reason = (T 'pmr.gpu_max') }
+        'ps5-fidelity' { $r.Reason = (T 'pmr.ps5_fidelity') }
     }
     if ($mode -ne 'auto') { return $r }
     if (-not $v) { $r.Mode = 'balanced'; $r.Reason = (T 'pmr.auto_none'); return $r }
@@ -1122,7 +1146,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     # unset = engine default (capped at 8 on AMD, amdxc64 crashes, and by RAM); a
     # chosen count is clamped here to the same caps, since an explicit value skips them.
     $pm = Resolve-PerfMode $cfg['perf_mode']
-    if ($assist.Active) { $pm = @{ Mode = 'cpu-assist'; Reason = (T 'assist.reason'); SuggestFps = '' } }
+    if ($assist.Active -and $pm.Mode -ne 'ps5-fidelity') { $pm = @{ Mode = 'cpu-assist'; Reason = (T 'assist.reason'); SuggestFps = '' } }
     $cpuCfg = @{ compile_workers = $cfg['compile_workers'] }
     if ($pm.Mode -eq 'cpu-saver' -and $cfg['compile_workers'] -eq 'auto') { $cpuCfg.compile_workers = '4' }
     # Priority: Normal unless chosen. The engine raises its own frame threads and lowers its
@@ -1785,7 +1809,7 @@ function Show-ImportGame($owner, [string]$current) {
 # resolution, upscaler, frame generation, FPS cap, CPU assist, performance mode, threads,
 # memory, pacing) is derived here from that choice and the detected PC. 'custom' means the
 # user changed something under Advanced; then the saved values are used as they are.
-$Experiences = @('smooth', 'balanced', 'quality')
+$Experiences = @('smooth', 'balanced', 'quality', 'ps5_fidelity30')
 
 function Get-RecommendedExperience($gpu, $guard) {
     if ($guard -and $guard.Level -ne 'ok') { return 'smooth' }
@@ -1798,7 +1822,7 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     $weak = [bool]($guard -and $guard.Preset -eq 'lowend')
     $hz = if ($gpu.RefreshHz -gt 0) { [int]$gpu.RefreshHz } else { 60 }
     $screenH = if ($gpu.ScreenH -gt 0) { [int]$gpu.ScreenH } else { 1080 }
-    $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } default { 'balanced' } }
+    $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } 'ps5_fidelity30' { 'quality' } default { 'balanced' } }
     # Preset: the card's own family (RTX 4070 12 GB / AMD 16 GB), 8 GB, or low-end.
     if ($weak) { $v.preset = 'lowend' }
     elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $v.preset = 'lowvram-8gb' }
@@ -1810,24 +1834,31 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     if ($weak -or $v.preset -eq 'lowvram-8gb') { $res = '1080p' }
     $v.resolution = $res
     # Frame rate: frame generation over a real cap (the plan picks the cap and the generator).
+    # ps5_fidelity30: locked 30 FPS with no frame generation (fidelity picture, steady cadence).
     $v.fps_mode = 'framegen'; $v.frame_generation = 'auto'; $v.fg_engine = 'auto'
     $v.max_fps = switch ($exp) {
         'smooth' { if ($hz -ge 110) { '120' } else { '60' } }
         'quality' { '60' }
+        'ps5_fidelity30' { '30' }
         default { if ($hz -ge 85) { '90' } else { '60' } }
     }
+    if ($exp -eq 'ps5_fidelity30') { $v.frame_generation = 'off' }
     if ($weak) { $v.max_fps = '30'; $v.frame_generation = 'off' }
     # Settings mode: CPU work down for Smoothest, the game's own for Balanced (auto from the last
-    # session), spare GPU time into picture for Best looking on 16 GB cards.
-    $v.perf_mode = switch ($exp) { 'smooth' { 'cpu-saver' } 'quality' { if ($gpu.VramGB -ge 16) { 'gpu-max' } else { 'balanced' } } default { 'auto' } }
+    # session), spare GPU time into picture for Best looking on 16 GB cards, high/ultra GPU settings
+    # for the PS5-class fidelity card.
+    $v.perf_mode = switch ($exp) { 'smooth' { 'cpu-saver' } 'quality' { if ($gpu.VramGB -ge 16) { 'gpu-max' } else { 'balanced' } } 'ps5_fidelity30' { 'ps5-fidelity' } default { 'auto' } }
     if ($weak) { $v.perf_mode = 'cpu-saver' }
     # CPU-limited (few threads, supported GPU): CPU assist on; at start it applies the CPU-side
     # cuts (crowd/traffic density, ...) and keeps the GPU picture.
-    $v.cpu_assist = if ($guard -and $guard.CpuLimited) { 'on' } else { 'auto' }
+    $v.cpu_assist = if ($exp -eq 'ps5_fidelity30') { 'on' } elseif ($guard -and $guard.CpuLimited) { 'on' } else { 'auto' }
     # Round 14: Reflex Boost holds the card at its highest clock (steadiest frame times) on NVIDIA;
     # tear-free borderless below 100 Hz; present queue on NVIDIA (its engine default, stated explicitly).
     $v.even_pacing = '1'; $v.antilag2 = $(if ($gpu.IsAmd) { '1' } else { '0' }); $v.reflex = $(if ($gpu.IsNvidia) { 'boost' } else { 'on' })
     $v.audio_mmcss = '0'; $v.no_tearing = $(if ($hz -gt 0 -and $hz -lt 100) { '1' } else { '0' })
+    # PS5 fidelity: one pacing owner only (launcher cap at 30 FPS) - no Reflex and no tear-free lock.
+    $v.fps_cap = '0'; $v.frame_pacing_owner = 'auto'
+    if ($exp -eq 'ps5_fidelity30') { $v.reflex = 'off'; $v.no_tearing = '0'; $v.fps_cap = '30'; $v.frame_pacing_owner = 'cap' }
     $v.display_mode = 'borderless'; $v.lift_30fps = '0'
     $v.clear_cache_on_change = '1'; $v.set_gpu_preference = '1'
     # Threads and memory: the engine's and the launcher's measured defaults.
@@ -1838,6 +1869,7 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     $v.auto_runtimes = '1'; $v.dsp_reverb = 'auto'
     # Performance log: light, silently (the analyzer and Auto mode read it).
     $v.perf_log = if ($current -and $current['perf_log'] -eq 'detailed') { 'detailed' } else { 'light' }
+    $v.experience = $exp
     return $v
 }
 
@@ -1879,6 +1911,7 @@ function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
     $dot = [string][char]0x00B7
     $line1 = "$fps  $dot  $fgText"; if ($as.Active) { $line1 = "$line1  $dot  " + (T 'exp.cpu_assist') }
     $line2 = if ($qualityWord) { "$res  $dot  $qualityWord" } else { "$res  $dot  $upsText" }
+    if ($exp -eq 'ps5_fidelity30') { $line2 = "$res  $dot  $upsText  $dot  $qualityWord" }
     return @{ Line1 = $line1; Line2 = $line2; Preset = $rk; Plan = $plan; TotalFps = $total; UpsRank = $upsRank; ResH = $(if ($res -eq '4K') { 2160 } else { [int]($res -replace '\D', '') }) }
 }
 
@@ -2225,10 +2258,10 @@ function Show-Advanced($cfg, $gpu, $owner) {
             $e.Graphics.FillRectangle((New-Object System.Drawing.SolidBrush($Theme.Accent)), 0, 0, 3, $s.Height) })
     $pageMain.Controls.Add($modeBar)
     $modeCap = New-Object System.Windows.Forms.Label; [void](Set-T $modeCap 'Text' 'strip.perf_mode'); $modeCap.Font = $Fonts.Cap; $modeCap.ForeColor = $Theme.Muted; $modeCap.AutoSize = $true; $modeCap.Location = & $Pt 16 34; $modeBar.Controls.Add($modeCap)
-    $pmBtns = New-Segments $modeBar 150 26 400 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'))
-    for ($i = 0; $i -lt 4; $i++) { [void]$script:LnwBindings.Add(@{ C = $pmBtns[$i]; P = 'Text'; K = @('pm.auto', 'pm.cpu_saver', 'pm.balanced', 'pm.gpu_max')[$i] }) }
+    $pmBtns = New-Segments $modeBar 150 26 432 30 @((T 'pm.auto'), (T 'pm.cpu_saver'), (T 'pm.balanced'), (T 'pm.gpu_max'), (T 'pm.ps5_fidelity'))
+    for ($i = 0; $i -lt 5; $i++) { [void]$script:LnwBindings.Add(@{ C = $pmBtns[$i]; P = 'Text'; K = @('pm.auto', 'pm.cpu_saver', 'pm.balanced', 'pm.gpu_max', 'pm.ps5_fidelity')[$i] }) }
     foreach ($b in $pmBtns) { $b.Font = $Fonts.Small }
-    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $Pt 558 3; $pmReason.Size = & $Sz 282 76
+    $pmReason = New-Object System.Windows.Forms.Label; $pmReason.AutoSize = $false; $pmReason.Location = & $Pt 590 3; $pmReason.Size = & $Sz 246 76
     $pmReason.Font = $Fonts.Tiny; $pmReason.ForeColor = $Theme.Muted; $modeBar.Controls.Add($pmReason)
     $pmApply = New-Object System.Windows.Forms.Button; [void](Set-T $pmApply 'Text' 'btn.use_fps'); $pmApply.FlatStyle = 'Flat'; $pmApply.BackColor = $Theme.Field; $pmApply.ForeColor = $Theme.Fg
     # Round 12b: a disabled flat button draws its text near-black; repaint it muted slate.
@@ -2661,7 +2694,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
         $perfBox.Enabled = $tPerf.Checked
         Set-Segment $pmBtns $script:pmIndex
         $pmr = Resolve-PerfMode $ModeNames[$script:pmIndex]
-        if ($asNow.Active) { $pmr = @{ Mode = 'cpu-assist'; Reason = (T 'assist.reason'); SuggestFps = '' } }
+        if ($asNow.Active -and $pmr.Mode -ne 'ps5-fidelity') { $pmr = @{ Mode = 'cpu-assist'; Reason = (T 'assist.reason'); SuggestFps = '' } }
         $pmReason.Text = $pmr.Reason
         $tip.SetToolTip($pmReason, $pmr.Reason)
         $pmApply.Enabled = [bool]$pmr.SuggestFps -and $FpsChoices[$script:fpsIndex] -ne $pmr.SuggestFps

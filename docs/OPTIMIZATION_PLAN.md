@@ -811,3 +811,16 @@ User/UI
 - หากมีข้อสงสัยเรื่องลิขสิทธิ์ ให้ปรึกษาเจ้าของโปรเจกต์ก่อน merge
 
 > หมายเหตุ: เอกสารนี้เป็นแผนและข้อกำหนด ไม่ใช่ผลการทดสอบจริง ตัวเลขเป้าหมายและค่าตัวอย่างทั้งหมดต้องผ่านการวัดและ calibrate กับเกมจริงก่อนนำไปใช้เป็นค่าเริ่มต้น
+
+---
+
+## ภาคผนวก A: พรีเซ็ต "ภาพสวยระดับ PS5 · 30 FPS" (เพิ่ม 27 ธ.ค. 2026)
+
+เพิ่ม experience `ps5_fidelity30` และโหมดภาพ `perf_mode=ps5-fidelity` เป็นทางเลือกในแท็บ "ประสิทธิภาพ"
+(ไม่แก้ค่าเริ่มต้นของผู้ใช้เดิม และไม่แตะ `data.rpf`/ไฟล์เกม)
+
+- เป้าหมาย: ล็อก 30 FPS แบบ fidelity (ปิด frame generation) + ภาพสูงสุดที่ launcher/เกมรองรับ
+- ค่าหลัก: `preset=rtx4070-12-quality` (Series X profile + DLSS + stream 3000 MB), `upscaler_mode=native` (DLAA) เมื่อ RAM ≥ 32 GB + VRAM ≥ 12 GB, `max_fps=30`, `frame_generation=off`, `fps_cap=30`, `frame_pacing_owner=cap`, `reflex=off`, `no_tearing=0`, `cpu_assist=on`
+- โหมดภาพ `ps5-fidelity`: เขียนคีย์ภาพ high/ultra ลง `data\<title id>\settings.ini` ผ่าน `$ModeSettings` เดิม (ดูรายการใน `docs/PS5_FIDELITY_PRESET.md` และ `docs/perf/ps5_fidelity_mapping.json`)
+- ข้อจำกัด: คีย์กลุ่ม "Untested" ของเอนจินถูกเขียนแล้วแต่ผลภาพยังไม่ยืนยันด้วยตา; ต้องทดสอบในเกมก่อนสรุป; ไม่ต้องใช้ overlay และ overlay manifest ตั้งต้นเป็นปิด
+- งบประมาณ (VRAM/RAM/CPU) ของพรีเซ็ตนี้คำนวณใน budget model (`Get-LnwBudgetEstimate`) และอัปเดต UI ทันทีเมื่อเลือกการ์ด

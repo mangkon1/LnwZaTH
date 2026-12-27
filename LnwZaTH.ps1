@@ -37,11 +37,29 @@ param(
     [switch]$PerfRollback,
     [string]$PerfRestoreIni,
     [switch]$PerfResetSafeMode,
-    [switch]$PerfBaseline
+    [switch]$PerfBaseline,
+    # Skip the startup self-update check (offline use, tests, development).
+    [switch]$NoAutoUpdate
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
+# Self-update: when GitHub has a newer commit of the launcher, show a notice, update now
+# (no confirmation) and restart. Offline or any failure: keep this version and continue.
+$updFile = Join-Path $Root 'LnwZaTH-Updater.ps1'
+if (Test-Path -LiteralPath $updFile) {
+    try {
+        . $updFile
+        $updArgs = @()
+        foreach ($uk in $PSBoundParameters.Keys) {
+            $uv = $PSBoundParameters[$uk]
+            if ($uv -is [switch]) { if ($uv.IsPresent) { $updArgs += ('-' + $uk) } }
+            elseif ($uv -is [array]) { $updArgs += ('-' + $uk); $updArgs += (($uv | ForEach-Object { [string]$_ }) -join ',') }
+            else { $updArgs += ('-' + $uk); $updArgs += [string]$uv }
+        }
+        if ((Invoke-LnwZaTHAutoUpdate -Root $Root -NoAutoUpdate:$NoAutoUpdate -LauncherArgs $updArgs) -eq 'restart') { exit 0 }
+    } catch { }
+}
 $IniPath = Join-Path $Root 'LnwZaTH.ini'
 $DefaultIni = Join-Path $Root 'LnwZaTH.default.ini'
 $GameExeName = 'game_scarlett_master.exe'

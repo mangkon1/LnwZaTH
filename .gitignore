@@ -10,3 +10,4 @@
 *.log
 *.zip
 /backups/
+/.lnwzath-version.json

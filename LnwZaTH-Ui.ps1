@@ -742,6 +742,17 @@ function Show-WpfLauncher($cfg, $gpu) {
 
                 <!-- Tab 1: home -->
                 <ScrollViewer x:Name="PageHome" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
+                    <Grid>
+                    <Image x:Name="HomePosterBg" Stretch="UniformToFill" Opacity="0.16" IsHitTestVisible="False" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Border x:Name="HomePosterScrim" IsHitTestVisible="False" Visibility="Collapsed">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#E60A0F16" Offset="0"/>
+                                <GradientStop Color="#F20A0F16" Offset="0.55"/>
+                                <GradientStop Color="#F70A0F16" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
                     <StackPanel Margin="22,14,22,12">
                         <StackPanel Margin="2,0,0,10">
                             <TextBlock x:Name="TxtHeroKicker" Text="PLAY" FontSize="11" FontWeight="Bold" Foreground="#22D3EE"/>
@@ -814,6 +825,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                             </StackPanel>
                         </Border>
                     </StackPanel>
+                </Grid>
                 </ScrollViewer>
 
                 <!-- Tab 2: hardware budget -->
@@ -1200,6 +1212,24 @@ function Show-WpfLauncher($cfg, $gpu) {
             $brandLetter = $win.FindName('BrandLetter'); if ($brandLetter) { $brandLetter.Visibility = 'Collapsed' }
         } catch { }
     }
+
+    # Optional home poster. Missing or unreadable file leaves the plain background.
+    try {
+        $posterFile = Join-Path $Root 'assets\lnwzath-poster.jpg'
+        $posterBg = $win.FindName('HomePosterBg')
+        $posterScrim = $win.FindName('HomePosterScrim')
+        if ($posterBg -and (Test-Path -LiteralPath $posterFile)) {
+            $bmpPoster = New-Object System.Windows.Media.Imaging.BitmapImage
+            $bmpPoster.BeginInit()
+            $bmpPoster.UriSource = New-Object System.Uri($posterFile)
+            $bmpPoster.CacheOption = 'OnLoad'
+            $bmpPoster.EndInit()
+            $bmpPoster.Freeze()
+            $posterBg.Source = $bmpPoster
+            $posterBg.Visibility = 'Visible'
+            if ($posterScrim) { $posterScrim.Visibility = 'Visible' }
+        }
+    } catch { }
 
     # Grab named elements
     $elTitleStrip = $win.FindName('TitleStrip')

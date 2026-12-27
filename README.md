@@ -1,5 +1,7 @@
 # LnwZaTH
 
+![LnwZaTH poster](assets/lnwzath-poster.jpg)
+
 เพื่อศึกษานะครับ
 
 LnwZaTH runs an Xbox Series title natively on Windows from game files you

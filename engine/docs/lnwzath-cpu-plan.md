@@ -9,7 +9,7 @@ passes `cargo check` for `x86_64-pc-windows-msvc`, and the shader crate's unit t
 | Change | Where | Evidence |
 |---|---|---|
 | Engine on the AMD v1.3.1 line plus 11 CPU commits from upstream main (WaitOnAddress fence waits, heap-span cache, pipeline dedup, VRAM diagnostics, ...) | `engine/` | upstream measurements in each commit |
-| PR #4413: the frame waits up to 10 ms for asked-for pipelines on AMD, and 2 compile workers are kept for them | `pipeline/make.rs` | RX 9060 XT runs in the PR |
+| PR #4413: the frame waits up to 10 ms for asked-for pipelines on AMD, and 2 compile workers are kept for them | `pipeline/make.rs` | AMD runs in the PR |
 | PR #4666: `LARP_CORES=fast` binds nothing when the fastest class has fewer than 14 hardware threads | `larp-hle/.../placement.rs` | upstream |
 | PR #4297 (#1232): presents on a queue of their own, `LARP_PRESENT_QUEUE=1` (off by default on AMD) | `present_queue.rs`, `dlssfg.rs` | NVIDIA only |
 | #386: shader `0a5ecfee6b79e13b` keeps WaveSize(64) when the host is forced to wave32 | `larp-shader` by_hash | #3949: 0.67 -> 0.17 ms |

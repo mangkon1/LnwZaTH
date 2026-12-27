@@ -6,7 +6,7 @@
 
 LnwZaTH runs an Xbox Series title natively on Windows from game files you
 supply yourself, tuned for the **NVIDIA GeForce RTX 4070 12 GB** (Ada) and still
-for the **AMD Radeon RX 9060 XT 16 GB** (RDNA 4): the launcher detects the GPU vendor
+for **AMD Radeon cards** (including RDNA 4): the launcher detects the GPU vendor
 and applies the matching rules. This repository contains no game files.
 
 > ไทย: ตัวเปิดเกมตรวจการ์ดจอให้อัตโนมัติ (NVIDIA / AMD) ปรับค่าเริ่มต้นสำหรับ RTX 4070 12GB,
@@ -58,7 +58,7 @@ LnwZaTH.cmd -NoGui -ChangeFolder
 LnwZaTH.cmd -NoGui -MaxFps 120                         & rem 40 real x MVFG 3x
 LnwZaTH.cmd -NoGui -MaxFps 120 -FrameGen 2x            & rem 60 real x FSR FG 2x (if 60 real holds)
 LnwZaTH.cmd -NoGui -MaxFps 120 -FpsMode native         & rem experimental: game cap 120
-LnwZaTH.cmd -NoGui -Preset rtx4070-12-performance -Resolution 4k   & rem AMD: rx9060xt16-*
+LnwZaTH.cmd -NoGui -Preset rtx4070-12-performance -Resolution 4k   & rem AMD: amd16-*
 LnwZaTH.cmd -NoGui -Preset lowend                      & rem weak PC / notebook
 LnwZaTH.cmd -NoGui -PerfLog detailed                   & rem perf log + per-pass GPU times
 LnwZaTH.cmd -Analyze                                   & rem analyze the last session
@@ -76,7 +76,7 @@ screen and CPU, again at every start (a new card or driver is picked up):
 
 | | Smoothest | Balanced | Best looking |
 |---|---|---|---|
-| Preset (NVIDIA / AMD) | rtx4070-12- / rx9060xt16-**performance** | **balanced** | **quality** |
+| Preset (NVIDIA / AMD) | rtx4070-12- / amd16-**performance** | **balanced** | **quality** |
 | Output | 1440p on a 1440p+ screen, else 1080p | same | 4K on a 4K screen with 16 GB VRAM, else as the others |
 | Max FPS (with frame generation) | 120 on a 110 Hz+ screen, else 60 | 90 on an 85 Hz+ screen, else 60 | 60 |
 | Performance mode | CPU saver | Auto | GPU max (16 GB), else Balanced |
@@ -152,7 +152,7 @@ Limits: the packs now cover 100% of translatable text (menu 36,027, subtitles 32
 1. **The game's own frame-rate cap: `frame_rate` in `data\<title id>\settings.ini`** (also the F10 menu, *Frame-rate cap*). It is the title's `video.frameRateLimit` (field 0x660, `engine/crates/larp-game/src/settings.rs`): it sets the game's frame interval *and* the smallest step of its game clock. Left at `default`, the game keeps its own console value (30). This is the main cap.
 2. **The emulated console frame clock** (`engine/crates/larp-gpu/src/frame.rs`). The game always asks for a 60 Hz device clock; a `frame_rate` above 60 replaces it (`setting_rate`), while 30 Hz requests from some scenes are kept.
 3. **The display-mode list** given to the game has a single 60 Hz mode (`engine/crates/larp-gpu/src/dxgi.rs`).
-4. **The CPU.** Measured on an RX 9060 XT: about 25-32 real FPS in the city at 1080p-1440p, and 21-24 in scenes with 10-12k draws per frame, where the CPU time *preparing* each frame dominates. No GPU setting fixes that.
+4. **The CPU.** Measured on an AMD 16 GB card: about 25-32 real FPS in the city at 1080p-1440p, and 21-24 in scenes with 10-12k draws per frame, where the CPU time *preparing* each frame dominates. No GPU setting fixes that.
 
 The PC present path is **not** a cap: sync interval 0 with tearing allowed, so VRR/FreeSync works.
 
@@ -160,7 +160,7 @@ The PC present path is **not** a cap: sync interval 0 with tearing allowed, so V
 
 **Max FPS modes (honest numbers: shown = real x N)**
 
-*Round 8:* with **Frame generation = auto** both NVIDIA RTX 40/50 and AMD (RX 9060 XT) now stay at **2x** (real cap 30 or 40, so up to 60 or 80 displayed). Public reports for the RX 9060 XT show about 21-32 real FPS and about 39-60 displayed with 2x, so 90 or 120 displayed is not a realistic target; 3x/4x (MVFG) stay available as a manual choice. *Round 8 test 2:* the frame plan read the card from a variable that was never set, so every card, NVIDIA included, got the AMD plan (3x for 90/120 before round 8). It now reads the detected card, so RTX 40/50 use their own 2x plan and RTX 20/30 leave frame generation off with auto. The card labels say "Up to" because the real cap is not always held. See `engine/docs/lnwzath-viability-r8.md`.
+*Round 8:* with **Frame generation = auto** both NVIDIA RTX 40/50 and AMD cards now stay at **2x** (real cap 30 or 40, so up to 60 or 80 displayed). Public reports for AMD cards show about 21-32 real FPS and about 39-60 displayed with 2x, so 90 or 120 displayed is not a realistic target; 3x/4x (MVFG) stay available as a manual choice. *Round 8 test 2:* the frame plan read the card from a variable that was never set, so every card, NVIDIA included, got the AMD plan (3x for 90/120 before round 8). It now reads the detected card, so RTX 40/50 use their own 2x plan and RTX 20/30 leave frame generation off with auto. The card labels say "Up to" because the real cap is not always held. See `engine/docs/lnwzath-viability-r8.md`.
 
 | Max FPS | Frame Gen mode (recommended) | Native mode (experimental) |
 |---|---|---|
@@ -189,7 +189,7 @@ Details, the audit and what is measured or not: `engine/docs/lnwzath-steady-r9.m
 
 ## CPU-bound PCs: strong card, CPU as the bottleneck (round 10)
 
-Many PCs pair a strong card (RTX 4070, RX 9060 XT) with a CPU that limits the frame rate (i5-9400F, i5-10400F, Ryzen 5 3600/5600, i5-12400F). LnwZaTH tries to use such a PC well without lowering the picture:
+Many PCs pair a strong card (RTX 4070, AMD 16 GB) with a CPU that limits the frame rate (i5-9400F, i5-10400F, Ryzen 5 3600/5600, i5-12400F). LnwZaTH tries to use such a PC well without lowering the picture:
 
 - **Less CPU per frame** in the engine: a lighter lock on each command list (`LARP_LIST_LOCK`, on) and, on CPU-bound PCs, a per-thread cache of descriptor views (`LARP_VIEW_CACHE`).
 - **Threads**: the frame's threads are kept off Windows' power throttling and, on hybrid Intel CPUs, background work goes to E-cores while you play (`LARP_THREAD_QOS`, per process, no admin). CPUs with 6 threads or fewer get fewer background workers in play.
@@ -203,7 +203,7 @@ Toggles: Advanced > CPU tab (light list lock, view cache, game threads at full s
 Turn on **Performance log** in the launcher (on by default, *Light*), play, then press **Analyze last session** (or run `LnwZaTH.cmd -Analyze`).
 
 ```
-logs\perf\20261209_213000_rx9060xt16-quality\
+logs\perf\20261209_213000_amd16-quality\
     launch.json     what was launched: preset, resolution, FSR mode, real cap, FG, GPU, driver, exit code
     perf.csv        one row per second (see below)
     summary.json    whole session: frame-time percentiles, 1% / 0.1% lows, hitches, VRAM peak, device removals
@@ -336,19 +336,19 @@ Honest limits: it cannot create CPU performance. Frame generation hides the low 
 - Black boxes on RTX 40 with *promoted bindings*: that engine option is not used here.
 - RTX 4070 *laptop* (8 GB): use the 8 GB preset (Auto picks it).
 
-## RX 9060 XT 16 GB tuning (AMD)
+## AMD 16 GB tuning
 
 | Preset | Console profile | FSR scale | Notes |
 |---|---|---|---|
-| RX 9060 XT 16GB - Quality (default) | Series X | Quality (0.667) | Best picture. 1440p output recommended |
-| RX 9060 XT 16GB - Balanced | Series X | Balanced (0.58) | |
-| RX 9060 XT 16GB - Performance | Series X | Performance (0.5) | Use for 4K output |
+| AMD 16GB - Quality (default) | Series X | Quality (0.667) | Best picture. 1440p output recommended |
+| AMD 16GB - Balanced | Series X | Balanced (0.58) | |
+| AMD 16GB - Performance | Series X | Performance (0.5) | Use for 4K output |
 | 8 GB card (Series S profile) | Series S | Balanced | `--stream-budget 2500`. Picked automatically on first run if the card has under 12 GB |
 
 What the launcher does for you:
 
 - **FSR upscaler** (`upscaler = fsr` in `settings.ini`, runtime from `bin\fsr` via `LARP_FSR_PATH`). FSR 4 is picked automatically on RDNA 4.
-- **1440p output by default.** The 9060 XT has 16 GB but a 128-bit / ~320 GB/s bus, so 4K output is bandwidth-bound.
+- **1440p output by default.** Some 16 GB cards have a narrower 128-bit / ~320 GB/s bus, so 4K output is bandwidth-bound.
 - **Anti-Lag 2 on when frame generation is off** (`antilag2 = on`). With FG on, even frame pacing (`LARP_EVEN_PACING=1`) is used and Anti-Lag 2 stays off.
 - **Shader-compile workers stay at the engine's AMD-safe default.** `LARP_PRELOAD_THREADS` is never forced, so the AMD cap of 8 workers (avoids `amdxc64.dll` crashes) stays in effect.
 - **Cache reset on driver or build change.** `cache\` moves to `cache.prev\` when the Radeon driver version or `LnwZaTH.exe` changes, so stale translated shaders are never fed to a new driver.

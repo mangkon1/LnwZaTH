@@ -64,7 +64,7 @@ static HEAP: larp_gpu::Counting<mimalloc::MiMalloc> = larp_gpu::Counting(mimallo
 #[command(
     name = "LnwZaTH",
     version,
-    about = "LnwZaTH: run an Xbox Series title natively on Windows (tuned for Radeon RX 9060 XT 16 GB)"
+    about = "LnwZaTH: run an Xbox Series title natively on Windows"
 )]
 struct Cli {
     /// Display language (e.g. en, de, fr, es, pl, pt-BR, ru, tr, zh-CN, zh-TW, auto).

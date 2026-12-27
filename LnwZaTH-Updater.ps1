@@ -9,7 +9,7 @@
 
 # ---------------------------------------------------------------- one place to configure
 $script:LnwUpdRepo        = 'mangkon1/LnwZaTH'
-$script:LnwUpdBranch      = 'lnwzath-rx9060xt'
+$script:LnwUpdBranch      = 'main'
 $script:LnwUpdTimeoutSec  = 5
 $script:LnwUpdApiBase     = 'https://api.github.com'
 $script:LnwUpdArchiveBase = 'https://github.com'

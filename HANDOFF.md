@@ -1,8 +1,8 @@
 # LnwZaTH — HANDOFF (เอกสารส่งต่องาน)
 
 อัปเดตล่าสุด: 22 ธ.ค. 2026 (เวลาไทย UTC+7)
-Repository: https://github.com/mangkon1/LnwZaTH — branch หลักของงาน: `lnwzath-rx9060xt` (HEAD ก่อนเอกสารนี้: `8fa9086`)
-PR ที่เปิดอยู่: PR #1 "LnwZaTH: NVIDIA RTX 4070 12GB + RX 9060 XT 16GB fork ..." (`lnwzath-rx9060xt` → `main`)
+Repository: https://github.com/mangkon1/LnwZaTH — branch หลักของงาน: `main` (ไม่เจาะจงการ์ดจอรุ่นใดแล้ว) (HEAD ก่อนเอกสารนี้: `8fa9086`)
+PR ที่เปิดอยู่: PR #1 "LnwZaTH: NVIDIA RTX 4070 12GB + AMD fork ..." (branch เดิม → `main`)
 
 เอกสารนี้เขียนให้ผู้พัฒนาคนถัดไป หรือ AI coding agent อ่านแล้วทำงานต่อได้ทันที โดยไม่ต้องไล่ประวัติทั้งหมด
 
@@ -19,7 +19,7 @@ PR ที่เปิดอยู่: PR #1 "LnwZaTH: NVIDIA RTX 4070 12GB + RX 
 - NVIDIA GeForce RTX 4070 12 GB + Intel Core i5-9400F (6 คอร์ / 6 เธรด) + RAM 32 GB + จอ 60 Hz (เครื่องทดสอบจริง)
 - i5-12400F หรือ CPU ระดับใกล้เคียง
 
-รองรับ AMD (เช่น RX 9060 XT 16 GB) ด้วย แต่ค่าเริ่มต้นแยกตามยี่ห้อการ์ด
+รองรับ AMD ทุกรุ่นด้วย แต่ค่าเริ่มต้นแยกตามยี่ห้อการ์ด
 
 **ลำดับความสำคัญ:** FPS ที่ **นิ่งและสม่ำเสมอ** มาก่อน FPS เฉลี่ยสูงสุด แผนเฟรมของเครื่อง RTX 4070 + i5-9400F คือ เพดานเฟรมจริง 30 + DLSS Frame Generation 2x = สูงสุด 60 FPS ที่แสดง (ตรงกับจอ 60 Hz)
 
@@ -99,7 +99,7 @@ LnwZaTH/
 
 ---
 
-## 4. สิ่งที่ทำเสร็จแล้ว (commit สำคัญบน `lnwzath-rx9060xt`)
+## 4. สิ่งที่ทำเสร็จแล้ว (commit สำคัญบน branch เดิมของงาน)
 
 | Commit | สรุป |
 |---|---|
@@ -145,7 +145,7 @@ cd engine
 export RUSTFLAGS="-C target-feature=+crt-static"
 export DXC=/path/to/dxc            # dxc ของ Linux (ถ้าต้องตั้ง LD_LIBRARY_PATH ให้ทำ wrapper script)
 export XWIN_ACCEPT_LICENSE=1
-export LARP_COMMIT=lnwzath-rx9060xt
+export LARP_COMMIT=main
 cargo xwin build --release -p larp --target x86_64-pc-windows-msvc
 # ผลลัพธ์: target/x86_64-pc-windows-msvc/release/LnwZaTH.exe
 ```
@@ -259,7 +259,7 @@ at Start-Game, D:\LnwZaTH\LnwZaTH.ps1: line 1196
 3. ข้อความ prewarm อยู่ใน Launcher (`main.prewarm_note`) และในแถบของ engine (เปอร์เซ็นต์, บรรทัดที่บอกว่าปุ่มไม่ทำงานระหว่าง hold, เวลาที่เหลือโดยประมาณ) ยังไม่มีตัวข้าม prewarm: การเลื่อนคิวไปตอนเล่นคือที่มาของช่วงคอมไพล์ยาว ~3001 วินาทีในรอบ 09:59 บน CPU 6 เธรด แถบนี้มีผลเมื่อ build `LnwZaTH.exe` ใหม่
 4. `pack-LnwZaTH.ps1` จัด zip ของ Release พร้อม `bin\SDL3.dll` และ license zlib และไม่รวม DLL ของ NVIDIA หรือ AMD
 5. ไอคอนใน `D:\LnwZaTH\assets\` ให้ตรงกับไฟล์ใน repo
-6. ตรวจ PR #1 แล้ว ยังไม่ merge: เอกสารและตัวตรวจโฟลเดอร์ยังมีชื่อไฟล์ของตัวเกม, ประวัติ commit เก่ายังไม่ถูกเขียนใหม่ (งาน Round 14–16 ถูก commit และ push ขึ้น `lnwzath-rx9060xt` แล้วเมื่อ 23 ธ.ค. 2026 — ดูข้อ 8–11)
+6. ตรวจ PR #1 แล้ว ยังไม่ merge: เอกสารและตัวตรวจโฟลเดอร์ยังมีชื่อไฟล์ของตัวเกม, ประวัติ commit เก่ายังไม่ถูกเขียนใหม่ (งาน Round 14–16 ถูก commit และ push ขึ้น branch เดิมของงานแล้วเมื่อ 23 ธ.ค. 2026 — ดูข้อ 8–11)
 7. ความนิ่งของ FPS: รอบ 12:42 เรนเดอร์ 2560x1440 แบบ native ในหน้าต่าง 1920x1079 (GPU ว่างไม่ถูกใช้ให้อัปสเกล และ Frame Generation วาดพิกเซลที่จอไม่เห็น 44%) และ `frame_rate` ในไฟล์ค่าของตัวเกมค้างที่ 60 ทั้งที่แผนคือเพดานจริง 30 งานส่งคำสั่งวาดย้ายไป GPU ไม่ได้ ทางที่ใช้ GPU คือ DLSS อัปสเกลกับ Frame Generation 2x Launcher จึงบังคับแผนเฟรมเมื่อ CPU assist เปิดอยู่ จำกัดภาพไม่ให้ใหญ่กว่าจอ และบน CPU ไม่เกิน 6 เธรดลดคน/รถ/ระยะ/เงา/อนุภาคอีกขั้น ค่าบนเครื่องทดสอบตั้งเป็นประสบการณ์ลื่น ภาพ 1080p, DLSS Balanced, เพดานจริง 30, Frame Generation 2x ยังไม่ได้วัดรอบใหม่
 8. Round 14 (commit และ push แล้ว 23 ธ.ค. 2026; ยังไม่ทดสอบเปิดเกมจริง): pre-flight + ดาวน์โหลดคอมโพเนนต์ runtime ที่ขาด (`LnwZaTH-Runtimes.ps1`), `LARP_FG_BACKEND=ngx` เมื่อใช้ DLSS FG, `dsp_reverb` (auto/on/off → `LARP_DSP_REVERB=0`), toggle ในหน้า Advanced, ค่า `present_queue=1`/`reflex=boost`/`no_tearing=1` สำหรับ RTX 4070 + จอ 60 Hz ใน `Get-ExperienceValues` — สิ่งที่ยังไม่ได้ทดสอบ: การดาวน์โหลดจริงผ่านเน็ต (ทดสอบแค่สถานะไฟล์ในเครื่อง), การเรียก `Invoke-RuntimePreflight` จากหน้าต่าง WPF จริง, การเปิดเกมหลังเปลี่ยนค่า
 9. Round 15 (commit และ push แล้ว 23 ธ.ค. 2026; ยังไม่ทดสอบกับโฟลเดอร์เกมจริง): เขียน `LnwZaTH-Ui.ps1` ใหม่ทั้งไฟล์เป็นหน้าต่าง WPF แบบ flat slab — แถบชื่อบาง + ปุ่มหน้าต่างแบน, แบรนด์ + แท็บนำทางเอียง (เฉพาะแท็บที่เลือกเป็นแผ่นสีส้ม), เนื้อหากลางความกว้างสูงสุด 980 px, หัวข้อ + บล็อก THIS PC ชิดขวา, แบนเนอร์สุขภาพเครื่องพร้อมจุดสถานะและปุ่มแก้, แผ่นเลือกโหมดการเล่นแบบเอียง (เลือกแล้วเป็นไล่สีส้ม + ป้ายแนะนำ + สรุปบรรทัด), แถวเช็กลิสต์แบบแบนพร้อมช่องสัญลักษณ์ ✓ / ! / – และปุ่มแก้, แถบล่างพร้อมสถานะ 3 บรรทัด + ปุ่มซับไทย/ขั้นสูง + ปุ่ม PLAY แบบแผ่นเอียงไล่สีส้มพร้อมปุ่มลูกศรเปิดเมนู (เตรียมไฟล์ก่อน / ตัวเลือกการเปิดเกม / วิเคราะห์รอบล่าสุด) — คงฟังก์ชันเดิมทั้งหมด (pre-flight, health fix, tour, สลับภาษา, ตรวจเครื่อง, วิเคราะห์, ขั้นสูง), ไม่มี effect เบลอ/เงา, ใช้ brush แบบ freeze, สร้างการ์ดโหมดใหม่เฉพาะเมื่อข้อความเปลี่ยน; เพิ่มคีย์ภาษา `ui.tip_more`, `ui.launch_prepare`, `ui.launch_options`, `ui.launch_analyze` ใน `lang/en-ui.psd1` และ `lang/th-ui.psd1`; แก้บั๊กเดิมที่ `Get-FpsPlan` ไม่มีฟิลด์ `Target` (ใช้ `FrameRate`) — ทดสอบแล้ว: parse 0 error, XAML โหลดได้ในฮาร์เนสเรนเดอร์, เปิดหน้าต่างจริงในโฟลเดอร์ทดสอบแล้วเปิด-ปิดได้โดยไม่มี error; ยังไม่ได้ทดสอบ: การกดปุ่มจริงทุกปุ่มในหน้าต่าง (pre-flight/ดาวน์โหลด/เมนู PLAY), การแสดงผลที่หน้าจอความละเอียดอื่น

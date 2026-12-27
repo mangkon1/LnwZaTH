@@ -3,7 +3,7 @@
   Window mode (default) or console mode (-NoGui). Remembers every choice in
   LnwZaTH.ini next to this script, then starts LnwZaTH.exe tuned for the card
   it finds: NVIDIA GeForce RTX 4070 12 GB by default (DLSS, DLSS frame generation),
-  AMD Radeon RX 9060 XT 16 GB (FSR, AMD-only rules), or a low-end preset on weak
+  AMD Radeon cards (FSR, AMD-only rules), or a low-end preset on weak
   PCs, with a selectable maximum frame rate.
 #>
 [CmdletBinding()]
@@ -11,7 +11,7 @@ param(
     [switch]$NoGui,
     [switch]$ChangeFolder,
     [string]$GameDir,
-    [ValidateSet('auto', 'rtx4070-12-quality', 'rtx4070-12-balanced', 'rtx4070-12-performance', 'rx9060xt16-quality', 'rx9060xt16-balanced', 'rx9060xt16-performance', 'lowvram-8gb', 'lowend')]
+    [ValidatePattern('^(?i)(auto|rtx4070-12-(quality|balanced|performance)|amd16-(quality|balanced|performance)|rx\d+xt16-(quality|balanced|performance)|lowvram-8gb|lowend)$')]
     [string]$Preset,
     [ValidateSet('1080p', '1440p', '4k')]
     [string]$Resolution,
@@ -118,14 +118,20 @@ $ManagedKeys = @('resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'frame
 # docs/recommended-settings.md: Series S, 5 reports; 2 run Series X on a 4070; and the
 # community's RTX 4070 reports), so Balanced is the default; Quality is Series X with the
 # docs' 12 GB stream budget (3000 MB) and needs VRAM headroom; Performance trades picture.
+# Older versions named the AMD presets after one card model. Map those saved or
+# command-line names to the generic amd16-* names so old settings keep working.
+function Convert-LegacyPreset([string]$key) {
+    if ($key -and $key -match '^(?i)rx\d+xt16-(quality|balanced|performance)$') { return ('amd16-' + $Matches[1].ToLowerInvariant()) }
+    return $key
+}
 $Presets = [ordered]@{
     'auto'                   = @{ Label = 'Auto (this PC)';                    Short = 'Auto';            Profile = '';         Scale = '';            Stream = ''; Upscaler = 'auto'; Vendor = '' }
     'rtx4070-12-quality'     = @{ Label = 'RTX 4070 12GB  -  Quality';          Short = 'DLSS Quality';    Profile = 'series-x'; Scale = 'quality';     Stream = '3000'; Upscaler = 'dlss'; Vendor = 'nvidia' }
     'rtx4070-12-balanced'    = @{ Label = 'RTX 4070 12GB  -  Balanced';         Short = 'DLSS Quality';    Profile = 'series-s'; Scale = 'quality';     Stream = ''; Upscaler = 'dlss'; Vendor = 'nvidia' }
     'rtx4070-12-performance' = @{ Label = 'RTX 4070 12GB  -  Performance';      Short = 'DLSS Balanced';   Profile = 'series-s'; Scale = 'balanced';    Stream = ''; Upscaler = 'dlss'; Vendor = 'nvidia' }
-    'rx9060xt16-quality'     = @{ Label = 'RX 9060 XT 16GB  -  Quality';     Short = 'FSR Quality';     Profile = 'series-x'; Scale = 'quality';     Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
-    'rx9060xt16-balanced'    = @{ Label = 'RX 9060 XT 16GB  -  Balanced';    Short = 'FSR Balanced';    Profile = 'series-x'; Scale = 'balanced';    Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
-    'rx9060xt16-performance' = @{ Label = 'RX 9060 XT 16GB  -  Performance'; Short = 'FSR Performance'; Profile = 'series-x'; Scale = 'performance'; Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'amd16-quality'          = @{ Label = 'AMD 16GB  -  Quality';     Short = 'FSR Quality';     Profile = 'series-x'; Scale = 'quality';     Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'amd16-balanced'         = @{ Label = 'AMD 16GB  -  Balanced';    Short = 'FSR Balanced';    Profile = 'series-x'; Scale = 'balanced';    Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'amd16-performance'      = @{ Label = 'AMD 16GB  -  Performance'; Short = 'FSR Performance'; Profile = 'series-x'; Scale = 'performance'; Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
     'lowvram-8gb'            = @{ Label = '8 GB card  (Series S profile)';    Short = 'Balanced';        Profile = 'series-s'; Scale = 'balanced';    Stream = '2500'; Upscaler = 'auto'; Vendor = '' }
     'lowend'                 = @{ Label = 'Low-end PC / notebook';           Short = 'Performance';     Profile = 'series-s'; Scale = 'performance'; Stream = ''; Upscaler = 'auto'; Vendor = '' }
 }
@@ -197,6 +203,7 @@ function Read-Ini {
     if ($map['frame_generation'] -notin $FrameGens) { $map['frame_generation'] = 'auto' }
     if ($map['max_fps'] -notin $FpsChoices) { $map['max_fps'] = '120' }
     if ($map['fps_mode'] -notin @('framegen', 'native')) { $map['fps_mode'] = 'framegen' }
+    $map['preset'] = Convert-LegacyPreset $map['preset']
     if (-not $Presets.Contains($map['preset'])) { $map['preset'] = 'auto' }
     if ($map['resolution'] -notin $Resolutions) { $map['resolution'] = '1440p' }
     if ($map['fg_engine'] -notin @('auto', 'dlss', 'fsr', 'mvfg')) { $map['fg_engine'] = 'auto' }
@@ -251,7 +258,7 @@ function Save-Ini($cfg) {
 #  framegen (recommended): the game runs at a real cap of 30/40/60 FPS and frame
 #     generation multiplies the shown frames. FSR frame generation makes ONE frame
 #     between two (2x only); 3x/4x use the engine's own generator (MVFG, any card).
-#     Real RX 9060 XT numbers: about 25-32 real FPS in the city at 1080p-1440p,
+#     Real AMD card numbers: about 25-32 real FPS in the city at 1080p-1440p,
 #     21-24 in scenes of 10-12k draws/frame (CPU-bound), so 120 is reached as
 #     40 real x 3 or 60 real x 2 only where the real cap holds. Shown = real x N.
 #  native (experimental): the game itself runs at the cap. Game logic was tuned
@@ -326,8 +333,8 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
             $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(40, 2); '120' = @(40, 2); '144' = @(40, 2); 'unlimited' = @(60, 2) }
             $pick = $auto[$maxFps]
         } else {
-            # auto on AMD (RX 9060 XT): real cap it mostly holds, times the generator.
-            # round 8: auto stays at 2x on AMD too. Reports for the RX 9060 XT show about 21-32 real FPS
+            # auto on AMD: real cap it mostly holds, times the generator.
+            # round 8: auto stays at 2x on AMD too. Reports for AMD cards show about 21-32 real FPS
             # and about 39-60 displayed with 2x; 3x/4x (MVFG) over a base that rarely holds 30-40
             # would show 90-120 only on paper, with added latency. 3x+ stays a manual choice.
             $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(40, 2); '120' = @(40, 2); '144' = @(40, 2); 'unlimited' = @(60, 2) }
@@ -357,14 +364,14 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
 }
 
 # The preset to use on this PC. 'auto' picks by card and the low-end guard; a preset made for
-# the other vendor is swapped for the same step of this vendor's (an RX 9060 XT ini on an RTX
+# the other vendor is swapped for the same step of this vendor's (an AMD ini on an RTX
 # 4070 PC becomes rtx4070-12-*), so a changed card never keeps the wrong rules.
 function Resolve-Preset([string]$key, $gpu, $guard) {
     $r = @{ Key = $key; Note = '' }
     if ($key -eq 'auto' -or -not $Presets.Contains($key)) {
         if ($guard -and $guard.Preset -eq 'lowend') { $r.Key = 'lowend' }
         elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $r.Key = 'lowvram-8gb' }
-        elseif ($gpu.IsAmd) { $r.Key = 'rx9060xt16-quality' }
+        elseif ($gpu.IsAmd) { $r.Key = 'amd16-quality' }
         else { $r.Key = 'rtx4070-12-balanced' }
         $r.Note = T 'preset.auto_picked' (T ('preset.' + $r.Key))
         return $r
@@ -372,7 +379,7 @@ function Resolve-Preset([string]$key, $gpu, $guard) {
     $p = $Presets[$key]
     $step = if ($key -match '-(quality|balanced|performance)$') { $Matches[1] } else { '' }
     if ($p.Vendor -eq 'amd' -and $gpu.IsNvidia -and $step) { $r.Key = "rtx4070-12-$step" }
-    elseif ($p.Vendor -eq 'nvidia' -and $gpu.IsAmd -and $step) { $r.Key = "rx9060xt16-$step" }
+    elseif ($p.Vendor -eq 'nvidia' -and $gpu.IsAmd -and $step) { $r.Key = "amd16-$step" }
     if ($r.Key -ne $key) { $r.Note = T 'preset.swapped' (T ('preset.' + $key)) (T ('preset.' + $r.Key)) }
     return $r
 }
@@ -392,7 +399,7 @@ function Get-Upscaler($preset, $gpu) {
 # option wins over the file AND locks that row of the F10 menu, so the launcher
 # writes these options to the file instead (write_game_settings=1).
 # ================================================================ spare GPU -> picture (round 10)
-# A CPU-bound PC with a strong card (RTX 4070, RX 9060 XT) leaves GPU time unused. That time goes
+# A CPU-bound PC with a strong card (RTX 4070, AMD 16 GB) leaves GPU time unused. That time goes
 # into a sharper upscaler step (render size), never into CPU-heavy settings: the frame costs the
 # CPU the same at any render size. One step per analysed session (headroom_step, 0..3), up while
 # the last session was CPU-bound or at its cap with the GPU under 70% busy, few stutters and VRAM
@@ -1747,10 +1754,10 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     $hz = if ($gpu.RefreshHz -gt 0) { [int]$gpu.RefreshHz } else { 60 }
     $screenH = if ($gpu.ScreenH -gt 0) { [int]$gpu.ScreenH } else { 1080 }
     $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } default { 'balanced' } }
-    # Preset: the card's own family (RTX 4070 12 GB / RX 9060 XT 16 GB), 8 GB, or low-end.
+    # Preset: the card's own family (RTX 4070 12 GB / AMD 16 GB), 8 GB, or low-end.
     if ($weak) { $v.preset = 'lowend' }
     elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $v.preset = 'lowvram-8gb' }
-    elseif ($gpu.IsAmd) { $v.preset = "rx9060xt16-$step" }
+    elseif ($gpu.IsAmd) { $v.preset = "amd16-$step" }
     else { $v.preset = "rtx4070-12-$step" }
     # Output size: the screen's own, up to 1440p; 4K only for Best looking on a 4K screen with 16 GB.
     $res = if ($screenH -ge 1440) { '1440p' } else { '1080p' }
@@ -3021,7 +3028,7 @@ $gpu = Get-GpuInfo
 # (NVIDIA RTX 40/50 vs RTX 20/30 vs AMD). It was never set, so every card got the AMD plan.
 $script:gpu = $gpu
 $Cpu = Get-CpuInfo
-# First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, RX 9060 XT, 8 GB, low-end).
+# First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, AMD 16 GB, 8 GB, low-end).
 if ($firstRun) { $cfg['preset'] = 'auto' }
 # Round 7: one experience (smooth / balanced / quality) derives every launcher setting from this
 # PC, again at every start (a new card or driver is picked up); 'custom' keeps the saved values.
@@ -3029,7 +3036,7 @@ $script:guard = Get-HardwareGuard $gpu $Cpu
 if ($cfg['experience'] -notin ($Experiences + 'custom')) { $cfg['experience'] = Get-RecommendedExperience $gpu $script:guard }
 if ($cfg['experience'] -in $Experiences) { Set-Experience $cfg $cfg['experience'] $gpu $script:guard }
 if ($GameDir) { $cfg['game_dir'] = $GameDir.TrimEnd('\') }
-if ($Preset) { $cfg['preset'] = $Preset }
+if ($Preset) { $cfg['preset'] = Convert-LegacyPreset $Preset }
 if ($Resolution) { $cfg['resolution'] = $Resolution }
 if ($MaxFps) { $cfg['max_fps'] = $MaxFps }
 if ($FpsMode) { $cfg['fps_mode'] = $FpsMode }

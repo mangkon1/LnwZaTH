@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, lnwzath-rx9060xt]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:

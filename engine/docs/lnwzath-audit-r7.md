@@ -61,7 +61,7 @@ backup / undo / restore all, all keys, CPU), without its own PLAY button.
 ## Tests
 
 - AST parse of every script with PowerShell 7 and the audit script above (clean).
-- Harness: `Set-Experience` / `Get-ExperienceSummary` for RTX 4070 12 GB, RX 9060 XT 16 GB on a 4K
+- Harness: `Set-Experience` / `Get-ExperienceSummary` for RTX 4070 12 GB, AMD 16 GB on a 4K
   screen, RTX 3060 Ti 8 GB, a weak CPU and an Intel iGPU; every key it writes is a known ini key.
 - Round-6 harness (CPU assist, plans) and the restore test give the same output as before.
 - Real PC (Windows 11, PowerShell 5.1): start, TH, EN, each card (ini follows), Advanced in both
@@ -88,4 +88,4 @@ Checked with the harness (simulated hardware, English and Thai):
 | RTX 3060 Ti 8 GB, 90 Hz | 2: Best looking (Smoothest + Best looking merged, 60 FPS), Balanced (90 FPS) |
 | RTX 4070 12 GB + i5-12600K, 144 Hz, 1440p | 3 distinct: 120 / 90 / 60 FPS, Good / Sharp / Sharpest picture |
 | RTX 4070 12 GB, 60 Hz, 1080p | 3 distinct by picture: Good / Sharp / Sharpest |
-| RX 9060 XT 16 GB, 4K screen | 3 distinct: 1440p lighter / 1440p good / 4K sharpest |
+| AMD 16 GB, 4K screen | 3 distinct: 1440p lighter / 1440p good / 4K sharpest |

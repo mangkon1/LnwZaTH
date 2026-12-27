@@ -20,7 +20,7 @@ Assert-True ($main -match '\[switch\]\$NoAutoUpdate') 'launcher declares -NoAuto
 Assert-True ($main -match 'LnwZaTH-Updater\.ps1') 'launcher loads the updater'
 Assert-True ($main -match "Invoke-LnwZaTHAutoUpdate[^\r\n]*-eq 'restart'\) \{ exit 0 \}") 'launcher exits after a restart'
 Assert-True ($script:LnwUpdRepo -eq 'mangkon1/LnwZaTH') 'default repo is mangkon1/LnwZaTH'
-Assert-True ($script:LnwUpdBranch -eq 'lnwzath-rx9060xt') 'default branch is lnwzath-rx9060xt'
+Assert-True ($script:LnwUpdBranch -eq 'main') 'default branch is main'
 Assert-True ($script:LnwUpdTimeoutSec -ge 3 -and $script:LnwUpdTimeoutSec -le 6) 'check timeout is a few seconds'
 $updText = [IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH-Updater.ps1'))
 Assert-True ($updText -match 'Tls12') 'TLS 1.2 enabled'
@@ -86,14 +86,14 @@ function New-MockRoot([string]$name) {
 
 $zipOk = Join-Path $tmp 'ok.zip'
 New-MockZip $zipOk @{
-    'LnwZaTH-lnwzath-rx9060xt/LnwZaTH.ps1' = 'new launcher'
-    'LnwZaTH-lnwzath-rx9060xt/LnwZaTH-Updater.ps1' = 'new updater'
-    'LnwZaTH-lnwzath-rx9060xt/LnwZaTH.ini' = 'archive ini must not win'
-    'LnwZaTH-lnwzath-rx9060xt/controls.ini' = 'archive controls must not win'
-    'LnwZaTH-lnwzath-rx9060xt/LnwZaTH.default.ini' = 'new default'
-    'LnwZaTH-lnwzath-rx9060xt/backups/keep.txt' = 'archive backup must not win'
-    'LnwZaTH-lnwzath-rx9060xt/logs/run.log' = 'archive log must not win'
-    'LnwZaTH-lnwzath-rx9060xt/assets/new.txt' = 'asset'
+    'LnwZaTH-main/LnwZaTH.ps1' = 'new launcher'
+    'LnwZaTH-main/LnwZaTH-Updater.ps1' = 'new updater'
+    'LnwZaTH-main/LnwZaTH.ini' = 'archive ini must not win'
+    'LnwZaTH-main/controls.ini' = 'archive controls must not win'
+    'LnwZaTH-main/LnwZaTH.default.ini' = 'new default'
+    'LnwZaTH-main/backups/keep.txt' = 'archive backup must not win'
+    'LnwZaTH-main/logs/run.log' = 'archive log must not win'
+    'LnwZaTH-main/assets/new.txt' = 'asset'
 }
 $root1 = New-MockRoot 'install1'
 $work1 = Join-Path $tmp 'work1'
@@ -134,7 +134,7 @@ Assert-True (([IO.File]::ReadAllText((Join-Path $root2 'LnwZaTH.ps1'))) -eq 'old
 
 # ---- offline / timeout
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$off = Get-LnwUpdateRemote 'mangkon1/LnwZaTH' 'lnwzath-rx9060xt' 2 'http://127.0.0.1:9'
+$off = Get-LnwUpdateRemote 'mangkon1/LnwZaTH' 'main' 2 'http://127.0.0.1:9'
 $sw.Stop()
 Assert-True ($null -eq $off) 'unreachable GitHub returns null'
 Assert-True ($sw.Elapsed.TotalSeconds -lt 10) ('unreachable check returns quickly (' + [int]$sw.Elapsed.TotalMilliseconds + ' ms)')
@@ -205,7 +205,7 @@ if ($listener) {
     $base = "http://127.0.0.1:$port"
     $root5 = New-MockRoot 'install5'
     [IO.File]::WriteAllText((Join-Path $root5 'VERSION'), '1.1.0')
-    Write-LnwUpdateState $root5 'dddddddddddddddddddddddddddddddddddddddd' '1.1.0' '2026-12-01T00:00:00Z' 'lnwzath-rx9060xt'
+    Write-LnwUpdateState $root5 'dddddddddddddddddddddddddddddddddddddddd' '1.1.0' '2026-12-01T00:00:00Z' 'main'
     $res = Invoke-LnwZaTHAutoUpdate -Root $root5 -ApiBase $base -ArchiveBase $base -TimeoutSec 5 -NoNotice -NoRestart
     Assert-True ($res -eq 'updated') ('newer commit is installed (result ' + $res + ')')
     Assert-True (([IO.File]::ReadAllText((Join-Path $root5 'LnwZaTH.ps1'))) -eq 'new launcher') 'mock update replaced launcher'
@@ -220,7 +220,7 @@ if ($listener) {
     Assert-True (([IO.File]::ReadAllText((Join-Path $root5 'LnwZaTH.ps1'))) -eq 'after update marker') 'up-to-date start leaves files alone'
 
     $root6 = New-MockRoot 'install6'
-    Write-LnwUpdateState $root6 'dddddddddddddddddddddddddddddddddddddddd' '' '2026-12-01T00:00:00Z' 'lnwzath-rx9060xt'
+    Write-LnwUpdateState $root6 'dddddddddddddddddddddddddddddddddddddddd' '' '2026-12-01T00:00:00Z' 'main'
     $res3 = Invoke-LnwZaTHAutoUpdate -Root $root6 -ApiBase $base -ArchiveBase ($base + '/missing') -TimeoutSec 5 -NoNotice -NoRestart
     Assert-True ($res3 -eq 'continue') 'failed download continues'
     Assert-True (([IO.File]::ReadAllText((Join-Path $root6 'LnwZaTH.ps1'))) -eq 'old launcher') 'failed download keeps current launcher'

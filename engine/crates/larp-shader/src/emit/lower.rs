@@ -2621,7 +2621,7 @@ pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
 /// asked for it ([`host_wave32_by_choice`]): the program declares `WaveSize(64)` where it
 /// needs the console's wave, as it would on that device with no override, instead of the
 /// two-host-waves exchange (#386: CS_GenerateShadowMasks_HairOnly, 194 group barriers, 172 in
-/// its loop, 30-85 ms a frame with faces close on an RX 9060 XT). Its translation is then the
+/// its loop, 30-85 ms a frame with faces close on an AMD card). Its translation is then the
 /// one the device makes without the override, and so is its cache key ([`by_hash::rules_for`]
 /// adds a mark of its own besides).
 pub(super) fn with_native_wave64<R>(f: impl FnOnce() -> R) -> R {
@@ -9670,7 +9670,7 @@ impl<'a> Lower<'a> {
             .max_by_key(|u| u.table_offset_dwords)
     }
 
-    /// AMD `amdxc64` (RX 9060 XT / 9070 / 9070 XT) crash fix (port of DexNom/VIctory PR 62 / Darner amd.rs):
+    /// AMD `amdxc64` (RDNA 4: 9070 / 9070 XT and similar) crash fix (port of DexNom/VIctory PR 62 / Darner amd.rs):
     /// `amdxc64` dereferences a null pointer (`0xC0000005` / `exit -1073741819`) during shader
     /// compilation when a buffer's `getDimensions` size query shares a uniform heap handle with
     /// the buffer's loads. Giving the size query its own non-uniform handle prevents merging.

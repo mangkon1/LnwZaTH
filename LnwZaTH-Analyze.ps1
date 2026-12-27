@@ -230,8 +230,10 @@ $tips = 0
 function Tip([string]$t) { $script:tips++; Say ("{0}. {1}" -f $script:tips, $t) }
 
 $preset = if ($launch) { [string]$launch.preset } else { '' }
-# The ladder of the preset's own vendor (NVIDIA presets rtx4070-12-*, AMD rx9060xt16-*).
-$ladder = if ($preset -like 'rtx4070-12-*' -or ([string]$launch.gpu_vendor -eq 'nvidia' -and $preset -notlike 'rx9060xt16-*')) { @('rtx4070-12-performance', 'rtx4070-12-balanced', 'rtx4070-12-quality') } else { @('rx9060xt16-performance', 'rx9060xt16-balanced', 'rx9060xt16-quality') }
+# Sessions logged by older versions carry the old AMD preset names.
+if ($preset -match '^(?i)rx\d+xt16-(quality|balanced|performance)$') { $preset = 'amd16-' + $Matches[1].ToLowerInvariant() }
+# The ladder of the preset's own vendor (NVIDIA presets rtx4070-12-*, AMD amd16-*).
+$ladder = if ($preset -like 'rtx4070-12-*' -or ([string]$launch.gpu_vendor -eq 'nvidia' -and $preset -notlike 'amd16-*')) { @('rtx4070-12-performance', 'rtx4070-12-balanced', 'rtx4070-12-quality') } else { @('amd16-performance', 'amd16-balanced', 'amd16-quality') }
 $pi = [array]::IndexOf($ladder, $preset)
 $reached = $fpsMed / $cap
 

@@ -9,3 +9,10 @@
 /controls.ini
 *.log
 *.zip
+/backups/
+/.lnwzath-version.json
+
+# P2/P5/P3 per-PC outputs (never commit)
+/docs/perf/budget_calibration.json
+/docs/perf/raw/benchmark-report.json
+/docs/perf/game_tables.*.json

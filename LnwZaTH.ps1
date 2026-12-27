@@ -3,7 +3,7 @@
   Window mode (default) or console mode (-NoGui). Remembers every choice in
   LnwZaTH.ini next to this script, then starts LnwZaTH.exe tuned for the card
   it finds: NVIDIA GeForce RTX 4070 12 GB by default (DLSS, DLSS frame generation),
-  AMD Radeon RX 9060 XT 16 GB (FSR, AMD-only rules), or a low-end preset on weak
+  AMD Radeon cards (FSR, AMD-only rules), or a low-end preset on weak
   PCs, with a selectable maximum frame rate.
 #>
 [CmdletBinding()]
@@ -11,7 +11,7 @@ param(
     [switch]$NoGui,
     [switch]$ChangeFolder,
     [string]$GameDir,
-    [ValidateSet('auto', 'rtx4070-12-quality', 'rtx4070-12-balanced', 'rtx4070-12-performance', 'rx9060xt16-quality', 'rx9060xt16-balanced', 'rx9060xt16-performance', 'lowvram-8gb', 'lowend')]
+    [ValidatePattern('^(?i)(auto|rtx4070-12-(quality|balanced|performance)|amd16-(quality|balanced|performance)|rx\d+xt16-(quality|balanced|performance)|lowvram-8gb|lowend)$')]
     [string]$Preset,
     [ValidateSet('1080p', '1440p', '4k')]
     [string]$Resolution,
@@ -29,11 +29,39 @@ param(
     [string]$PerfMode,
     [switch]$DryRun,
     [ValidateSet('th', 'en')]
-    [string]$Language
+    [string]$Language,
+    # P0/P1 performance commands (see docs/PERF_RESULTS.md).
+    [string[]]$PerfSet,
+    [switch]$PerfStatus,
+    [switch]$PerfBackup,
+    [switch]$PerfRollback,
+    [string]$PerfRestoreIni,
+    [switch]$PerfResetSafeMode,
+    [switch]$PerfBaseline,
+    # Opt-in self-update (auto_update=on in the ini or -AutoUpdate). Off by default; -NoAutoUpdate always wins.
+    [switch]$AutoUpdate,
+    [switch]$NoAutoUpdate,
+    # P2/P5 tools: settings export/import, diagnostics export, offline update package, budget/benchmark,
+    # community presets, system checklist, read-only game scan, calibration.
+    [string]$ExportSettings,
+    [string]$ImportSettings,
+    [string]$ExportDiagnostics,
+    [string]$OfflineUpdate,
+    [string]$OfflineUpdateSha256,
+    [switch]$PerfBudget,
+    [string]$PerfAnalyzeFrames,
+    [switch]$PerfCommunity,
+    [string]$PerfApplyCommunity,
+    [string]$PerfCalibrate,
+    [switch]$SysChecklist,
+    [string]$ScanGame
 )
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
+# Self-update (opt-in, off by default): loaded here, called after the ini is read so auto_update=on decides.
+$updFile = Join-Path $Root 'LnwZaTH-Updater.ps1'
+if (Test-Path -LiteralPath $updFile) { try { . $updFile } catch { } }
 $IniPath = Join-Path $Root 'LnwZaTH.ini'
 $DefaultIni = Join-Path $Root 'LnwZaTH.default.ini'
 $GameExeName = 'game_scarlett_master.exe'
@@ -49,7 +77,17 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'LnwZaTH-Runtimes.ps1')
 # GPU vendor detection, low-end guard, PC check, NVIDIA shader heap, crash advice.
 . (Join-Path $Root 'LnwZaTH-System.ps1')
+# Optimization plan P0/P1: safety (backup, rollback, crash guard), [perf] settings, apply, benchmark.
+. (Join-Path $Root 'LnwZaTH-Safety.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Apply.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Detect.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Budget.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Game.ps1')
+. (Join-Path $Root 'LnwZaTH-Benchmark.ps1')
 . (Join-Path $Root 'LnwZaTH-Ui.ps1')
+# Dashboard shell (mockup redesign): sidebar tabs, hardware budget, Pro Mode [perf] controls, backup / rollback page.
+. (Join-Path $Root 'LnwZaTH-Ui-Dash.ps1')
 $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
 # Performance modes. A setting cannot move the CPU's draw preparation to the GPU, so:
@@ -85,14 +123,20 @@ $ManagedKeys = @('resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'frame
 # docs/recommended-settings.md: Series S, 5 reports; 2 run Series X on a 4070; and the
 # community's RTX 4070 reports), so Balanced is the default; Quality is Series X with the
 # docs' 12 GB stream budget (3000 MB) and needs VRAM headroom; Performance trades picture.
+# Older versions named the AMD presets after one card model. Map those saved or
+# command-line names to the generic amd16-* names so old settings keep working.
+function Convert-LegacyPreset([string]$key) {
+    if ($key -and $key -match '^(?i)rx\d+xt16-(quality|balanced|performance)$') { return ('amd16-' + $Matches[1].ToLowerInvariant()) }
+    return $key
+}
 $Presets = [ordered]@{
     'auto'                   = @{ Label = 'Auto (this PC)';                    Short = 'Auto';            Profile = '';         Scale = '';            Stream = ''; Upscaler = 'auto'; Vendor = '' }
     'rtx4070-12-quality'     = @{ Label = 'RTX 4070 12GB  -  Quality';          Short = 'DLSS Quality';    Profile = 'series-x'; Scale = 'quality';     Stream = '3000'; Upscaler = 'dlss'; Vendor = 'nvidia' }
     'rtx4070-12-balanced'    = @{ Label = 'RTX 4070 12GB  -  Balanced';         Short = 'DLSS Quality';    Profile = 'series-s'; Scale = 'quality';     Stream = ''; Upscaler = 'dlss'; Vendor = 'nvidia' }
     'rtx4070-12-performance' = @{ Label = 'RTX 4070 12GB  -  Performance';      Short = 'DLSS Balanced';   Profile = 'series-s'; Scale = 'balanced';    Stream = ''; Upscaler = 'dlss'; Vendor = 'nvidia' }
-    'rx9060xt16-quality'     = @{ Label = 'RX 9060 XT 16GB  -  Quality';     Short = 'FSR Quality';     Profile = 'series-x'; Scale = 'quality';     Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
-    'rx9060xt16-balanced'    = @{ Label = 'RX 9060 XT 16GB  -  Balanced';    Short = 'FSR Balanced';    Profile = 'series-x'; Scale = 'balanced';    Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
-    'rx9060xt16-performance' = @{ Label = 'RX 9060 XT 16GB  -  Performance'; Short = 'FSR Performance'; Profile = 'series-x'; Scale = 'performance'; Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'amd16-quality'          = @{ Label = 'AMD 16GB  -  Quality';     Short = 'FSR Quality';     Profile = 'series-x'; Scale = 'quality';     Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'amd16-balanced'         = @{ Label = 'AMD 16GB  -  Balanced';    Short = 'FSR Balanced';    Profile = 'series-x'; Scale = 'balanced';    Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
+    'amd16-performance'      = @{ Label = 'AMD 16GB  -  Performance'; Short = 'FSR Performance'; Profile = 'series-x'; Scale = 'performance'; Stream = ''; Upscaler = 'fsr'; Vendor = 'amd' }
     'lowvram-8gb'            = @{ Label = '8 GB card  (Series S profile)';    Short = 'Balanced';        Profile = 'series-s'; Scale = 'balanced';    Stream = '2500'; Upscaler = 'auto'; Vendor = '' }
     'lowend'                 = @{ Label = 'Low-end PC / notebook';           Short = 'Performance';     Profile = 'series-s'; Scale = 'performance'; Stream = ''; Upscaler = 'auto'; Vendor = '' }
 }
@@ -134,6 +178,19 @@ $IniKeys = [ordered]@{
     # sub_lang: original | th-l1 (Thai, L1 only);
     # lang_pack_source: empty = pinned HTTPS repository, or a local folder holding packs\index.json.
     menu_lang = 'auto'; sub_lang = 'original'; lang_pack_source = ''
+    # P0/P1 [perf] keys (LnwZaTH-Perf.ps1). Safe defaults keep the behaviour from before P1.
+    perf_profile = 'auto'; perf_ab = 'on'; affinity_mode = 'off'; power_throttling = 'unchanged'
+    dgpu_preference = 'unchanged'; swap_effect_upgrade = 'off'; resizable_bar_check = 'on'; nvidia_profile = 'checklist'
+    power_plan_mode = 'unchanged'; game_dvr = 'unchanged'; hags_preference = 'unchanged'; sha_cache_enabled = 'on'
+    launch_log = 'normal'; frame_pacing_owner = 'auto'; fps_cap = '0'; crash_guard = 'on'; perf_safe_mode = 'auto'
+    last_safe_hash = ''; last_benchmark_id = ''
+    budget_model_version = '1'; timer_resolution = 'off'; io_priority = 'normal'; resolution_scale = 'auto'; upscaler = 'auto'
+    texture_tier = 'auto'; shadow_tier = 'auto'; ray_tracing = 'auto'; crowd_density = 'auto'; streaming_budget_mb = 'auto'
+    shader_warm = 'auto'; pause_fps_cap = '0'
+    # P2/P5: opt-in self-update (off by default), game-version guard, in-launcher guide progress
+    auto_update = 'off'; game_build = ''
+    guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
+    guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -155,6 +212,7 @@ function Read-Ini {
     if ($map['frame_generation'] -notin $FrameGens) { $map['frame_generation'] = 'auto' }
     if ($map['max_fps'] -notin $FpsChoices) { $map['max_fps'] = '120' }
     if ($map['fps_mode'] -notin @('framegen', 'native')) { $map['fps_mode'] = 'framegen' }
+    $map['preset'] = Convert-LegacyPreset $map['preset']
     if (-not $Presets.Contains($map['preset'])) { $map['preset'] = 'auto' }
     if ($map['resolution'] -notin $Resolutions) { $map['resolution'] = '1440p' }
     if ($map['fg_engine'] -notin @('auto', 'dlss', 'fsr', 'mvfg')) { $map['fg_engine'] = 'auto' }
@@ -192,7 +250,15 @@ function Save-Ini($cfg) {
     $lines = @('; LnwZaTH launcher settings for this PC (written by LnwZaTH.ps1).',
         '; See LnwZaTH.default.ini for what each key means.')
     foreach ($k in $cfg.Keys) { $lines += ('{0}={1}' -f $k, $cfg[$k]) }
-    [IO.File]::WriteAllText($IniPath, (($lines -join "`r`n") + "`r`n"), $Utf8)
+    $text = (($lines -join "`r`n") + "`r`n")
+    # P0: back up the previous ini (timestamp + SHA-256) and write atomically.
+    if ((Get-Command Backup-LnwIni -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $IniPath)) {
+        $prev = ''
+        try { $prev = [IO.File]::ReadAllText($IniPath, $Utf8) } catch { }
+        if ($prev -ne $text) { [void](Backup-LnwIni $IniPath 20 'save') }
+    }
+    if (Get-Command Write-LnwAtomicText -ErrorAction SilentlyContinue) { Write-LnwAtomicText $IniPath $text $false }
+    else { [IO.File]::WriteAllText($IniPath, $text, $Utf8) }
 }
 
 # ================================================================ FPS plan
@@ -201,7 +267,7 @@ function Save-Ini($cfg) {
 #  framegen (recommended): the game runs at a real cap of 30/40/60 FPS and frame
 #     generation multiplies the shown frames. FSR frame generation makes ONE frame
 #     between two (2x only); 3x/4x use the engine's own generator (MVFG, any card).
-#     Real RX 9060 XT numbers: about 25-32 real FPS in the city at 1080p-1440p,
+#     Real AMD card numbers: about 25-32 real FPS in the city at 1080p-1440p,
 #     21-24 in scenes of 10-12k draws/frame (CPU-bound), so 120 is reached as
 #     40 real x 3 or 60 real x 2 only where the real cap holds. Shown = real x N.
 #  native (experimental): the game itself runs at the cap. Game logic was tuned
@@ -276,8 +342,8 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
             $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(40, 2); '120' = @(40, 2); '144' = @(40, 2); 'unlimited' = @(60, 2) }
             $pick = $auto[$maxFps]
         } else {
-            # auto on AMD (RX 9060 XT): real cap it mostly holds, times the generator.
-            # round 8: auto stays at 2x on AMD too. Reports for the RX 9060 XT show about 21-32 real FPS
+            # auto on AMD: real cap it mostly holds, times the generator.
+            # round 8: auto stays at 2x on AMD too. Reports for AMD cards show about 21-32 real FPS
             # and about 39-60 displayed with 2x; 3x/4x (MVFG) over a base that rarely holds 30-40
             # would show 90-120 only on paper, with added latency. 3x+ stays a manual choice.
             $auto = @{ '30' = @(30, 1); '60' = @(30, 2); '90' = @(40, 2); '120' = @(40, 2); '144' = @(40, 2); 'unlimited' = @(60, 2) }
@@ -307,14 +373,14 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
 }
 
 # The preset to use on this PC. 'auto' picks by card and the low-end guard; a preset made for
-# the other vendor is swapped for the same step of this vendor's (an RX 9060 XT ini on an RTX
+# the other vendor is swapped for the same step of this vendor's (an AMD ini on an RTX
 # 4070 PC becomes rtx4070-12-*), so a changed card never keeps the wrong rules.
 function Resolve-Preset([string]$key, $gpu, $guard) {
     $r = @{ Key = $key; Note = '' }
     if ($key -eq 'auto' -or -not $Presets.Contains($key)) {
         if ($guard -and $guard.Preset -eq 'lowend') { $r.Key = 'lowend' }
         elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $r.Key = 'lowvram-8gb' }
-        elseif ($gpu.IsAmd) { $r.Key = 'rx9060xt16-quality' }
+        elseif ($gpu.IsAmd) { $r.Key = 'amd16-quality' }
         else { $r.Key = 'rtx4070-12-balanced' }
         $r.Note = T 'preset.auto_picked' (T ('preset.' + $r.Key))
         return $r
@@ -322,7 +388,7 @@ function Resolve-Preset([string]$key, $gpu, $guard) {
     $p = $Presets[$key]
     $step = if ($key -match '-(quality|balanced|performance)$') { $Matches[1] } else { '' }
     if ($p.Vendor -eq 'amd' -and $gpu.IsNvidia -and $step) { $r.Key = "rtx4070-12-$step" }
-    elseif ($p.Vendor -eq 'nvidia' -and $gpu.IsAmd -and $step) { $r.Key = "rx9060xt16-$step" }
+    elseif ($p.Vendor -eq 'nvidia' -and $gpu.IsAmd -and $step) { $r.Key = "amd16-$step" }
     if ($r.Key -ne $key) { $r.Note = T 'preset.swapped' (T ('preset.' + $key)) (T ('preset.' + $r.Key)) }
     return $r
 }
@@ -342,7 +408,7 @@ function Get-Upscaler($preset, $gpu) {
 # option wins over the file AND locks that row of the F10 menu, so the launcher
 # writes these options to the file instead (write_game_settings=1).
 # ================================================================ spare GPU -> picture (round 10)
-# A CPU-bound PC with a strong card (RTX 4070, RX 9060 XT) leaves GPU time unused. That time goes
+# A CPU-bound PC with a strong card (RTX 4070, AMD 16 GB) leaves GPU time unused. That time goes
 # into a sharper upscaler step (render size), never into CPU-heavy settings: the frame costs the
 # CPU the same at any render size. One step per analysed session (headroom_step, 0..3), up while
 # the last session was CPU-bound or at its cap with the GPU under 70% busy, few stutters and VRAM
@@ -936,6 +1002,56 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Update-CacheStamp $cacheDir $exe $gpu.Driver ($cfg['clear_cache_on_change'] -eq '1') $forceClear
     if ($cfg['set_gpu_preference'] -eq '1') { Set-HighPerformanceGpu $exe }
 
+    # ---- P0/P1: crash guard, [perf] settings, system changes (each recorded for rollback)
+    $perfLaunchStart = Get-Date
+    $perfResolved = Resolve-LnwPerfConfig $cfg $script:LnwPerfAbSet
+    foreach ($pw in $perfResolved.Warnings) { Write-Host ('  [perf] ' + $pw) -ForegroundColor Yellow }
+    $perfEff = $perfResolved.Perf
+    $guardOn = ([string]$perfEff['crash_guard'] -eq 'on')
+    if ([string]$perfEff['perf_safe_mode'] -eq 'off' -and (Read-LnwCrashGuard)['safe_mode']) { [void](Reset-LnwCrashGuard) }
+    $guardRun = if ($DryRun) { @{ SafeMode = $false; Entered = $false } } else { Start-LnwCrashGuardLaunch $guardOn }
+    $perfSafe = [bool]$guardRun.SafeMode
+    if ($perfSafe) {
+        $perfEff = Get-LnwPerfSafeConfig $perfEff
+        Write-Host '  [perf] safe mode: the last launches crashed, so the P1 tweaks are off for this launch (-PerfResetSafeMode leaves safe mode)' -ForegroundColor Yellow
+    }
+    if ($guardRun.Entered) {
+        Write-Host '  [perf] crash guard: safe mode starts now' -ForegroundColor Yellow
+        if (-not $DryRun) {
+            # Full safe mode (P5): restore the newest ini backup, roll back pending system changes,
+            # keep a log with the reason. Never touches saves or game files.
+            try { [void](Restore-LnwPerfChanges -why 'safe-mode') } catch { }
+            $smr = Invoke-LnwSafeModeRecovery $IniPath $guardRun.State
+            if ($smr.IniRestored) {
+                $fresh = Read-Ini
+                foreach ($fk in @($cfg.Keys)) { if ($fk -notin $fresh.Keys) { $cfg.Remove($fk) } }
+                foreach ($fk in @($fresh.Keys)) { $cfg[$fk] = $fresh[$fk] }
+                $r2 = Resolve-LnwPerfConfig $cfg $script:LnwPerfAbSet
+                $guardOn = ([string]$r2.Perf['crash_guard'] -eq 'on')
+                $perfEff = Get-LnwPerfSafeConfig $r2.Perf
+                Write-Host ('  [perf] safe mode: restored ini backup ' + (Split-Path -Leaf ([string]$smr.Backup))) -ForegroundColor Yellow
+            }
+            if ($smr.LogFile) { Write-Host ('  [perf] safe mode log: ' + $smr.LogFile) -ForegroundColor Yellow }
+        }
+    }
+    $script:LnwShaDiskEnabled = ([string]$perfEff['sha_cache_enabled'] -eq 'on')
+    $perfQuiet = ([string]$perfEff['launch_log'] -eq 'quiet')
+    $perfPacing = Get-LnwFramePacingOwner $perfEff $cfg $gpu
+    $perfBefore = Invoke-LnwPerfBeforeLaunch $perfEff $exe ([bool]$DryRun)
+    if (-not $perfQuiet) {
+        Write-Host ('  [perf] profile={0} ab={1} pacing owner={2}{3}' -f $perfEff['perf_profile'], $perfEff['perf_ab'], $perfPacing.Owner, $(if ($perfSafe) { ' (safe mode)' } else { '' })) -ForegroundColor DarkGray
+        foreach ($pn in $perfPacing.Notes) { Write-Host ('  [perf] ' + $pn) -ForegroundColor Yellow }
+    }
+    # From here on the game run is guarded: any launcher error still runs the after-launch restore and
+    # crash guard update below instead of leaving pending changes behind.
+    $rc = 1
+    $perfProcStart = $perfLaunchStart
+    $started = Get-Date
+    $hasConsole = $false
+    $launchFile = $null
+    $launch = $null
+    try {
+
     Get-ChildItem Env: | Where-Object { $_.Name -like 'LARP_*' -or $_.Name -like 'LNWZATH_*' } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
     $bin = Split-Path -Parent $exe
     # Anti-Lag 2 is AMD-only (NVIDIA cards use Reflex, which the engine keeps on by default).
@@ -1066,6 +1182,12 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host (T 'note.keep_graphics' $Cpu.RamGB) -ForegroundColor Yellow
         $envs.Remove('LARP_KEEP_GRAPHICS_PIPELINES')
     }
+    # P1 frame pacing: when the launcher owns pacing and fps_cap > 0, the engine cap
+    # (LARP_FRAME_RATE) is set for this launch only. Nothing is written to settings.ini.
+    if ($perfPacing.ApplyLauncherCap) {
+        $envs['LARP_FRAME_RATE'] = [string]$perfPacing.Cap
+        Write-Host ('  [perf] launcher frame cap {0} FPS for this launch (LARP_FRAME_RATE)' -f $perfPacing.Cap) -ForegroundColor Cyan
+    }
     foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Set-Item -LiteralPath ("Env:" + $k) -Value ([string]$envs[$k]) } }
 
     $runArgs = @('run', (Join-Path $gameDir $GameExeName), '--console', $preset.Profile, '--execute')
@@ -1120,7 +1242,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host (T 'row.game' $gameDir)
     Write-Host (T 'row.cpu' $Cpu.Name $Cpu.Cores $Cpu.Threads $Cpu.RamGB $priority $(if ($workers) { $workers } else { T 'cpu.engine_defaults' }))
     if (Get-CpuClassText $Cpu) { Write-Host (T 'row.cpu_class' (Get-CpuClassText $Cpu) $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { T 'cpu.engine_defaults' }) $(if ($envs['LARP_PLAY_WORKERS']) { T 'row.play_workers' $envs['LARP_PLAY_WORKERS'] } else { '' })) }
-    foreach ($n in $tune.Notes) { Write-Host (T 'row.cpu_note' $n) -ForegroundColor DarkGray }
+    if (-not $perfQuiet) { foreach ($n in $tune.Notes) { Write-Host (T 'row.cpu_note' $n) -ForegroundColor DarkGray } }
     Write-Host (T 'row.mode' $pm.Reason)
     Write-Host (T 'row.cpu_assist' $(if ($assist.Active) { T 'assist.on' } else { T 'assist.off' }) $(if ($assist.Auto) { T 'assist.auto' } else { T 'assist.manual' }) $(if ($assist.Why.Count) { ($assist.Why | ForEach-Object { T ('assist.why_' + $_) }) -join ', ' } else { '-' }))
     if ($assist.Active) { Write-Host (T 'assist.explain') -ForegroundColor DarkGray }
@@ -1189,6 +1311,35 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
             }).AddArgument([IO.Path]::GetFileNameWithoutExtension($exe)).AddArgument($prioName).AddArgument($started.AddSeconds(-2))
         [void]$prio.BeginInvoke()
     }
+    # P1: process placement (affinity, power throttling) once the engine process is up.
+    $perfWatch = $null
+    $perfMask = [uint64]0
+    if (-not $DryRun -and ([string]$perfEff['affinity_mode'] -ne 'off' -or [string]$perfEff['power_throttling'] -eq 'off')) {
+        $perfMask = Get-LnwAffinityMask ([string]$perfEff['affinity_mode']) $Cpu
+        $perfNoThrottle = ([string]$perfEff['power_throttling'] -eq 'off')
+        $perfWatch = [powershell]::Create()
+        [void]$perfWatch.AddScript({
+                param($name, $after, $mask, $noThrottle, $perfRoot)
+                . (Join-Path $perfRoot 'LnwZaTH-Safety.ps1')
+                . (Join-Path $perfRoot 'LnwZaTH-Perf-Apply.ps1')
+                $script:LnwPerfRoot = $perfRoot
+                $until = (Get-Date).AddSeconds(120)
+                while ((Get-Date) -lt $until) {
+                    $found = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { try { $_.StartTime -ge $after } catch { $false } })
+                    if ($found.Count) {
+                        foreach ($one in $found) {
+                            if ([uint64]$mask -ne 0) { try { $one.ProcessorAffinity = [IntPtr][int64][uint64]$mask } catch { } }
+                            if ($noThrottle) { try { Initialize-LnwPerfNative; [void][LnwPerfNative]::DisablePowerThrottling($one.Handle) } catch { } }
+                        }
+                        Write-LnwPerfAudit 'process' 'watch' ('mask=0x{0:X} no_throttle={1} count={2}' -f [uint64]$mask, $noThrottle, $found.Count)
+                        break
+                    }
+                    Start-Sleep -Milliseconds 300
+                }
+            }).AddArgument([IO.Path]::GetFileNameWithoutExtension($exe)).AddArgument($started.AddSeconds(-2)).AddArgument($perfMask).AddArgument($perfNoThrottle).AddArgument($Root)
+        [void]$perfWatch.BeginInvoke()
+    }
+    $perfProcStart = Get-Date
     $marker = Join-Path $cacheDir '.lnwzath-running'
     [IO.File]::WriteAllText($marker, (Get-Date).ToString('s'), $Utf8)
     $hasConsole = $false
@@ -1233,7 +1384,26 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Pop-Location; if ($prio) { try { $prio.Stop(); $prio.Dispose() } catch { } }
         # The launcher saw the game end (whatever its exit code): not an unclean exit.
         Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+        if ($perfWatch) { try { $perfWatch.Stop(); $perfWatch.Dispose() } catch { } }
     }
+    } catch {
+        # A launcher error after the before-launch hooks: remember the reason; the blocks below
+        # still restore the system changes, close the crash guard and write the timing row.
+        Write-LnwPerfAudit 'launch' 'exception-before-game-end' $_.Exception.Message
+        try { Write-Host ('  [perf] launch error: ' + $_.Exception.Message) -ForegroundColor Yellow } catch { }
+        $rc = 1
+        if ($launchFile) { try { $launch['error'] = $_.Exception.Message } catch { } }
+    }
+    # P0/P1: put back changes that last only while the game runs, update the crash guard,
+    # save the SHA-256 cache and write the launch timing row.
+    try {
+        $perfEnd = Get-Date
+        [void](Restore-LnwPerfChanges -OnlyGameExit -why 'game-exit')
+        $perfRunSec = ($perfEnd - $perfProcStart).TotalSeconds
+        [void](Complete-LnwCrashGuardLaunch $guardOn ($rc -ne 0) $perfRunSec)
+        [void](Save-LnwShaCache)
+        Write-LnwLaunchTiming @{ time = $perfLaunchStart.ToString('s'); label = $(if ($perfSafe) { 'safe' } elseif ($perfEff['perf_ab'] -eq 'off') { 'A' } else { 'B' }); perf_ab = $perfEff['perf_ab']; perf_profile = $perfEff['perf_profile']; safe_mode = $perfSafe; launch_to_process_ms = [int]($perfProcStart - $perfLaunchStart).TotalMilliseconds; process_run_s = [int]$perfRunSec; exit_code = $rc; sha_cache_hits = $script:LnwShaStats.hit; sha_cache_misses = $script:LnwShaStats.miss }
+    } catch { Write-LnwPerfAudit 'launch' 'after-game-failed' $_.Exception.Message }
     if ($launchFile) {
         $launch['ended'] = (Get-Date).ToString('s'); $launch['exit_code'] = $rc
         [IO.File]::WriteAllText($launchFile, ($launch | ConvertTo-Json), $Utf8)
@@ -1628,10 +1798,10 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     $hz = if ($gpu.RefreshHz -gt 0) { [int]$gpu.RefreshHz } else { 60 }
     $screenH = if ($gpu.ScreenH -gt 0) { [int]$gpu.ScreenH } else { 1080 }
     $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } default { 'balanced' } }
-    # Preset: the card's own family (RTX 4070 12 GB / RX 9060 XT 16 GB), 8 GB, or low-end.
+    # Preset: the card's own family (RTX 4070 12 GB / AMD 16 GB), 8 GB, or low-end.
     if ($weak) { $v.preset = 'lowend' }
     elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $v.preset = 'lowvram-8gb' }
-    elseif ($gpu.IsAmd) { $v.preset = "rx9060xt16-$step" }
+    elseif ($gpu.IsAmd) { $v.preset = "amd16-$step" }
     else { $v.preset = "rtx4070-12-$step" }
     # Output size: the screen's own, up to 1440p; 4K only for Best looking on a 4K screen with 16 GB.
     $res = if ($screenH -ge 1440) { '1440p' } else { '1080p' }
@@ -2894,6 +3064,22 @@ function Show-Launcher($cfg, $gpu) {
 # ================================================================ main
 $firstRun = -not (Test-Path -LiteralPath $IniPath)
 $cfg = Read-Ini
+# Self-update is opt-in (auto_update=on in the ini, or -AutoUpdate) and never runs for tool commands.
+$toolCmd = [bool]($PerfStatus -or $PerfBackup -or $PerfRollback -or $PerfRestoreIni -or $PerfResetSafeMode -or $PerfBaseline -or $ExportSettings -or $ImportSettings -or $ExportDiagnostics -or $OfflineUpdate -or $PerfBudget -or $PerfAnalyzeFrames -or $PerfCommunity -or $PerfApplyCommunity -or $PerfCalibrate -or $SysChecklist -or $ScanGame)
+if (-not $toolCmd -and -not $NoAutoUpdate -and ($cfg['auto_update'] -eq 'on' -or $AutoUpdate)) {
+    try {
+        if (Get-Command Invoke-LnwZaTHAutoUpdate -ErrorAction SilentlyContinue) {
+            $updArgs = @()
+            foreach ($uk in $PSBoundParameters.Keys) {
+                $uv = $PSBoundParameters[$uk]
+                if ($uv -is [switch]) { if ($uv.IsPresent) { $updArgs += ('-' + $uk) } }
+                elseif ($uv -is [array]) { $updArgs += ('-' + $uk); $updArgs += (($uv | ForEach-Object { [string]$_ }) -join ',') }
+                else { $updArgs += ('-' + $uk); $updArgs += [string]$uv }
+            }
+            if ((Invoke-LnwZaTHAutoUpdate -Root $Root -AutoUpdate -NoAutoUpdate:$NoAutoUpdate -LauncherArgs $updArgs) -eq 'restart') { exit 0 }
+        }
+    } catch { }
+}
 if ($Language) { $cfg['language'] = $Language }
 [void](Set-LnwLanguage $cfg['language'])
 $cfg['language'] = Get-LnwLanguage
@@ -2902,7 +3088,7 @@ $gpu = Get-GpuInfo
 # (NVIDIA RTX 40/50 vs RTX 20/30 vs AMD). It was never set, so every card got the AMD plan.
 $script:gpu = $gpu
 $Cpu = Get-CpuInfo
-# First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, RX 9060 XT, 8 GB, low-end).
+# First start: 'auto' picks the preset for this PC (RTX 4070 12 GB, AMD 16 GB, 8 GB, low-end).
 if ($firstRun) { $cfg['preset'] = 'auto' }
 # Round 7: one experience (smooth / balanced / quality) derives every launcher setting from this
 # PC, again at every start (a new card or driver is picked up); 'custom' keeps the saved values.
@@ -2910,13 +3096,144 @@ $script:guard = Get-HardwareGuard $gpu $Cpu
 if ($cfg['experience'] -notin ($Experiences + 'custom')) { $cfg['experience'] = Get-RecommendedExperience $gpu $script:guard }
 if ($cfg['experience'] -in $Experiences) { Set-Experience $cfg $cfg['experience'] $gpu $script:guard }
 if ($GameDir) { $cfg['game_dir'] = $GameDir.TrimEnd('\') }
-if ($Preset) { $cfg['preset'] = $Preset }
+if ($Preset) { $cfg['preset'] = Convert-LegacyPreset $Preset }
 if ($Resolution) { $cfg['resolution'] = $Resolution }
 if ($MaxFps) { $cfg['max_fps'] = $MaxFps }
 if ($FpsMode) { $cfg['fps_mode'] = $FpsMode }
 if ($FrameGen) { $cfg['frame_generation'] = $FrameGen }
 if ($PerfLog) { $cfg['perf_log'] = $PerfLog }
 if ($PerfMode) { $cfg['perf_mode'] = $PerfMode }
+
+# ---- P0/P1 performance commands. Each one prints its result and exits.
+$script:LnwPerfAbSet = @($PerfSet)
+$script:LnwShaDiskEnabled = ([string]$cfg['sha_cache_enabled'] -ne 'off')
+if ($PerfRestoreIni -or $PerfRollback -or $PerfBackup -or $PerfResetSafeMode -or $PerfStatus -or $PerfBaseline) {
+    try {
+        if ($PerfBackup) {
+            $bk = Backup-LnwIni $IniPath 20 'manual'
+            if ($bk) { Write-Host ('[perf] ini backup: ' + $bk) } else { Write-Host '[perf] no LnwZaTH.ini yet, nothing to back up' }
+        }
+        if ($PerfRestoreIni) {
+            $which = if ($PerfRestoreIni -eq 'latest') { '' } else { $PerfRestoreIni }
+            $rs = Restore-LnwIni $IniPath $which
+            if ($rs.Ok) { Write-Host ('[perf] ini restored from ' + $rs.Backup) } else { Write-Host ('[perf] ini restore failed: ' + $rs.Why) -ForegroundColor Yellow; exit 1 }
+        }
+        if ($PerfRollback) {
+            $rb = Restore-LnwPerfChanges -why 'manual-rollback'
+            Write-Host ('[perf] rollback: restored {0}, failed {1}, left {2}' -f $rb.Restored, $rb.Failed, $rb.Left)
+        }
+        if ($PerfResetSafeMode) {
+            [void](Reset-LnwCrashGuard)
+            Write-Host '[perf] safe mode cleared'
+        }
+        if ($PerfStatus -or $PerfBaseline) {
+            $pr = Resolve-LnwPerfConfig $cfg $script:LnwPerfAbSet
+            Write-Host 'LnwZaTH [perf] settings (value | default)'
+            foreach ($pk in $script:LnwPerfDefaults.Keys) {
+                $mark = if ([string]$pr.Perf[$pk] -ne [string]$script:LnwPerfDefaults[$pk]) { ' *' } else { '' }
+                Write-Host ('  {0,-22} {1,-18} {2}{3}' -f $pk, $pr.Perf[$pk], $script:LnwPerfDefaults[$pk], $mark)
+            }
+            foreach ($pw in $pr.Warnings) { Write-Host ('  warning: ' + $pw) -ForegroundColor Yellow }
+            $pace = Get-LnwFramePacingOwner $pr.Perf $cfg $gpu
+            Write-Host ('  frame pacing owner: {0}{1}' -f $pace.Owner, $(if ($pace.Notes.Count) { ' (' + ($pace.Notes -join '; ') + ')' } else { '' }))
+            $gs = Read-LnwCrashGuard
+            Write-Host ('  crash guard: consecutive={0} safe_mode={1} pending={2}' -f $gs['consecutive'], $gs['safe_mode'], $gs['pending'])
+            Write-Host ('  pending system changes to restore: {0}' -f @(Get-LnwPendingChanges).Count)
+            Write-Host ('  ini backups: {0}' -f @(Get-LnwIniBackups).Count)
+            if ([string]$pr.Perf['resizable_bar_check'] -eq 'on') {
+                $rbar = Get-LnwResizableBar $gpu
+                Write-Host ('  resizable BAR: {0} {1}' -f $rbar.State, $rbar.Detail)
+            }
+            Write-Host ('  HAGS: {0} (checklist only; changing it needs admin and a reboot)' -f (Get-LnwHagsState))
+            if ([string]$pr.Perf['nvidia_profile'] -eq 'checklist' -and $gpu.IsNvidia) {
+                Write-Host '  NVIDIA profile checklist (set by hand in the NVIDIA control panel / a profile tool you install yourself):'
+                Write-Host '    - Power management mode: Prefer maximum performance'
+                Write-Host '    - Low Latency Mode: On (do not combine with Reflex)'
+                Write-Host '    - Shader Cache Size: 10 GB (needs free disk space)'
+                Write-Host '    - Threaded Optimization: On'
+            }
+            if ([string]$pr.Perf['hags_preference'] -ne 'unchanged') {
+                Write-Host ('  HAGS A/B checklist: set Hardware-accelerated GPU scheduling {0} in Windows Settings > System > Display > Graphics, reboot, run the same test, then set it back.' -f $pr.Perf['hags_preference'])
+            }
+        }
+        if ($PerfBaseline) {
+            $envSnap = Get-LnwPerfEnvironment $gpu $Cpu
+            $dir = New-LnwPerfDir 'logs\perf-baseline'
+            $file = Join-Path $dir ('environment-{0}.json' -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+            Write-LnwAtomicText $file ($envSnap | ConvertTo-Json)
+            Write-Host ('[perf] environment snapshot: ' + $file)
+        }
+        exit 0
+    } catch {
+        Write-Host ('[perf] command failed: ' + $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
+}
+
+# ---- P2 / P5 / P3 / P4 tool commands (settings export/import, diagnostics, offline update, budget,
+# benchmark report, community presets, calibration, system checklist, read-only game scan).
+if ($ExportSettings -or $ImportSettings -or $ExportDiagnostics -or $OfflineUpdate -or $PerfBudget -or $PerfAnalyzeFrames -or $PerfCommunity -or $PerfApplyCommunity -or $PerfCalibrate -or $SysChecklist -or $ScanGame) {
+    try {
+        if ($ExportSettings) {
+            $xs = Export-LnwSettings $cfg $ExportSettings
+            Write-Host ('[settings] exported: ' + $xs.Path + ' sha256=' + $xs.Sha256)
+        }
+        if ($ImportSettings) {
+            $isr = Import-LnwSettings $cfg $ImportSettings $IniPath
+            if (-not $isr.Ok) { Write-Host ('[settings] import rejected: ' + $isr.Why) -ForegroundColor Yellow; exit 1 }
+            if ($isr.Changed -gt 0) { Save-Ini $cfg }
+            Write-Host ('[settings] imported {0} key(s); backup: {1}' -f $isr.Changed, $isr.Backup)
+            foreach ($dl in $isr.Diff) { Write-Host ('  ' + $dl) }
+        }
+        if ($ExportDiagnostics) {
+            $dg = Export-LnwDiagnostics $ExportDiagnostics $cfg $gpu $Cpu
+            Write-Host ('[diag] exported: ' + $dg.Path + ' secrets redacted: ' + $dg.Redacted)
+        }
+        if ($OfflineUpdate) {
+            $ou = Import-LnwOfflineUpdate -ZipPath $OfflineUpdate -Root $Root -ExpectedSha256 $OfflineUpdateSha256 -Branch ([string]$script:LnwUpdBranch) -NoRestart
+            Write-Host ('[update] offline import: ' + $ou)
+            if ($ou -ne 'updated') { exit 1 }
+        }
+        if ($PerfBudget) {
+            $be = Get-LnwBudgetEstimate $cfg $gpu $Cpu
+            Format-LnwBudgetReport $be | ForEach-Object { Write-Host $_ }
+        }
+        if ($PerfAnalyzeFrames) {
+            $ba = Get-LnwBenchmarkReport $PerfAnalyzeFrames $cfg $gpu $Cpu
+            Format-LnwBenchmarkReport $ba | ForEach-Object { Write-Host $_ }
+            if (-not $ba.Ok) { exit 1 }
+        }
+        if ($PerfCommunity) {
+            $cl = Get-LnwCommunityPresetList $gpu
+            foreach ($row in $cl) { Write-Host ('  {0} | {1} | VRAM {2}+ GB | preset {3} | confidence {4} | {5}' -f $row.id, $row.vendor, $row.vram_min_gb, $row.preset, $row.confidence, $row.note) }
+            if (@($cl).Count -eq 0) { Write-Host '  (no community preset matches this GPU)' }
+        }
+        if ($PerfApplyCommunity) {
+            $ca = Apply-LnwCommunityPreset $cfg $PerfApplyCommunity $gpu $IniPath
+            if (-not $ca.Ok) { Write-Host ('[community] rejected: ' + $ca.Why) -ForegroundColor Yellow; exit 1 }
+            Save-Ini $cfg
+            Write-Host ('[community] applied preset ' + $ca.Preset + ' (backup: ' + $ca.Backup + ')')
+        }
+        if ($PerfCalibrate) {
+            $cv = Set-LnwBudgetCalibration $PerfCalibrate $cfg $gpu $Cpu
+            if (-not $cv.Ok) { Write-Host ('[calibrate] ' + $cv.Why) -ForegroundColor Yellow; exit 1 }
+            Write-Host ('[calibrate] saved: ' + $cv.Path + ' (' + $cv.Summary + ')')
+        }
+        if ($SysChecklist) {
+            Get-LnwSystemChecklist $cfg $gpu | ForEach-Object { Write-Host $_ }
+        }
+        if ($ScanGame) {
+            $gdir = if ($ScanGame -eq 'auto' -or $ScanGame -eq '1') { [string]$cfg['game_dir'] } else { $ScanGame }
+            $sg = Invoke-LnwGameArchiveScan $gdir $gpu
+            if (-not $sg.Ok) { Write-Host ('[scan] ' + $sg.Why) -ForegroundColor Yellow; exit 1 }
+            Write-Host ('[scan] read-only report: ' + $sg.Path + ' (' + $sg.Archives + ' archive(s), ' + $sg.Files + ' file(s))')
+        }
+        exit 0
+    } catch {
+        Write-Host ('[tool] command failed: ' + $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
+}
 
 try {
     if ($Analyze) {

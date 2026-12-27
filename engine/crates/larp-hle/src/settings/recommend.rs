@@ -259,7 +259,7 @@ pub fn propose(hw: &Hardware, heap: Option<Option<u32>>) -> Proposal {
         if tier <= Tier::Gb8 {
             lines.push(line(Settings, "resolution", "1920x1080", Is("3840x2160"), "recommend.why.resolution_1080", "settings-by-spec: Series X at 4K on 8-12 GB cards gives 2 to 12 fps (4 reports)"));
         } else if wide {
-            lines.push(line(Settings, "resolution", "2560x1440", Always, "recommend.why.resolution_1440", "settings-by-spec: 7 reports (RTX 3080, 4070, 4070 Super, 4070 Ti, 4070 Ti Super, RX 6700, RX 9060 XT 16 GB)"));
+            lines.push(line(Settings, "resolution", "2560x1440", Always, "recommend.why.resolution_1440", "settings-by-spec: 7 reports (RTX 3080, 4070, 4070 Super, 4070 Ti, 4070 Ti Super, RX 6700, AMD 16 GB)"));
         }
         // The upscaler's mode: it barely moves the frame rate (the processor
         // is the limit), so it follows the card's memory.
@@ -783,7 +783,7 @@ mod tests {
     /// own, and frame generation left alone.
     #[test]
     fn an_8_gb_card_gets_the_tables_row() {
-        for (name, vendor) in [("NVIDIA GeForce RTX 3070", Vendor::Nvidia), ("NVIDIA GeForce RTX 4060", Vendor::Nvidia), ("NVIDIA GeForce RTX 5060 Ti", Vendor::Nvidia), ("AMD Radeon RX 9060 XT", Vendor::Amd)] {
+        for (name, vendor) in [("NVIDIA GeForce RTX 3070", Vendor::Nvidia), ("NVIDIA GeForce RTX 4060", Vendor::Nvidia), ("NVIDIA GeForce RTX 5060 Ti", Vendor::Nvidia), ("AMD Radeon RX 7600", Vendor::Amd)] {
             let p = propose(&pc(name, vendor, 8192), None);
             assert_eq!(p.tier, Tier::Gb8, "{name}");
             assert_eq!(value(&p, "console"), Some("series-s"), "{name}");

@@ -436,7 +436,7 @@ fn stripped_gone_of(h: u64) -> bool {
 ///   operations (`WaveActiveBallot`, `WaveReadLaneFirst`, `WaveReadLaneAt`). The two-host-waves
 ///   form ([`Rule::WaveWide`]) makes each 64-lane operation an LDS store and two group
 ///   barriers: 194 barriers, 172 inside the loop, and 30-85 ms a frame (up to 145 ms for the
-///   one dispatch) with faces close to the camera on an RX 9060 XT with
+///   one dispatch) with faces close to the camera on an AMD card with
 ///   `LARP_HOST_MAX_WAVE=32`. With `WaveSize(64)`: no barrier, 13k lines of DXIL instead of
 ///   18.8k, passes the validator, and in game the drops were gone with no hang (the report's
 ///   own local switch, warm and cold cache not stated).

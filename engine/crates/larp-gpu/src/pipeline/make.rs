@@ -863,7 +863,7 @@ fn parse_wait_budget(raw: Option<&str>) -> Option<Duration> {
     (ms > 0).then(|| Duration::from_millis(ms))
 }
 
-/// Whether the defaults measured on AMD Radeon (an RX 9060 XT, driver
+/// Whether the defaults measured on AMD Radeon (driver
 /// 32.0.32029.2010, Windows 11) apply: the wait budget and the worker
 /// reservation default on only on an AMD host (`is_amd()`) on native
 /// Windows, since NVIDIA and Linux/Proton were not measured; the
@@ -2955,7 +2955,7 @@ fn say_drained() {
 }
 
 /// Breakable-glass alpha prepass pixel shader that crashes AMD's `amdxc64`
-/// shader compiler on RX 9060 XT / 9070 XT (RDNA 3/4). Skipped automatically
+/// shader compiler on RDNA 3/4 (e.g. 9070 XT). Skipped automatically
 /// on AMD GPUs unless `LARP_AMD_GLASS_PREPASS=1`.
 const AMD_GLASS_PREPASS: &str = "cad3ecfdcdcf2a7d";
 

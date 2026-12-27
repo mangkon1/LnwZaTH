@@ -1072,7 +1072,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                         <Border Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12">
                             <StackPanel>
                                 <TextBlock x:Name="TxtBackupListTitle" Text="ไฟล์สำรอง LnwZaTH.ini ล่าสุด" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,8"/>
-                                <ListBox x:Name="LstBackups" Height="190" Background="#0A0F16" Foreground="#F1F5F9" BorderBrush="#223044"/>
+                                <ListBox x:Name="LstBackups" Height="120" Background="#0A0F16" Foreground="#F1F5F9" BorderBrush="#223044"/>
                                 <Button x:Name="BtnRestoreSel" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" HorizontalAlignment="Left" Margin="0,10,0,0" Content="กู้คืน INI ที่เลือก"/>
                             </StackPanel>
                         </Border>

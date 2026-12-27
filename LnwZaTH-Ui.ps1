@@ -740,118 +740,154 @@ function Show-WpfLauncher($cfg, $gpu) {
                     </DockPanel>
                 </Border>
 
-                <!-- Tab 1: home -->
-                <ScrollViewer x:Name="PageHome" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
-                    <Grid>
-                    <Image x:Name="HomePosterBg" Stretch="UniformToFill" Opacity="0.38" IsHitTestVisible="False" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <Border x:Name="HomePosterScrim" IsHitTestVisible="False" Visibility="Collapsed">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="1,0" EndPoint="0,1">
-                                <GradientStop Color="#66140B22" Offset="0"/>
-                                <GradientStop Color="#B30F081A" Offset="0.55"/>
-                                <GradientStop Color="#E60F081A" Offset="1"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <StackPanel Margin="22,14,22,12">
-                        <Border x:Name="HomeHeroBanner" Height="136" CornerRadius="14" BorderThickness="1.5" Margin="0,0,0,10" ClipToBounds="True" Background="#1C1030">
-                            <Border.BorderBrush>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                    <GradientStop Color="#F43F5E" Offset="0"/>
-                                    <GradientStop Color="#FBBF24" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.BorderBrush>
-                            <Grid>
-                                <Image x:Name="HomePosterHero" Stretch="UniformToFill" HorizontalAlignment="Right" Width="420" IsHitTestVisible="False" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                <Border IsHitTestVisible="False">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                            <GradientStop Color="#FF1C1030" Offset="0"/>
-                                            <GradientStop Color="#F21C1030" Offset="0.52"/>
-                                            <GradientStop Color="#66140B22" Offset="1"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
+                <!-- Tab 1: home (poster showcase + one Play button) -->
+                <Grid x:Name="PageHome" Grid.Column="1">
+                    <Grid Margin="18,10,18,8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Viewbox Grid.Row="0" Stretch="Uniform" StretchDirection="Both" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,4">
+                            <Border x:Name="HomePosterFrame" Width="640" Height="640" CornerRadius="22" Padding="5" Background="#140B22">
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#F43F5E" Offset="0"/>
+                                        <GradientStop Color="#EC4899" Offset="0.45"/>
+                                        <GradientStop Color="#F97316" Offset="0.75"/>
+                                        <GradientStop Color="#FBBF24" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                                <Border.BorderThickness>4</Border.BorderThickness>
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#EC4899" BlurRadius="34" ShadowDepth="0" Opacity="0.55"/>
+                                </Border.Effect>
+                                <Border CornerRadius="14" Background="#140B22" ClipToBounds="True">
+                                    <Image x:Name="HomePosterHero" Stretch="Uniform" IsHitTestVisible="False" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
                                 </Border>
-                                <StackPanel Margin="18,12,18,10" VerticalAlignment="Center" HorizontalAlignment="Left" MaxWidth="520">
-                                    <TextBlock Text="LnwZaTH" FontSize="26" FontWeight="Bold" Foreground="#FBBF24"/>
-                                    <TextBlock x:Name="TxtHeroKicker" Text="PLAY" FontSize="11" FontWeight="Bold" Foreground="#EC4899" Margin="0,2,0,0"/>
-                                    <TextBlock x:Name="TxtVerdictTitle" Text="Ready when you are." FontSize="20" FontWeight="Bold" Foreground="#FFF7ED" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtHeroSub" Text="" FontSize="12.5" Foreground="#C4B5D6" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtPcKicker" Text="THIS PC" FontSize="10" Foreground="#C4B5D6" Visibility="Collapsed"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                        <Border x:Name="HealthBanner" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="0,0,0,12">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="TxtHealth" Grid.Column="0" Text="Ready" FontSize="13.5" Foreground="#FFF7ED" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                                <Button x:Name="BtnHealthFix" Grid.Column="1" Style="{StaticResource SmallBtn}" Content="PC check" Height="30" Padding="12,0" FontSize="12.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                            </Grid>
-                        </Border>
+                            </Border>
+                        </Viewbox>
+                        <Button x:Name="BtnHomePlay" Grid.Row="1" Style="{StaticResource PlayBtn}" Height="60" MinWidth="320" HorizontalAlignment="Center" Margin="0,8,0,2">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="26,0,26,0">
+                                <TextBlock Text="&#x25B6;" FontSize="24" FontWeight="Bold" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtHomePlayLabel" Text="เล่นเกม / Play" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <!-- Kept for existing lookups and updates; not shown on the poster home. -->
+                    <Grid x:Name="HomeLegacyPanel" Visibility="Collapsed">
 
-                        <StackPanel x:Name="ExpSection" Margin="0,0,0,12">
-                            <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="16" FontWeight="Bold" Foreground="#FFF7ED" Margin="4,0,0,9" Visibility="Collapsed"/>
-                            <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
-                            <TextBlock x:Name="TxtExpLine1" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="4,10,0,0" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="TxtExpLine2" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="4,3,0,0" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="TxtExpNote" Text="" FontSize="12.5" Foreground="#EC4899" Margin="4,6,0,0" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="TxtPrewarm" Text="" FontSize="12" Foreground="#C4B5D6" Margin="4,4,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-
-                        <Border x:Name="HomeBudgetCard" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,10">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock x:Name="TxtHomeBudgetTitle" Text="งบเครื่อง (Hardware Budget)" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                        <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                        <TextBlock x:Name="TxtHomeBudgetHint" Text="การใช้ทรัพยากรโดยประมาณ" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center"/>
+                        <Image x:Name="HomePosterBg" Stretch="UniformToFill" Opacity="0.38" IsHitTestVisible="False" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Border x:Name="HomePosterScrim" IsHitTestVisible="False" Visibility="Collapsed">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="1,0" EndPoint="0,1">
+                                    <GradientStop Color="#66140B22" Offset="0"/>
+                                    <GradientStop Color="#B30F081A" Offset="0.55"/>
+                                    <GradientStop Color="#E60F081A" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <StackPanel Margin="22,14,22,12">
+                            <Border x:Name="HomeHeroBanner" Height="136" CornerRadius="14" BorderThickness="1.5" Margin="0,0,0,10" ClipToBounds="True" Background="#1C1030">
+                                <Border.BorderBrush>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#F43F5E" Offset="0"/>
+                                        <GradientStop Color="#FBBF24" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.BorderBrush>
+                                <Grid>
+                                    <Image Stretch="UniformToFill" HorizontalAlignment="Right" Width="420" IsHitTestVisible="False" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Border IsHitTestVisible="False">
+                                        <Border.Background>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                <GradientStop Color="#FF1C1030" Offset="0"/>
+                                                <GradientStop Color="#F21C1030" Offset="0.52"/>
+                                                <GradientStop Color="#66140B22" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Border.Background>
+                                    </Border>
+                                    <StackPanel Margin="18,12,18,10" VerticalAlignment="Center" HorizontalAlignment="Left" MaxWidth="520">
+                                        <TextBlock Text="LnwZaTH" FontSize="26" FontWeight="Bold" Foreground="#FBBF24"/>
+                                        <TextBlock x:Name="TxtHeroKicker" Text="PLAY" FontSize="11" FontWeight="Bold" Foreground="#EC4899" Margin="0,2,0,0"/>
+                                        <TextBlock x:Name="TxtVerdictTitle" Text="Ready when you are." FontSize="20" FontWeight="Bold" Foreground="#FFF7ED" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="TxtHeroSub" Text="" FontSize="12.5" Foreground="#C4B5D6" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="TxtPcKicker" Text="THIS PC" FontSize="10" Foreground="#C4B5D6" Visibility="Collapsed"/>
                                     </StackPanel>
                                 </Grid>
+                            </Border>
+                            <Border x:Name="HealthBanner" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="0,0,0,12">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="18"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="18"/>
-                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="CPU" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="0,0,0,5"/>
-                                        <Grid>
-                                            <ProgressBar x:Name="BarHomeCpu" Style="{StaticResource BudgetBar}" Foreground="#FBBF24" Height="10" Minimum="0" Maximum="100"/>
-                                            <TextBlock x:Name="TxtHomeCpu" Text="-" FontSize="12" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
-                                        </Grid>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="RAM" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="0,0,0,5"/>
-                                        <Grid>
-                                            <ProgressBar x:Name="BarHomeRam" Style="{StaticResource BudgetBar}" Foreground="#F43F5E" Height="10" Minimum="0" Maximum="100"/>
-                                            <TextBlock x:Name="TxtHomeRam" Text="-" FontSize="12" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
-                                        </Grid>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="4">
-                                        <TextBlock Text="VRAM" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="0,0,0,5"/>
-                                        <Grid>
-                                            <ProgressBar x:Name="BarHomeVram" Style="{StaticResource BudgetBar}" Foreground="#C084FC" Height="10" Minimum="0" Maximum="100"/>
-                                            <TextBlock x:Name="TxtHomeVram" Text="-" FontSize="12" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
-                                        </Grid>
-                                    </StackPanel>
+                                    <TextBlock x:Name="TxtHealth" Grid.Column="0" Text="Ready" FontSize="13.5" Foreground="#FFF7ED" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                    <Button x:Name="BtnHealthFix" Grid.Column="1" Style="{StaticResource SmallBtn}" Content="PC check" Height="30" Padding="12,0" FontSize="12.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
                                 </Grid>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
-                </ScrollViewer>
+
 
                 <!-- Tab 2: hardware budget -->
                 <ScrollViewer x:Name="PageBudget" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
                     <StackPanel Margin="22,16,22,12">
+                        <!-- Preset cards moved here from Home -->
+                            <StackPanel x:Name="ExpSection" Margin="0,0,0,12">
+                                <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="16" FontWeight="Bold" Foreground="#FFF7ED" Margin="4,0,0,9" Visibility="Collapsed"/>
+                                <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
+                                <TextBlock x:Name="TxtExpLine1" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="4,10,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtExpLine2" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="4,3,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtExpNote" Text="" FontSize="12.5" Foreground="#EC4899" Margin="4,6,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="TxtPrewarm" Text="" FontSize="12" Foreground="#C4B5D6" Margin="4,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        <!-- Home budget summary kept for lookups; the budget cards below show the same readings. -->
+                        <Grid Visibility="Collapsed">
+                                <Border x:Name="HomeBudgetCard" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,10">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBlock x:Name="TxtHomeBudgetTitle" Text="งบเครื่อง (Hardware Budget)" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock x:Name="TxtHomeBudgetHint" Text="การใช้ทรัพยากรโดยประมาณ" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="18"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="18"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="CPU" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="0,0,0,5"/>
+                                                <Grid>
+                                                    <ProgressBar x:Name="BarHomeCpu" Style="{StaticResource BudgetBar}" Foreground="#FBBF24" Height="10" Minimum="0" Maximum="100"/>
+                                                    <TextBlock x:Name="TxtHomeCpu" Text="-" FontSize="12" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="RAM" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="0,0,0,5"/>
+                                                <Grid>
+                                                    <ProgressBar x:Name="BarHomeRam" Style="{StaticResource BudgetBar}" Foreground="#F43F5E" Height="10" Minimum="0" Maximum="100"/>
+                                                    <TextBlock x:Name="TxtHomeRam" Text="-" FontSize="12" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="VRAM" FontSize="12.5" FontWeight="SemiBold" Foreground="#FFF7ED" Margin="0,0,0,5"/>
+                                                <Grid>
+                                                    <ProgressBar x:Name="BarHomeVram" Style="{StaticResource BudgetBar}" Foreground="#C084FC" Height="10" Minimum="0" Maximum="100"/>
+                                                    <TextBlock x:Name="TxtHomeVram" Text="-" FontSize="12" Foreground="#FFF7ED" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                        </Grid>
                         <TextBlock x:Name="TxtBudgetTitle" Text="งบเครื่อง &amp; ตั้งค่าขั้นสูง" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
                             <Ellipse Width="8" Height="8" Fill="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -1296,6 +1332,7 @@ function Show-WpfLauncher($cfg, $gpu) {
     $elTxtPrewarm = $win.FindName('TxtPrewarm')
     $elCtaBar     = $win.FindName('CtaBar')
     $elBtnPlay    = $win.FindName('BtnPlay')
+    $elBtnHomePlay = $win.FindName('BtnHomePlay')
     $elTxtPlay    = $win.FindName('TxtPlayLabel')
     $elBtnPlayMore = $win.FindName('BtnPlayMore')
     $elBtnAdv     = $win.FindName('BtnAdv')
@@ -1406,7 +1443,8 @@ function Show-WpfLauncher($cfg, $gpu) {
         $stepInfo = $tourSteps[$idx]
         if ($script:LnwDashShowPage) {
             if ($stepInfo.Target -eq $elChkSec) { & $script:LnwDashShowPage 'adv' }
-            elseif ($stepInfo.Target -eq $elExpSec -or $stepInfo.Target -eq $elHeroCard) { & $script:LnwDashShowPage 'home' }
+            elseif ($stepInfo.Target -eq $elExpSec) { & $script:LnwDashShowPage 'budget' }
+            elseif ($stepInfo.Target -eq $elHeroCard) { & $script:LnwDashShowPage 'home' }
         }
         $elTourOv.Visibility = 'Visible'
         $elTourCnt.Text = '{0}/{1}' -f ($idx + 1), $tourSteps.Count
@@ -1421,6 +1459,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         $win.UpdateLayout()
         try {
             $tgt = $stepInfo.Target
+            if ($tgt -eq $elBtnPlay -and $elBtnHomePlay -and $script:LnwDashPage -eq 'home') { $tgt = $elBtnHomePlay }
             $ringPos = $tgt.TransformToAncestor($win.FindName('RootGrid')).Transform((New-Object System.Windows.Point(0, 0)))
             [System.Windows.Controls.Canvas]::SetLeft($elTourRing, [math]::Max(4, $ringPos.X - 4))
             [System.Windows.Controls.Canvas]::SetTop($elTourRing, [math]::Max(4, $ringPos.Y - 4))
@@ -1586,13 +1625,13 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $slab.Background = New-WpfBrush '#D8190E2B'
                 $slab.BorderBrush = New-WpfBrush '#3D2460'
                 $slab.BorderThickness = New-Object System.Windows.Thickness(1.5)
-                $slab.MinHeight = 168
+                $slab.MinHeight = 92
                 $slab.Cursor = if ($nGrp -eq 1) { [System.Windows.Input.Cursors]::Arrow } else { [System.Windows.Input.Cursors]::Hand }
                 $slab.Tag = $grp.Exp
                 $slab.Margin = New-Object System.Windows.Thickness(0, 0, 12, 0)
 
                 $inner = New-Object System.Windows.Controls.Border
-                $inner.Padding = New-Object System.Windows.Thickness(18, 16, 18, 14)
+                $inner.Padding = New-Object System.Windows.Thickness(14, 8, 14, 8)
 
                 $col = New-Object System.Windows.Controls.StackPanel
 
@@ -1613,7 +1652,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                 if ($nGrp -eq 1) { $titleText = T $grp.Title }
                 $tTitle = New-Object System.Windows.Controls.TextBlock
                 $tTitle.Text = $titleText
-                $tTitle.FontSize = 24; $tTitle.FontWeight = 'Bold'
+                $tTitle.FontSize = 18; $tTitle.FontWeight = 'Bold'
                 $tTitle.Foreground = $accentBrush
                 $tTitle.VerticalAlignment = 'Center'
                 $tTitle.TextTrimming = 'CharacterEllipsis'
@@ -1647,7 +1686,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $tDesc = New-Object System.Windows.Controls.TextBlock
                 $tDesc.Text = $descText
                 $tDesc.FontSize = 13; $tDesc.Foreground = New-WpfBrush '#E9DDF2'
-                $tDesc.TextWrapping = 'Wrap'; $tDesc.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+                $tDesc.TextWrapping = 'Wrap'; $tDesc.Margin = New-Object System.Windows.Thickness(0, 4, 0, 0)
                 [void]$col.Children.Add($tDesc)
 
                 $pillText = ''
@@ -1661,7 +1700,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $fpsPill.CornerRadius = New-Object System.Windows.CornerRadius(14)
                 $fpsPill.Padding = New-Object System.Windows.Thickness(12, 4, 12, 4)
                 $fpsPill.HorizontalAlignment = 'Left'
-                $fpsPill.Margin = New-Object System.Windows.Thickness(0, 18, 0, 0)
+                $fpsPill.Margin = New-Object System.Windows.Thickness(0, 6, 0, 0)
                 $fpsTxt = New-Object System.Windows.Controls.TextBlock
                 $fpsTxt.Text = $pillText
                 $fpsTxt.FontSize = 13; $fpsTxt.FontWeight = 'SemiBold'; $fpsTxt.Foreground = $accentBrush
@@ -1731,6 +1770,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         $elTxtSub.Text = T 'ui.btn_sub'
         $elBtnPlay.IsEnabled = $okGame -and [bool]$exePath -and (-not $script:prepBusy)
         $elBtnPlayMore.IsEnabled = $elBtnPlay.IsEnabled
+        if ($elBtnHomePlay) { $elBtnHomePlay.IsEnabled = $elBtnPlay.IsEnabled }
         $sumLine = if ($curSum) { '{0}  {2}  {1}' -f $curSum.Line1, $curSum.Line2, $dot } else { '' }
         if (-not $exePath) { $elTxtPlaySub.Text = T 'status.no_exe' }
         elseif (-not $okGame) { $elTxtPlaySub.Text = T 'status.pick_folder' }
@@ -2013,6 +2053,13 @@ function Show-WpfLauncher($cfg, $gpu) {
         $canGo = & $runPreflightAct -ForLaunch
         if ($canGo -eq $true) { $script:LnwPreflightDone = $true; $script:launch = $true; $win.Close() }
     })
+    if ($elBtnHomePlay) {
+        # Home showcase Play button runs the same launch handler as the footer Play button.
+        $elBtnHomePlay.Add_Click({
+            if (-not $elBtnPlay.IsEnabled -or $script:prepBusy) { return }
+            $elBtnPlay.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+        }.GetNewClosure())
+    }
     $elBtnPlayMore.Add_Click({
         if (-not $elBtnPlayMore.IsEnabled) { return }
         $elLaunchMenu.PlacementTarget = $elBtnPlayMore

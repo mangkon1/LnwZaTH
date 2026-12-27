@@ -151,6 +151,9 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
             }
         }
         if ($page -eq 'safe') { & $script:LnwDashRefreshSafe }
+        # Home shows its own poster Play button, so hide the duplicate footer Play there.
+        $ctaBar = $win.FindName('CtaBar')
+        if ($ctaBar) { $ctaBar.Visibility = if ($page -eq 'home') { 'Collapsed' } else { 'Visible' } }
     }.GetNewClosure()
     $navs.home.Add_Click({ & $showPage 'home' }.GetNewClosure())
     $navs.budget.Add_Click({ & $showPage 'budget' }.GetNewClosure())

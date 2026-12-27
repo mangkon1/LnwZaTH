@@ -90,8 +90,8 @@ function Invoke-LnwZaTHPerfRollback {
 
 function New-LnwPerfRow([string]$title, [string]$note, $control) {
     $card = New-Object System.Windows.Controls.Border
-    $card.Background = New-WpfBrush '#111924'
-    $card.BorderBrush = New-WpfBrush '#223044'
+    $card.Background = New-WpfBrush '#D8190E2B'
+    $card.BorderBrush = New-WpfBrush '#3D2460'
     $card.BorderThickness = New-Object System.Windows.Thickness(1)
     $card.CornerRadius = New-Object System.Windows.CornerRadius(12)
     $card.Padding = New-Object System.Windows.Thickness(14, 10, 14, 10)
@@ -104,9 +104,9 @@ function New-LnwPerfRow([string]$title, [string]$note, $control) {
     $texts = New-Object System.Windows.Controls.StackPanel
     $texts.VerticalAlignment = 'Center'; $texts.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
     $tb = New-Object System.Windows.Controls.TextBlock
-    $tb.Text = $title; $tb.FontSize = 13.5; $tb.FontWeight = 'SemiBold'; $tb.Foreground = New-WpfBrush '#F1F5F9'; $tb.TextWrapping = 'Wrap'
+    $tb.Text = $title; $tb.FontSize = 13.5; $tb.FontWeight = 'SemiBold'; $tb.Foreground = New-WpfBrush '#FFF7ED'; $tb.TextWrapping = 'Wrap'
     $nb = New-Object System.Windows.Controls.TextBlock
-    $nb.Text = $note; $nb.FontSize = 11.5; $nb.Foreground = New-WpfBrush '#94A3B8'; $nb.TextWrapping = 'Wrap'; $nb.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+    $nb.Text = $note; $nb.FontSize = 11.5; $nb.Foreground = New-WpfBrush '#C4B5D6'; $nb.TextWrapping = 'Wrap'; $nb.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
     [void]$texts.Children.Add($tb); [void]$texts.Children.Add($nb)
     [System.Windows.Controls.Grid]::SetColumn($control, 1)
     $control.VerticalAlignment = 'Center'
@@ -143,11 +143,11 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         foreach ($key in $pages.Keys) {
             $pages[$key].Visibility = if ($key -eq $page) { 'Visible' } else { 'Collapsed' }
             if ($key -eq $page) {
-                $navs[$key].Background = New-WpfBrush '#0E2A36'
-                $navs[$key].Foreground = New-WpfBrush '#22D3EE'
+                $navs[$key].Background = New-WpfBrush '#3A1530'
+                $navs[$key].Foreground = New-WpfBrush '#EC4899'
             } else {
                 $navs[$key].Background = [System.Windows.Media.Brushes]::Transparent
-                $navs[$key].Foreground = New-WpfBrush '#94A3B8'
+                $navs[$key].Foreground = New-WpfBrush '#C4B5D6'
             }
         }
         if ($page -eq 'safe') { & $script:LnwDashRefreshSafe }
@@ -278,7 +278,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
     $capNow = 0; [void][int]::TryParse([string]$cfg['fps_cap'], [ref]$capNow)
     $slider.Value = [math]::Min(240, [math]::Max(0, $capNow))
     $capLbl = New-Object System.Windows.Controls.TextBlock
-    $capLbl.Text = [string][int]$slider.Value; $capLbl.Width = 34; $capLbl.Foreground = New-WpfBrush '#F1F5F9'
+    $capLbl.Text = [string][int]$slider.Value; $capLbl.Width = 34; $capLbl.Foreground = New-WpfBrush '#FFF7ED'
     $capLbl.VerticalAlignment = 'Center'; $capLbl.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
     [void]$capPanel.Children.Add($slider); [void]$capPanel.Children.Add($capLbl)
     $slider.Add_ValueChanged({

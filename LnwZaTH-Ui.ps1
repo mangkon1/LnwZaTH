@@ -1,7 +1,7 @@
 ﻿# LnwZaTH WPF Launcher UI (Round 15 - Flat Slab)
 # Flat borderless dark shell: single centered canvas, slanted slabs only for the active nav tab,
-# the chosen experience mode and the PLAY button. Warm charcoal (#0C0B0A / #141210 / #1C1917),
-# orange accent (#F97316) with dark ink (#170A02). Built natively in WPF: no WebView, no browser
+# the chosen experience mode and the PLAY button. Warm charcoal (#0A0F16 / #111924 / #151F2E),
+# orange accent (#22D3EE) with dark ink (#04121A). Built natively in WPF: no WebView, no browser
 # process, hardware-accelerated rendering (WindowChrome instead of a layered transparent window),
 # no blur or drop-shadow effects, frozen brushes, cached elements. Compatible with PowerShell 5.1 (-STA).
 
@@ -84,10 +84,10 @@ function Show-WpfLauncher($cfg, $gpu) {
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:sh="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="LnwZaTH" Width="1100" Height="800" MinWidth="920" MinHeight="620"
+        Title="LnwZaTH" Width="1060" Height="680" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen" WindowStyle="None"
-        AllowsTransparency="False" ResizeMode="CanResize" Background="#0C0B0A"
-        Foreground="#F5F2EE" FontSize="13"
+        AllowsTransparency="False" ResizeMode="CanResize" Background="#0A0F16"
+        Foreground="#F1F5F9" FontSize="13"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <sh:WindowChrome.WindowChrome>
@@ -97,7 +97,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Flat window buttons in the thin title strip -->
         <Style x:Key="WinBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A89F96"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Width" Value="46"/>
@@ -112,11 +112,11 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#1C1917"/>
-                                <Setter Property="Foreground" Value="#F5F2EE"/>
+                                <Setter TargetName="bd" Property="Background" Value="#151F2E"/>
+                                <Setter Property="Foreground" Value="#F1F5F9"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#26221F"/>
+                                <Setter TargetName="bd" Property="Background" Value="#1B2838"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -125,7 +125,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         </Style>
         <Style x:Key="WinCloseBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A89F96"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Width" Value="46"/>
@@ -155,7 +155,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Slanted slab nav tab (idle) -->
         <Style x:Key="NavSlab" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A89F96"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="38"/>
@@ -178,11 +178,11 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="slab" Property="Background" Value="#1C1917"/>
-                                <Setter Property="Foreground" Value="#F5F2EE"/>
+                                <Setter TargetName="slab" Property="Background" Value="#151F2E"/>
+                                <Setter Property="Foreground" Value="#F1F5F9"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="slab" Property="Background" Value="#141210"/>
+                                <Setter TargetName="slab" Property="Background" Value="#111924"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -192,7 +192,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Slanted slab nav tab (active: orange gradient with dark ink) -->
         <Style x:Key="NavSlabOn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#170A02"/>
+            <Setter Property="Foreground" Value="#04121A"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="38"/>
@@ -209,9 +209,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                             <Border x:Name="slab" CornerRadius="6" RenderTransformOrigin="0.5,0.5">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#FB923C" Offset="0"/>
-                                        <GradientStop Color="#F97316" Offset="0.6"/>
-                                        <GradientStop Color="#EA6A0F" Offset="1"/>
+                                        <GradientStop Color="#22D3EE" Offset="0"/>
+                                        <GradientStop Color="#22D3EE" Offset="0.6"/>
+                                        <GradientStop Color="#06B6D4" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
@@ -239,8 +239,8 @@ function Show-WpfLauncher($cfg, $gpu) {
 
         <!-- Small flat surface button (actions in action bar, health fix, row actions) -->
         <Style x:Key="SmallBtn" TargetType="Button">
-            <Setter Property="Background" Value="#1C1917"/>
-            <Setter Property="Foreground" Value="#F5F2EE"/>
+            <Setter Property="Background" Value="#151F2E"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="38"/>
@@ -256,15 +256,15 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#26221F"/>
+                                <Setter TargetName="bd" Property="Background" Value="#1B2838"/>
                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#141210"/>
+                                <Setter TargetName="bd" Property="Background" Value="#111924"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="bd" Property="Background" Value="#141210"/>
-                                <Setter Property="Foreground" Value="#736A62"/>
+                                <Setter TargetName="bd" Property="Background" Value="#111924"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -274,8 +274,8 @@ function Show-WpfLauncher($cfg, $gpu) {
 
         <!-- Language option chip (menu TH/EN, subtitle language + level pickers) -->
         <Style x:Key="OptBtn" TargetType="Button">
-            <Setter Property="Background" Value="#1C1917"/>
-            <Setter Property="Foreground" Value="#F5F2EE"/>
+            <Setter Property="Background" Value="#151F2E"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="30"/>
@@ -308,7 +308,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Ghost icon button (tour, gear) -->
         <Style x:Key="GhostBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#A89F96"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Width" Value="34"/>
@@ -323,11 +323,11 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#1C1917"/>
-                                <Setter Property="Foreground" Value="#F5F2EE"/>
+                                <Setter TargetName="bd" Property="Background" Value="#151F2E"/>
+                                <Setter Property="Foreground" Value="#F1F5F9"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#26221F"/>
+                                <Setter TargetName="bd" Property="Background" Value="#1B2838"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -338,7 +338,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Underlined text link (Change folder, PC check links, tour skip) -->
         <Style x:Key="LinkTextBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#F5F2EE"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="2,2,2,2"/>
@@ -355,7 +355,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="#FDBA74"/>
+                                <Setter Property="Foreground" Value="#67E8F9"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -366,7 +366,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Wide PLAY slab (primary call to action) -->
         <Style x:Key="PlayBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#170A02"/>
+            <Setter Property="Foreground" Value="#04121A"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="52"/>
@@ -381,9 +381,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                             <Border x:Name="slab" CornerRadius="7" RenderTransformOrigin="0.5,0.5">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#FB923C" Offset="0"/>
-                                        <GradientStop Color="#F97316" Offset="0.6"/>
-                                        <GradientStop Color="#EA6A0F" Offset="1"/>
+                                        <GradientStop Color="#22D3EE" Offset="0"/>
+                                        <GradientStop Color="#22D3EE" Offset="0.6"/>
+                                        <GradientStop Color="#06B6D4" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
@@ -405,9 +405,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 <Setter TargetName="hi" Property="Opacity" Value="0.12"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="slab" Property="Background" Value="#1C1917"/>
+                                <Setter TargetName="slab" Property="Background" Value="#151F2E"/>
                                 <Setter TargetName="hi" Property="Visibility" Value="Collapsed"/>
-                                <Setter Property="Foreground" Value="#736A62"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
                                 <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -419,7 +419,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         <!-- Narrow chevron slab attached to PLAY (opens the launch menu) -->
         <Style x:Key="MoreBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#170A02"/>
+            <Setter Property="Foreground" Value="#04121A"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Width" Value="40"/>
@@ -432,9 +432,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                             <Border x:Name="slab" CornerRadius="7" RenderTransformOrigin="0.5,0.5">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#FB923C" Offset="0"/>
-                                        <GradientStop Color="#F97316" Offset="0.6"/>
-                                        <GradientStop Color="#EA6A0F" Offset="1"/>
+                                        <GradientStop Color="#22D3EE" Offset="0"/>
+                                        <GradientStop Color="#22D3EE" Offset="0.6"/>
+                                        <GradientStop Color="#06B6D4" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Border.Background>
                                 <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
@@ -456,9 +456,9 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 <Setter TargetName="hi" Property="Opacity" Value="0.12"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="slab" Property="Background" Value="#1C1917"/>
+                                <Setter TargetName="slab" Property="Background" Value="#151F2E"/>
                                 <Setter TargetName="hi" Property="Visibility" Value="Collapsed"/>
-                                <Setter Property="Foreground" Value="#736A62"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
                                 <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -469,9 +469,9 @@ function Show-WpfLauncher($cfg, $gpu) {
 
         <!-- Dark flat context menu -->
         <Style x:Key="DarkMenu" TargetType="ContextMenu">
-            <Setter Property="Background" Value="#141210"/>
-            <Setter Property="Foreground" Value="#F5F2EE"/>
-            <Setter Property="BorderBrush" Value="#433B35"/>
+            <Setter Property="Background" Value="#111924"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="BorderBrush" Value="#334155"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="5"/>
             <Setter Property="Template">
@@ -487,7 +487,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         </Style>
         <Style x:Key="DarkMenuItem" TargetType="MenuItem">
             <Setter Property="OverridesDefaultStyle" Value="True"/>
-            <Setter Property="Foreground" Value="#F5F2EE"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -500,10 +500,10 @@ function Show-WpfLauncher($cfg, $gpu) {
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#26221F"/>
+                                <Setter TargetName="bd" Property="Background" Value="#1B2838"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="#736A62"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -526,7 +526,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <Thumb MinHeight="24">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Border Background="#433B35" CornerRadius="4" Margin="1,0"/>
+                                                <Border Background="#334155" CornerRadius="4" Margin="1,0"/>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>
@@ -540,44 +540,154 @@ function Show-WpfLauncher($cfg, $gpu) {
                 </Setter.Value>
             </Setter>
         </Style>
-    </Window.Resources>
 
-    <Border x:Name="OuterFrame" Background="#0C0B0A" BorderBrush="#1F1B18" BorderThickness="1">
+        <Style x:Key="SideNav" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="74"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="nb" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="12" Padding="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="nb" Property="Background" Value="#151F2E"/>
+                                <Setter Property="Foreground" Value="#F1F5F9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FolderPill" TargetType="Button">
+            <Setter Property="Background" Value="#111924"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="fb" Background="{TemplateBinding Background}" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="fb" Property="BorderBrush" Value="#22D3EE"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="BudgetBar" TargetType="ProgressBar">
+            <Setter Property="Background" Value="#1E293B"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="5" ClipToBounds="True">
+                            <Grid>
+                                <Border x:Name="PART_Track"/>
+                                <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="5" HorizontalAlignment="Left"/>
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="sw" Width="44" Height="24" CornerRadius="12" Background="#334155">
+                            <Ellipse x:Name="knob" Width="18" Height="18" Fill="#F1F5F9" HorizontalAlignment="Left" Margin="3,0,0,0"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="sw" Property="Background" Value="#22D3EE"/>
+                                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="knob" Property="Margin" Value="0,0,3,0"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="sw" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="OuterFrame" Background="#0A0F16" BorderBrush="#223044" BorderThickness="1">
         <Grid x:Name="RootGrid" ClipToBounds="True">
             <Grid.RowDefinitions>
                 <RowDefinition Height="30"/>
-                <RowDefinition Height="58"/>
+                <RowDefinition Height="64"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Thin title strip: drag area + flat window buttons -->
-            <Grid x:Name="TitleStrip" Grid.Row="0" Background="#0C0B0A">
+            <Grid x:Name="TitleStrip" Grid.Row="0" Background="#0A0F16">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button x:Name="BtnMin" Style="{StaticResource WinBtn}" Content="&#x2014;"/>
                     <Button x:Name="BtnClose" Style="{StaticResource WinCloseBtn}" Content="&#x2715;"/>
                 </StackPanel>
             </Grid>
 
-            <!-- Top bar: brand + slab nav tabs + tools -->
-            <Border Grid.Row="1" Background="#0C0B0A" BorderBrush="#1F1B18" BorderThickness="0,0,0,1">
-                <Grid x:Name="HeaderBar" Background="Transparent" Margin="22,0,12,0">
+            <!-- Header: logo | hardware pill | folder pill + tools -->
+            <Border Grid.Row="1" Background="#0A0F16" BorderBrush="#223044" BorderThickness="0,0,0,1">
+                <Grid x:Name="HeaderBar" Background="Transparent" Margin="18,0,12,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0">
-                        <Image x:Name="BrandIcon" Width="30" Height="30" Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        <TextBlock Text="LnwZaTH" FontSize="24" FontWeight="Bold" FontStyle="Italic" Foreground="#F5F2EE" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <Border x:Name="BrandBadge" Width="36" Height="36" CornerRadius="10" Margin="0,0,10,0">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#22D3EE" Offset="0"/>
+                                    <GradientStop Color="#2563EB" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Grid>
+                                <TextBlock x:Name="BrandLetter" Text="L" FontSize="21" FontWeight="Bold" FontStyle="Italic" Foreground="#04121A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Image x:Name="BrandIcon" Width="26" Height="26" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="LnwZaTH" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnNavPlay" Style="{StaticResource NavSlabOn}" Content="Play"/>
-                        <Button x:Name="BtnNavAdv" Style="{StaticResource NavSlab}" Content="Advanced"/>
-                        <Button x:Name="BtnNavPc" Style="{StaticResource NavSlab}" Content="PC check"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="HeroCard" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="18" Padding="14,6" MaxWidth="560">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtGpuName" Text="GPU" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis" MaxWidth="440"/>
+                                <TextBlock x:Name="TxtPcSpec" Text="CPU  ·  RAM" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" MaxWidth="440"/>
+                            </StackPanel>
+                            <Ellipse x:Name="HealthDot" Width="9" Height="9" Fill="#10B981" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                            <TextBlock x:Name="TxtReadyPill" Text="พร้อมใช้งาน" FontSize="12" FontWeight="SemiBold" Foreground="#10B981" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnChangeFolder" Style="{StaticResource FolderPill}" Margin="0,0,8,0" ToolTip="เลือกโฟลเดอร์เกม">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtFolderLabel" Text="โฟลเดอร์เกม" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                    <TextBlock x:Name="TxtFolderPath" Text="" FontSize="11" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+                                </StackPanel>
+                                <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="BtnLang" Style="{StaticResource SmallBtn}" Content="TH / EN" Height="32" Padding="12,0" FontSize="12.5" Margin="0,0,4,0"/>
                         <Button x:Name="BtnTour" Style="{StaticResource GhostBtn}" Content="?" FontWeight="Bold" FontSize="15" Margin="0,0,1,0"/>
                         <Button x:Name="BtnGear" Style="{StaticResource GhostBtn}" Content="&#x2699;" FontSize="15"/>
@@ -585,57 +695,197 @@ function Show-WpfLauncher($cfg, $gpu) {
                 </Grid>
             </Border>
 
-            <!-- Single centered canvas -->
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
-                <StackPanel MaxWidth="980" Margin="28,12,28,10">
-
-                    <!-- Verdict headline + this PC block -->
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Top" Margin="0,0,16,0">
-                            <TextBlock x:Name="TxtHeroKicker" Text="PLAY" FontSize="12" FontWeight="Bold" Foreground="#FDBA74"/>
-                            <TextBlock x:Name="TxtVerdictTitle" Text="Ready when you are." FontSize="30" FontWeight="Bold" Foreground="#F5F2EE" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                            <TextBlock x:Name="TxtHeroSub" Text="" FontSize="14" Foreground="#A89F96" TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0"/>
+            <!-- Body: slim sidebar + tab pages -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="118"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="#0A0F16" BorderBrush="#223044" BorderThickness="0,0,1,0">
+                    <DockPanel Margin="8,12,8,8">
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <Button x:Name="BtnNavPc" Style="{StaticResource SideNav}" Height="40">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="TxtNavPc" Text="ตรวจเครื่อง" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
-                        <Border x:Name="HeroCard" Grid.Column="1" Background="Transparent" Margin="16,2,0,0" VerticalAlignment="Top">
-                            <StackPanel HorizontalAlignment="Right">
-                                <TextBlock x:Name="TxtPcKicker" Text="THIS PC" FontSize="11" FontWeight="Bold" Foreground="#736A62" HorizontalAlignment="Right"/>
-                                <TextBlock x:Name="TxtGpuName" Text="GPU" FontSize="16" FontWeight="Bold" Foreground="#F5F2EE" HorizontalAlignment="Right" TextAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="360" Margin="0,3,0,0"/>
-                                <TextBlock x:Name="TxtPcSpec" Text="CPU  ·  RAM" FontSize="12.5" Foreground="#A89F96" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" LineHeight="18" MaxWidth="360" Margin="0,3,0,0"/>
-                                <Button x:Name="BtnChangeFolder" Style="{StaticResource LinkTextBtn}" Content="Change folder" HorizontalAlignment="Right" FontSize="13" Margin="0,6,0,0"/>
+                        <StackPanel>
+                            <Button x:Name="BtnNavPlay" Style="{StaticResource SideNav}" Tag="home">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtNavHome" Text="หน้าหลัก" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BtnNavBudget" Style="{StaticResource SideNav}" Tag="budget">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtNavBudget" Text="งบเครื่อง" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BtnNavAdv" Style="{StaticResource SideNav}" Tag="adv">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtNavAdv" Text="ตั้งค่าขั้นสูง" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BtnNavSafe" Style="{StaticResource SideNav}" Tag="safe">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtNavSafe" Text="สำรอง / ย้อนกลับ" FontSize="12.5" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Tab 1: home -->
+                <ScrollViewer x:Name="PageHome" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
+                    <StackPanel Margin="22,14,22,12">
+                        <StackPanel Margin="2,0,0,10">
+                            <TextBlock x:Name="TxtHeroKicker" Text="PLAY" FontSize="11" FontWeight="Bold" Foreground="#22D3EE"/>
+                            <TextBlock x:Name="TxtVerdictTitle" Text="Ready when you are." FontSize="22" FontWeight="Bold" Foreground="#F1F5F9" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtHeroSub" Text="" FontSize="13" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtPcKicker" Text="THIS PC" FontSize="10" Foreground="#94A3B8" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <Border x:Name="HealthBanner" Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="10" Padding="12,7" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TxtHealth" Grid.Column="0" Text="Ready" FontSize="13.5" Foreground="#F1F5F9" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <Button x:Name="BtnHealthFix" Grid.Column="1" Style="{StaticResource SmallBtn}" Content="PC check" Height="30" Padding="12,0" FontSize="12.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            </Grid>
+                        </Border>
+
+                        <StackPanel x:Name="ExpSection" Margin="0,0,0,12">
+                            <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="16" FontWeight="Bold" Foreground="#F1F5F9" Margin="4,0,0,9" Visibility="Collapsed"/>
+                            <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
+                            <TextBlock x:Name="TxtExpLine1" Text="" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="4,10,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtExpLine2" Text="" FontSize="12.5" Foreground="#94A3B8" Margin="4,3,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtExpNote" Text="" FontSize="12.5" Foreground="#22D3EE" Margin="4,6,0,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="TxtPrewarm" Text="" FontSize="12" Foreground="#94A3B8" Margin="4,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <Border x:Name="HomeBudgetCard" Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock x:Name="TxtHomeBudgetTitle" Text="งบเครื่อง (Hardware Budget)" FontSize="15" FontWeight="Bold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="TxtHomeBudgetHint" Text="การใช้ทรัพยากรโดยประมาณ" FontSize="12" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="18"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="CPU" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,5"/>
+                                        <Grid>
+                                            <ProgressBar x:Name="BarHomeCpu" Style="{StaticResource BudgetBar}" Foreground="#10B981" Height="10" Minimum="0" Maximum="100"/>
+                                            <TextBlock x:Name="TxtHomeCpu" Text="-" FontSize="12" Foreground="#F1F5F9" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="RAM" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,5"/>
+                                        <Grid>
+                                            <ProgressBar x:Name="BarHomeRam" Style="{StaticResource BudgetBar}" Foreground="#22D3EE" Height="10" Minimum="0" Maximum="100"/>
+                                            <TextBlock x:Name="TxtHomeRam" Text="-" FontSize="12" Foreground="#F1F5F9" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
+                                        </Grid>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="VRAM" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,5"/>
+                                        <Grid>
+                                            <ProgressBar x:Name="BarHomeVram" Style="{StaticResource BudgetBar}" Foreground="#38BDF8" Height="10" Minimum="0" Maximum="100"/>
+                                            <TextBlock x:Name="TxtHomeVram" Text="-" FontSize="12" Foreground="#F1F5F9" HorizontalAlignment="Right" Margin="0,-20,0,0"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
                             </StackPanel>
                         </Border>
-                    </Grid>
-
-                    <!-- Health summary line -->
-                    <Border x:Name="HealthBanner" Background="#141210" CornerRadius="8" Padding="12,8" Margin="0,0,0,14">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Ellipse x:Name="HealthDot" Grid.Column="0" Width="8" Height="8" Fill="#4ADE80" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <TextBlock x:Name="TxtHealth" Grid.Column="1" Text="Ready" FontSize="14" Foreground="#E7E1DA" VerticalAlignment="Center" TextWrapping="Wrap" LineHeight="19"/>
-                            <Button x:Name="BtnHealthFix" Grid.Column="2" Style="{StaticResource SmallBtn}" Content="PC check" Height="30" Padding="12,0" FontSize="12.5" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                        </Grid>
-                    </Border>
-
-                    <!-- Experience mode: slanted look slabs -->
-                    <StackPanel x:Name="ExpSection" Margin="0,0,0,12">
-                        <TextBlock x:Name="TxtExpTitle" Text="Experience mode" FontSize="19" FontWeight="Bold" Foreground="#F5F2EE" Margin="4,0,0,9"/>
-                        <UniformGrid x:Name="ExpGrid" Rows="1" Columns="3"/>
-                        <TextBlock x:Name="TxtExpLine1" Text="" FontSize="14.5" FontWeight="SemiBold" Foreground="#F5F2EE" Margin="4,10,0,0" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="TxtExpLine2" Text="" FontSize="13.5" Foreground="#A89F96" Margin="4,3,0,0" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="TxtExpNote" Text="" FontSize="13" Foreground="#FDBA74" Margin="4,7,0,0" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="TxtPrewarm" Text="" FontSize="12.5" Foreground="#736A62" Margin="4,5,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
+                </ScrollViewer>
 
+                <!-- Tab 2: hardware budget -->
+                <ScrollViewer x:Name="PageBudget" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
+                    <StackPanel Margin="22,16,22,12">
+                        <TextBlock x:Name="TxtBudgetTitle" Text="งบเครื่อง &amp; ตั้งค่าขั้นสูง" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
+                            <Ellipse Width="8" Height="8" Fill="#22D3EE" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="TxtBudgetLive" Text="งบเครื่อง (เรียลไทม์)" FontSize="13" Foreground="#94A3B8"/>
+                        </StackPanel>
+                        <UniformGrid Columns="3">
+                            <Border Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="150">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="CPU Budget" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBudCpu" Text="-" FontSize="30" FontWeight="Bold" Foreground="#22D3EE"/>
+                                    <TextBlock x:Name="TxtBudCpuSub" Text="" FontSize="12.5" Foreground="#94A3B8" Margin="0,2,0,6"/>
+                                    <ProgressBar x:Name="BarBudCpu" Style="{StaticResource BudgetBar}" Foreground="#10B981" Height="8" Minimum="0" Maximum="100"/>
+                                    <Grid Margin="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtBudAssist" Text="ลดคอขวด CPU" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                            <TextBlock x:Name="TxtBudAssistNote" Text="ช่วยให้ลื่นขึ้นเมื่อ CPU เป็นตัวจำกัด (cpu_assist)" FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="TogCpuAssist" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="150">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="&#xEEA0;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="RAM Budget" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBudRam" Text="-" FontSize="28" FontWeight="Bold" Foreground="#22D3EE" Margin="0,10,0,0"/>
+                                    <TextBlock x:Name="TxtBudRamSub" Text="" FontSize="12.5" Foreground="#94A3B8" Margin="0,2,0,6"/>
+                                    <ProgressBar x:Name="BarBudRam" Style="{StaticResource BudgetBar}" Foreground="#22D3EE" Height="8" Minimum="0" Maximum="100"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12" MinHeight="150">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="VRAM Budget" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtBudVram" Text="-" FontSize="28" FontWeight="Bold" Foreground="#22D3EE" Margin="0,10,0,0"/>
+                                    <TextBlock x:Name="TxtBudVramSub" Text="" FontSize="12.5" Foreground="#94A3B8" Margin="0,2,0,6"/>
+                                    <ProgressBar x:Name="BarBudVram" Style="{StaticResource BudgetBar}" Foreground="#38BDF8" Height="8" Minimum="0" Maximum="100"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <TextBlock x:Name="TxtBudgetNote" Text="" FontSize="12" Foreground="#94A3B8" Margin="2,10,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Tab 3: advanced / pro mode -->
+                <ScrollViewer x:Name="PageAdv" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
+                    <StackPanel Margin="22,16,22,12">
+                        <TextBlock x:Name="TxtAdvTitle" Text="ตั้งค่าขั้นสูง (Pro Mode)" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9"/>
+                        <TextBlock x:Name="TxtAdvSub" Text="ปรับแต่งระดับผู้เชี่ยวชาญเพื่อประสิทธิภาพสูงสุด" FontSize="13" Foreground="#94A3B8" Margin="0,2,0,12"/>
+                        <UniformGrid x:Name="PerfPanel" Columns="2"/>
+                        <Grid Margin="0,6,0,12">
+                            <Button x:Name="BtnOpenAdv" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock x:Name="TxtOpenAdv" Text="ตั้งค่าเกมและภาพทั้งหมด (หน้าต่างขั้นสูงเดิม)" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
                     <!-- Language packs: menu language + subtitle language/level, loaded from the pack repository -->
-                    <Border x:Name="LangSection" Background="#141210" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+                    <Border x:Name="LangSection" Background="#111924" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -643,8 +893,8 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="TxtLangTitle" Grid.Column="0" Text="Language" FontSize="16" FontWeight="Bold" Foreground="#F5F2EE" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtLangStatus" Grid.Column="1" Text="" FontSize="13" Foreground="#A89F96" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="12,0,10,0"/>
+                                <TextBlock x:Name="TxtLangTitle" Grid.Column="0" Text="Language" FontSize="16" FontWeight="Bold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtLangStatus" Grid.Column="1" Text="" FontSize="13" Foreground="#94A3B8" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="12,0,10,0"/>
                                 <Button x:Name="BtnLangLoad" Grid.Column="2" Style="{StaticResource SmallBtn}" Content="Load language" Height="32" Padding="14,0" FontSize="13" VerticalAlignment="Center"/>
                             </Grid>
                             <Grid Margin="0,9,0,0">
@@ -656,12 +906,12 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
-                                <TextBlock x:Name="TxtMenuLang" Grid.Row="0" Grid.Column="0" Text="Menu" FontSize="13" Foreground="#A89F96" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtMenuLang" Grid.Row="0" Grid.Column="0" Text="Menu" FontSize="13" Foreground="#94A3B8" VerticalAlignment="Center"/>
                                 <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="BtnMenuTh" Style="{StaticResource OptBtn}" Content="TH" Margin="0,0,6,0"/>
                                     <Button x:Name="BtnMenuEn" Style="{StaticResource OptBtn}" Content="EN" Margin="0,0,6,0"/>
                                 </StackPanel>
-                                <TextBlock x:Name="TxtSubLang" Grid.Row="1" Grid.Column="0" Text="Subtitles" FontSize="13" Foreground="#A89F96" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                                <TextBlock x:Name="TxtSubLang" Grid.Row="1" Grid.Column="0" Text="Subtitles" FontSize="13" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,8,0,0"/>
                                 <WrapPanel x:Name="SubOptsPanel" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0" VerticalAlignment="Center"/>
                             </Grid>
                             <Grid Margin="0,8,0,0">
@@ -669,129 +919,190 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="TxtLangNote" Grid.Column="0" Text="" FontSize="12" Foreground="#736A62" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <Button x:Name="BtnLangRemove" Grid.Column="1" Style="{StaticResource LinkTextBtn}" Content="Remove packs" FontSize="12" FontWeight="SemiBold" Foreground="#A89F96" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtLangNote" Grid.Column="0" Text="" FontSize="12" Foreground="#64748B" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Button x:Name="BtnLangRemove" Grid.Column="1" Style="{StaticResource LinkTextBtn}" Content="Remove packs" FontSize="12" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center"/>
                             </Grid>
                         </StackPanel>
                     </Border>
 
-                    <!-- Readiness checklist: flat fact rows -->
                     <StackPanel x:Name="ChecklistSection" Margin="0,0,0,4">
                         <Grid Margin="4,0,4,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="TxtReadyTitle" Grid.Column="0" Text="Ready?" FontSize="20" FontWeight="Bold" Foreground="#F5F2EE" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtReadyTitle" Grid.Column="0" Text="Ready?" FontSize="20" FontWeight="Bold" Foreground="#F1F5F9" VerticalAlignment="Center"/>
                             <Button x:Name="BtnReadyPcCheck" Grid.Column="1" Style="{StaticResource LinkTextBtn}" Content="PC Check" FontSize="13.5"/>
                         </Grid>
 
                         <!-- Row 1: Game folder -->
-                        <Border BorderBrush="#2A2522" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
+                        <Border BorderBrush="#223044" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="52"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border x:Name="Badge1" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#1C1917" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="Badge1" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#151F2E" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
-                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                                         <TextBlock.RenderTransform><SkewTransform AngleX="12"/></TextBlock.RenderTransform>
                                     </TextBlock>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,10,0">
-                                    <TextBlock x:Name="LblStep1" Text="Game folder" FontSize="15.5" FontWeight="SemiBold" Foreground="#F5F2EE"/>
-                                    <TextBlock x:Name="ValStep1" Text="Not set" FontSize="13.5" Foreground="#A89F96" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="LblStep1" Text="Game folder" FontSize="15.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                    <TextBlock x:Name="ValStep1" Text="Not set" FontSize="13.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <Button x:Name="ActStep1" Grid.Column="2" Style="{StaticResource SmallBtn}" Content="Choose" Height="32" Padding="14,0" FontSize="13" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
 
                         <!-- Row 2: PC profile -->
-                        <Border BorderBrush="#2A2522" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
+                        <Border BorderBrush="#223044" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="52"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border x:Name="Badge2" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#1C1917" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="Badge2" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#151F2E" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
-                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                                         <TextBlock.RenderTransform><SkewTransform AngleX="12"/></TextBlock.RenderTransform>
                                     </TextBlock>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,10,0">
-                                    <TextBlock x:Name="LblStep2" Text="PC profile" FontSize="15.5" FontWeight="SemiBold" Foreground="#F5F2EE"/>
-                                    <TextBlock x:Name="ValStep2" Text="Auto" FontSize="13.5" Foreground="#A89F96" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="LblStep2" Text="PC profile" FontSize="15.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                    <TextBlock x:Name="ValStep2" Text="Auto" FontSize="13.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <Button x:Name="ActStep2" Grid.Column="2" Style="{StaticResource SmallBtn}" Content="PC Check" Height="32" Padding="14,0" FontSize="13" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
 
                         <!-- Row 3: Steady frame pacing -->
-                        <Border BorderBrush="#2A2522" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
+                        <Border BorderBrush="#223044" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="52"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border x:Name="Badge3" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#1C1917" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="Badge3" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#151F2E" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
-                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                                         <TextBlock.RenderTransform><SkewTransform AngleX="12"/></TextBlock.RenderTransform>
                                     </TextBlock>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,10,0">
-                                    <TextBlock x:Name="LblStep3" Text="Frame pacing" FontSize="15.5" FontWeight="SemiBold" Foreground="#F5F2EE"/>
-                                    <TextBlock x:Name="ValStep3" Text="Precise" FontSize="13.5" Foreground="#A89F96" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="LblStep3" Text="Frame pacing" FontSize="15.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                    <TextBlock x:Name="ValStep3" Text="Precise" FontSize="13.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <Button x:Name="ActStep3" Grid.Column="2" Style="{StaticResource SmallBtn}" Content="Tune" Height="32" Padding="14,0" FontSize="13" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
 
                         <!-- Row 4: Performance log -->
-                        <Border BorderBrush="#2A2522" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
+                        <Border BorderBrush="#223044" BorderThickness="0,0,0,1" Padding="0,4" MinHeight="50">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="52"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <Border x:Name="Badge4" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#1C1917" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="Badge4" Grid.Column="0" Width="38" Height="38" CornerRadius="7" Background="#151F2E" VerticalAlignment="Center" HorizontalAlignment="Left" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform><SkewTransform AngleX="-12"/></Border.RenderTransform>
-                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#4ADE80" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock Text="&#x2713;" FontSize="16" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
                                         <TextBlock.RenderTransform><SkewTransform AngleX="12"/></TextBlock.RenderTransform>
                                     </TextBlock>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,10,0">
-                                    <TextBlock x:Name="LblStep4" Text="Perf log" FontSize="15.5" FontWeight="SemiBold" Foreground="#F5F2EE"/>
-                                    <TextBlock x:Name="ValStep4" Text="Ready" FontSize="13.5" Foreground="#A89F96" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="LblStep4" Text="Perf log" FontSize="15.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                    <TextBlock x:Name="ValStep4" Text="Ready" FontSize="13.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <Button x:Name="ActStep4" Grid.Column="2" Style="{StaticResource SmallBtn}" Content="Analyze" Height="32" Padding="14,0" FontSize="13" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
 
-                        <TextBlock x:Name="TxtKeyHints" Text="" FontSize="13" Foreground="#736A62" TextWrapping="Wrap" Margin="4,8,4,0"/>
+                        <TextBlock x:Name="TxtKeyHints" Text="" FontSize="13" Foreground="#64748B" TextWrapping="Wrap" Margin="4,8,4,0"/>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Docked action bar -->
-            <Border Grid.Row="3" Background="#141210" BorderBrush="#2A2522" BorderThickness="0,1,0,0">
-                <Grid Margin="26,12,20,12">
+                <!-- Tab 4: backup / rollback -->
+                <ScrollViewer x:Name="PageSafe" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
+                    <StackPanel Margin="22,16,22,12">
+                        <TextBlock x:Name="TxtSafeTitle" Text="สำรอง / ย้อนกลับ" FontSize="24" FontWeight="Bold" Foreground="#F1F5F9" Margin="0,0,0,12"/>
+                        <Border Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                        <StackPanel>
+                                            <TextBlock x:Name="TxtSafeCardTitle" Text="ความปลอดภัยและการย้อนกลับ (Safety &amp; Rollback)" FontSize="15" FontWeight="Bold" Foreground="#F1F5F9"/>
+                                            <TextBlock x:Name="TxtSafeCardSub" Text="ป้องกันความผิดพลาดและคืนค่าได้ทุกเมื่อ" FontSize="12" Foreground="#94A3B8"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Border x:Name="CrashBadge" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#0F2A22" BorderBrush="#10B981" BorderThickness="1" CornerRadius="14" Padding="12,4">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock x:Name="TxtCrashBadge" Text="Crash Guard: พร้อม" FontSize="12.5" FontWeight="SemiBold" Foreground="#10B981" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <Grid Margin="0,14,0,0">
+                                    <StackPanel>
+                                        <TextBlock x:Name="TxtCrashGuardLbl" Text="สำรองค่า INI อัตโนมัติ" FontSize="13.5" FontWeight="SemiBold" Foreground="#F1F5F9"/>
+                                        <TextBlock x:Name="TxtCrashGuardNote" Text="สำรองการตั้งค่าทุกครั้งก่อนปรับเปลี่ยน (backups\ini)" FontSize="11.5" Foreground="#94A3B8"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="TogCrashGuard" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button x:Name="BtnRollbackNow" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock x:Name="TxtRollbackNow" Text="คืนค่าเดิมทันที (Rollback)" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="BtnBackupNow" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Margin="0,0,8,0" Content="สำรอง INI ตอนนี้"/>
+                                    <Button x:Name="BtnResetSafe" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" Content="ออกจาก Safe Mode" Visibility="Collapsed"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtSafeStatus" Text="" FontSize="12.5" Foreground="#94A3B8" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="16,12">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtBackupListTitle" Text="ไฟล์สำรอง LnwZaTH.ini ล่าสุด" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" Margin="0,0,0,8"/>
+                                <ListBox x:Name="LstBackups" Height="190" Background="#0A0F16" Foreground="#F1F5F9" BorderBrush="#223044"/>
+                                <Button x:Name="BtnRestoreSel" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" HorizontalAlignment="Left" Margin="0,10,0,0" Content="กู้คืน INI ที่เลือก"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Footer: safe mode badge + status + start game -->
+            <Border Grid.Row="3" Background="#0D141E" BorderBrush="#223044" BorderThickness="0,1,0,0">
+                <Grid Margin="18,10,18,10">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
-                        <TextBlock x:Name="TxtFootStatus" Text="Ready." FontSize="16" FontWeight="Bold" Foreground="#F5F2EE" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="TxtFootSub" Text="" FontSize="13" Foreground="#A89F96" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
-                        <TextBlock x:Name="TxtPlaySub" Text="" FontSize="12.5" Foreground="#736A62" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                    <Border x:Name="FootSafeBadge" Grid.Column="0" Background="#111924" BorderBrush="#223044" BorderThickness="1" CornerRadius="12" Padding="12,6" VerticalAlignment="Center" Cursor="Hand" ToolTip="เปิดหน้าสำรอง / ย้อนกลับ">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#22D3EE" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtFootSafe" Text="Safe Mode" FontSize="14" FontWeight="Bold" Foreground="#F1F5F9"/>
+                                <TextBlock x:Name="TxtFootSafeSub" Text="Backup &amp; Restore เปิดใช้งาน" FontSize="11.5" Foreground="#94A3B8"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,16,0">
+                        <TextBlock x:Name="TxtFootStatus" Text="Ready." FontSize="14" FontWeight="Bold" Foreground="#F1F5F9" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TxtFootSub" Text="" FontSize="12" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="TxtPlaySub" Text="" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="BtnSub" Style="{StaticResource SmallBtn}" Height="40" Padding="14,0" Margin="0,0,8,0">
                             <TextBlock x:Name="TxtSubLabel" Text="Thai subtitles" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </Button>
@@ -812,8 +1123,8 @@ function Show-WpfLauncher($cfg, $gpu) {
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="BtnPlay" Style="{StaticResource PlayBtn}">
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="&#x25B6;" FontSize="13" Margin="0,2,12,0" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TxtPlayLabel" Text="PLAY" FontSize="22" FontWeight="Bold" FontStyle="Italic" VerticalAlignment="Center"/>
+                                        <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtPlayLabel" Text="เริ่มเกม" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="BtnPlayMore" Style="{StaticResource MoreBtn}" Content="&#x25BE;" FontSize="13" FontWeight="Bold" Margin="6,0,0,0"/>
@@ -824,25 +1135,25 @@ function Show-WpfLauncher($cfg, $gpu) {
             </Border>
 
             <!-- Guided tour overlay -->
-            <Grid x:Name="TourOverlay" Grid.RowSpan="4" Visibility="Collapsed" Background="#C4080605">
+            <Grid x:Name="TourOverlay" Grid.RowSpan="4" Visibility="Collapsed" Background="#C4050A10">
                 <Canvas x:Name="TourCanvas" IsHitTestVisible="False">
-                    <Border x:Name="TourRing" BorderBrush="#F97316" BorderThickness="2" CornerRadius="9" Background="#26F97316"/>
+                    <Border x:Name="TourRing" BorderBrush="#22D3EE" BorderThickness="2" CornerRadius="9" Background="#2622D3EE"/>
                 </Canvas>
                 <Border x:Name="TourCard" Width="400" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Background="#141210" BorderBrush="#F97316" BorderThickness="1.5" CornerRadius="10" Padding="18,16">
+                        Background="#111924" BorderBrush="#22D3EE" BorderThickness="1.5" CornerRadius="10" Padding="18,16">
                     <StackPanel>
-                        <TextBlock x:Name="TourCounter" Text="1/5" FontSize="12" FontWeight="SemiBold" Foreground="#FDBA74" Margin="0,0,0,4"/>
-                        <TextBlock x:Name="TourTitle" Text="Title" FontSize="17" FontWeight="Bold" Foreground="#F5F2EE" Margin="0,0,0,6"/>
-                        <TextBlock x:Name="TourBody" Text="Body" FontSize="13.5" Foreground="#D8D1C9" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,14"/>
+                        <TextBlock x:Name="TourCounter" Text="1/5" FontSize="12" FontWeight="SemiBold" Foreground="#22D3EE" Margin="0,0,0,4"/>
+                        <TextBlock x:Name="TourTitle" Text="Title" FontSize="17" FontWeight="Bold" Foreground="#F1F5F9" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="TourBody" Text="Body" FontSize="13.5" Foreground="#CBD5E1" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,14"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="BtnTourSkip" Grid.Column="0" HorizontalAlignment="Left" Style="{StaticResource LinkTextBtn}" Foreground="#A89F96" FontSize="13" FontWeight="SemiBold" Content="Skip tour"/>
+                            <Button x:Name="BtnTourSkip" Grid.Column="0" HorizontalAlignment="Left" Style="{StaticResource LinkTextBtn}" Foreground="#94A3B8" FontSize="13" FontWeight="SemiBold" Content="Skip tour"/>
                             <Button x:Name="BtnTourBack" Grid.Column="1" Style="{StaticResource SmallBtn}" Content="Back" Height="34" Padding="16,0" Margin="0,0,8,0"/>
-                            <Button x:Name="BtnTourNext" Grid.Column="2" Style="{StaticResource SmallBtn}" Background="#F97316" Foreground="#170A02" Content="Next" Height="34" Padding="18,0"/>
+                            <Button x:Name="BtnTourNext" Grid.Column="2" Style="{StaticResource SmallBtn}" Background="#22D3EE" Foreground="#04121A" Content="Next" Height="34" Padding="18,0"/>
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -878,12 +1189,15 @@ function Show-WpfLauncher($cfg, $gpu) {
         } catch { }
     }
     $elBrandIcon = $win.FindName('BrandIcon')
+    $elFolderPath = $win.FindName('TxtFolderPath')
     $badgePath = if (Test-Path -LiteralPath $pngFile) { $pngFile } elseif (Test-Path -LiteralPath $icoFile) { $icoFile } else { $null }
     if ($badgePath) {
         try {
             $bmpBadge = New-Object System.Windows.Media.Imaging.BitmapImage
             $bmpBadge.BeginInit(); $bmpBadge.UriSource = New-Object System.Uri($badgePath); $bmpBadge.CacheOption = 'OnLoad'; $bmpBadge.EndInit()
             $elBrandIcon.Source = $bmpBadge
+            $elBrandIcon.Visibility = 'Visible'
+            $brandLetter = $win.FindName('BrandLetter'); if ($brandLetter) { $brandLetter.Visibility = 'Collapsed' }
         } catch { }
     }
 
@@ -977,19 +1291,19 @@ function Show-WpfLauncher($cfg, $gpu) {
     }
 
     # Flat palette brushes (frozen once; shared by every element update)
-    $brBlue     = New-WpfBrush '#F97316'
-    $brBlueHi   = New-WpfBrush '#FDBA74'
-    $brCtrl     = New-WpfBrush '#1C1917'
-    $brCtrlHi   = New-WpfBrush '#26221F'
-    $brFg       = New-WpfBrush '#F5F2EE'
-    $brMuted    = New-WpfBrush '#A89F96'
-    $brSubtle   = New-WpfBrush '#736A62'
-    $brLightBlu = New-WpfBrush '#FDBA74'
-    $brOk       = New-WpfBrush '#4ADE80'
+    $brBlue     = New-WpfBrush '#22D3EE'
+    $brBlueHi   = New-WpfBrush '#67E8F9'
+    $brCtrl     = New-WpfBrush '#151F2E'
+    $brCtrlHi   = New-WpfBrush '#1B2838'
+    $brFg       = New-WpfBrush '#F1F5F9'
+    $brMuted    = New-WpfBrush '#94A3B8'
+    $brSubtle   = New-WpfBrush '#64748B'
+    $brLightBlu = New-WpfBrush '#67E8F9'
+    $brOk       = New-WpfBrush '#10B981'
     $brWarn     = New-WpfBrush '#FBBF24'
     $brBad      = New-WpfBrush '#F87171'
-    $brAccentFg = New-WpfBrush '#170A02'
-    $brSlab     = New-WpfSlabBrush '#FB923C' '#F97316'
+    $brAccentFg = New-WpfBrush '#04121A'
+    $brSlab     = New-WpfSlabBrush '#22D3EE' '#22D3EE'
 
     # State glyphs inside the slanted badge tiles: ok = check, warn = !, off = dash
     $setBadge = {
@@ -1009,18 +1323,19 @@ function Show-WpfLauncher($cfg, $gpu) {
     $paintExpCard = {
         param($ent, [bool]$hover)
         $selected = ($cfg['experience'] -ne 'custom') -and ($cfg['experience'] -in @($ent.Exps))
+        $accentHex = '#22D3EE'
+        try { if ($ent.Card.LnwAccent) { $accentHex = [string]$ent.Card.LnwAccent } } catch { }
         if ($selected) {
-            $ent.Card.Background = $brSlab
-            $ent.Title.Foreground = $brAccentFg
-            if ($ent.Pill) { $ent.Pill.Background = $brAccentFg; $ent.PillText.Foreground = $brBlueHi }
+            $ent.Card.BorderBrush = New-WpfBrush $accentHex
+            $ent.Card.BorderThickness = New-Object System.Windows.Thickness(2)
+            $ent.Card.Background = New-WpfBrush '#13202E'
         } elseif ($hover) {
-            $ent.Card.Background = $brCtrlHi
-            $ent.Title.Foreground = $brFg
-            if ($ent.Pill) { $ent.Pill.Background = $brBlue; $ent.PillText.Foreground = $brAccentFg }
+            $ent.Card.BorderBrush = New-WpfBrush $accentHex
+            $ent.Card.Background = New-WpfBrush '#151F2E'
         } else {
-            $ent.Card.Background = $brCtrl
-            $ent.Title.Foreground = $brFg
-            if ($ent.Pill) { $ent.Pill.Background = $brBlue; $ent.PillText.Foreground = $brAccentFg }
+            $ent.Card.BorderBrush = New-WpfBrush '#223044'
+            $ent.Card.BorderThickness = New-Object System.Windows.Thickness(1.5)
+            $ent.Card.Background = New-WpfBrush '#111924'
         }
     }
 
@@ -1036,6 +1351,10 @@ function Show-WpfLauncher($cfg, $gpu) {
         $idx = [int]$script:tourStep
         if ($idx -lt 0 -or $idx -ge $tourSteps.Count) { $elTourOv.Visibility = 'Collapsed'; return }
         $stepInfo = $tourSteps[$idx]
+        if ($script:LnwDashShowPage) {
+            if ($stepInfo.Target -eq $elChkSec) { & $script:LnwDashShowPage 'adv' }
+            elseif ($stepInfo.Target -eq $elExpSec -or $stepInfo.Target -eq $elHeroCard) { & $script:LnwDashShowPage 'home' }
+        }
         $elTourOv.Visibility = 'Visible'
         $elTourCnt.Text = '{0}/{1}' -f ($idx + 1), $tourSteps.Count
         $elTourTitle.Text = T $stepInfo.Title
@@ -1074,9 +1393,16 @@ function Show-WpfLauncher($cfg, $gpu) {
         $elBtnGear.ToolTip  = T 'ui.tip_adv'
         $elBtnMin.ToolTip   = T 'ui.tip_min'
         $elBtnClose.ToolTip = T 'ui.tip_close'
-        $elBtnNavPlay.Content = ([string](T 'ui.nav_play')).ToUpperInvariant()
-        $elBtnNavAdv.Content  = ([string](T 'ui.nav_adv')).ToUpperInvariant()
-        $elBtnNavPc.Content   = ([string](T 'ui.nav_pc')).ToUpperInvariant()
+        # Sidebar labels (the buttons hold icon + label panels, so only the label text changes).
+        $navThai = ((Get-LnwLanguage) -eq 'th')
+        $navHome = $win.FindName('TxtNavHome'); if ($navHome) { $navHome.Text = if ($navThai) { 'หน้าหลัก' } else { 'Home' } }
+        $navBud = $win.FindName('TxtNavBudget'); if ($navBud) { $navBud.Text = if ($navThai) { 'งบเครื่อง' } else { 'Budget' } }
+        $navAdv = $win.FindName('TxtNavAdv'); if ($navAdv) { $navAdv.Text = if ($navThai) { 'ตั้งค่าขั้นสูง' } else { 'Advanced' } }
+        $navSafe = $win.FindName('TxtNavSafe'); if ($navSafe) { $navSafe.Text = if ($navThai) { 'สำรอง / ย้อนกลับ' } else { 'Backup / Rollback' } }
+        $navPc = $win.FindName('TxtNavPc'); if ($navPc) { $navPc.Text = if ($navThai) { 'ตรวจเครื่อง' } else { 'PC check' } }
+        $navFolder = $win.FindName('TxtFolderLabel'); if ($navFolder) { $navFolder.Text = if ($navThai) { 'โฟลเดอร์เกม' } else { 'Game folder' } }
+        $readyPill = $win.FindName('TxtReadyPill')
+        if ($readyPill) { $readyPill.Text = if ($navThai) { 'พร้อมใช้งาน' } else { 'Ready' } }
         $elBtnNavAdv.ToolTip  = T 'ui.tip_adv'
         $elBtnNavPc.ToolTip   = T 'ui.tip_pc'
         $elBtnPlayMore.ToolTip = T 'ui.tip_more'
@@ -1089,16 +1415,22 @@ function Show-WpfLauncher($cfg, $gpu) {
         $elTxtKeyHints.Text = T 'hint.keys'
 
         # Hero hardware line
-        $gpuLabel = if ($gpu.VramGB -gt 0) { '{0} ({1} GB)' -f $gpu.Name, $gpu.VramGB } else { $gpu.Name }
+        # Header pill: "RTX 4070 12 GB • i5-9400F (6 คอร์) • RAM 32 GB" (memory always in GB).
+        $shortGpu = ([string]$gpu.Name) -replace '^(NVIDIA|AMD)\s+', '' -replace '^GeForce\s+', '' -replace '^Radeon\s+', ''
+        $gpuLabel = if ($gpu.VramGB -gt 0) { '{0} {1} GB' -f $shortGpu, $gpu.VramGB } else { $shortGpu }
         $elTxtGpu.Text = $gpuLabel
-        $specParts = @('{0} ({1}C/{2}T)' -f $Cpu.Name, $Cpu.Cores, $Cpu.Threads; 'RAM {0} GB' -f $Cpu.RamGB)
-        if ($gpu.Monitor) { $specParts += [string]$gpu.Monitor }
-        $elTxtSpec.Text = ($specParts -join "  $dot  ")
+        $coreWord = if ((Get-LnwLanguage) -eq 'th') { 'คอร์' } else { 'cores' }
+        $shortCpu = ([string]$Cpu.Name) -replace '^\d+(st|nd|rd|th) Gen\s+', '' -replace '^(Intel(\(R\))?|AMD)\s+', '' -replace '\(R\)|\(TM\)', '' -replace '\s+CPU\b', '' -replace '\s*@.*$', '' -replace '\s+', ' '
+        $shortCpu = ($shortCpu -replace '^Core\s+', '').Trim()
+        $specParts = @($gpuLabel; ('{0} ({1} {2})' -f $shortCpu, $Cpu.Cores, $coreWord); ('RAM {0} GB' -f $Cpu.RamGB))
+        $elTxtGpu.Text = $specParts[0]
+        $elTxtSpec.Text = ($specParts[1..2] -join '  •  ')
 
         # Folder state
         $gd = [string]$cfg['game_dir']
         $okGame = Test-GameDir $gd
-        $elBtnChDir.Content = if ($gd) { T 'main.change_folder' } else { T 'main.pick_folder' }
+        $elBtnChDir.ToolTip = if ($gd) { (T 'main.change_folder') + ': ' + $gd } else { T 'main.pick_folder' }
+        if ($elFolderPath) { $elFolderPath.Text = if ($gd) { $gd } else { T 'ui.step1_unset' } }
 
         # Checklist headers & rows
         $elTxtReady.Text = T 'ui.ready_title'
@@ -1193,20 +1525,23 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $grp = $script:expGroups[$idx]
                 $isRec = ($script:recommended -in $grp.Exps)
 
+                $expKind = [string]$grp.Exp
+                $accentHex = switch ($expKind) { 'smooth' { '#F59E0B' } 'quality' { '#A855F7' } default { '#22D3EE' } }
+                $accentBrush = New-WpfBrush $accentHex
                 $slab = New-Object System.Windows.Controls.Border
-                $slab.CornerRadius = New-Object System.Windows.CornerRadius(7)
-                $slab.Background = $brCtrl
-                $slab.MinHeight = 52
+                $slab.CornerRadius = New-Object System.Windows.CornerRadius(14)
+                $slab.Background = New-WpfBrush '#111924'
+                $slab.BorderBrush = New-WpfBrush '#223044'
+                $slab.BorderThickness = New-Object System.Windows.Thickness(1.5)
+                $slab.MinHeight = 168
                 $slab.Cursor = if ($nGrp -eq 1) { [System.Windows.Input.Cursors]::Arrow } else { [System.Windows.Input.Cursors]::Hand }
                 $slab.Tag = $grp.Exp
-                $slab.Margin = New-Object System.Windows.Thickness(6, 0, 10, 0)
-                $slab.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
-                $slab.RenderTransform = New-Object System.Windows.Media.SkewTransform(-12, 0)
+                $slab.Margin = New-Object System.Windows.Thickness(0, 0, 12, 0)
 
                 $inner = New-Object System.Windows.Controls.Border
-                $inner.Padding = New-Object System.Windows.Thickness(22, 8, 22, 8)
-                $inner.RenderTransformOrigin = New-Object System.Windows.Point(0.5, 0.5)
-                $inner.RenderTransform = New-Object System.Windows.Media.SkewTransform(12, 0)
+                $inner.Padding = New-Object System.Windows.Thickness(18, 16, 18, 14)
+
+                $col = New-Object System.Windows.Controls.StackPanel
 
                 $rowG = New-Object System.Windows.Controls.Grid
                 $c0 = New-Object System.Windows.Controls.ColumnDefinition
@@ -1216,10 +1551,17 @@ function Show-WpfLauncher($cfg, $gpu) {
                 [void]$rowG.ColumnDefinitions.Add($c0)
                 [void]$rowG.ColumnDefinitions.Add($c1)
 
+                $titleText = switch ($expKind) {
+                    'smooth' { if ((Get-LnwLanguage) -eq 'th') { 'ประหยัดสุด' } else { 'Most efficient' } }
+                    'quality' { if ((Get-LnwLanguage) -eq 'th') { 'สวยสุด' } else { 'Best looking' } }
+                    'balanced' { if ((Get-LnwLanguage) -eq 'th') { 'สมดุล' } else { 'Balanced' } }
+                    default { T $grp.Title }
+                }
+                if ($nGrp -eq 1) { $titleText = T $grp.Title }
                 $tTitle = New-Object System.Windows.Controls.TextBlock
-                $tTitle.Text = T $grp.Title
-                $tTitle.FontSize = 19; $tTitle.FontWeight = 'Bold'; $tTitle.FontStyle = 'Italic'
-                $tTitle.Foreground = $brFg
+                $tTitle.Text = $titleText
+                $tTitle.FontSize = 24; $tTitle.FontWeight = 'Bold'
+                $tTitle.Foreground = $accentBrush
                 $tTitle.VerticalAlignment = 'Center'
                 $tTitle.TextTrimming = 'CharacterEllipsis'
                 [System.Windows.Controls.Grid]::SetColumn($tTitle, 0)
@@ -1228,20 +1570,55 @@ function Show-WpfLauncher($cfg, $gpu) {
                 $recPill = $null; $recTxt = $null
                 if ($isRec) {
                     $recPill = New-Object System.Windows.Controls.Border
-                    $recPill.Background = $brBlue
-                    $recPill.CornerRadius = New-Object System.Windows.CornerRadius(999)
-                    $recPill.Padding = New-Object System.Windows.Thickness(8, 1, 8, 2)
+                    $recPill.Background = New-WpfBrush '#0E3A45'
+                    $recPill.CornerRadius = New-Object System.Windows.CornerRadius(12)
+                    $recPill.Padding = New-Object System.Windows.Thickness(10, 3, 10, 3)
                     $recPill.VerticalAlignment = 'Center'
                     $recPill.Margin = New-Object System.Windows.Thickness(8, 0, 0, 0)
                     $recTxt = New-Object System.Windows.Controls.TextBlock
-                    $recTxt.Text = T 'ui.exp_rec_badge'
-                    $recTxt.FontSize = 10.5; $recTxt.FontWeight = 'Bold'; $recTxt.Foreground = $brAccentFg
+                    $recTxt.Text = ([string][char]0x2605) + ' ' + (T 'ui.exp_rec_badge')
+                    $recTxt.FontSize = 11.5; $recTxt.FontWeight = 'Bold'; $recTxt.Foreground = New-WpfBrush '#67E8F9'
                     $recPill.Child = $recTxt
                     [System.Windows.Controls.Grid]::SetColumn($recPill, 1)
                     [void]$rowG.Children.Add($recPill)
                 }
-                $inner.Child = $rowG
+                [void]$col.Children.Add($rowG)
+
+                $descText = switch ($expKind) {
+                    'smooth' { if ((Get-LnwLanguage) -eq 'th') { 'เหมาะสำหรับสเปกต่ำ เล่นลื่น ไม่แลค' } else { 'For lower-spec PCs: smooth play, fewer hitches' } }
+                    'quality' { if ((Get-LnwLanguage) -eq 'th') { 'โหมดภาพสวยเต็มประสิทธิภาพ ทุกรายละเอียด' } else { 'Full picture detail' } }
+                    'balanced' { if ((Get-LnwLanguage) -eq 'th') { 'สมดุลระหว่างภาพและความลื่นไหล' } else { 'Balance of picture and smoothness' } }
+                    default { if ($grp.Desc) { T $grp.Desc } else { '' } }
+                }
+                if ($grp.Desc -and $nGrp -eq 1) { $descText = T $grp.Desc }
+                $tDesc = New-Object System.Windows.Controls.TextBlock
+                $tDesc.Text = $descText
+                $tDesc.FontSize = 13; $tDesc.Foreground = New-WpfBrush '#CBD5E1'
+                $tDesc.TextWrapping = 'Wrap'; $tDesc.Margin = New-Object System.Windows.Thickness(0, 10, 0, 0)
+                [void]$col.Children.Add($tDesc)
+
+                $pillText = ''
+                if ($sumObj -and $sumObj.TotalFps) {
+                    $pillText = if ($expKind -eq 'quality' -and [string]$cfg['fps_mode'] -eq 'native') { 'Native' } else { '{0} FPS' -f $sumObj.TotalFps }
+                }
+                if ($sumObj -and $expKind -eq 'smooth' -and $sumObj.TotalFps -and [int]$sumObj.TotalFps -le 45) { $pillText = '30-45 FPS' }
+                $fpsPill = New-Object System.Windows.Controls.Border
+                $fpsPill.BorderBrush = $accentBrush
+                $fpsPill.BorderThickness = New-Object System.Windows.Thickness(1)
+                $fpsPill.CornerRadius = New-Object System.Windows.CornerRadius(14)
+                $fpsPill.Padding = New-Object System.Windows.Thickness(12, 4, 12, 4)
+                $fpsPill.HorizontalAlignment = 'Left'
+                $fpsPill.Margin = New-Object System.Windows.Thickness(0, 18, 0, 0)
+                $fpsTxt = New-Object System.Windows.Controls.TextBlock
+                $fpsTxt.Text = $pillText
+                $fpsTxt.FontSize = 13; $fpsTxt.FontWeight = 'SemiBold'; $fpsTxt.Foreground = $accentBrush
+                $fpsPill.Child = $fpsTxt
+                if (-not $pillText) { $fpsPill.Visibility = 'Collapsed' }
+                [void]$col.Children.Add($fpsPill)
+
+                $inner.Child = $col
                 $slab.Child = $inner
+                $slab | Add-Member -NotePropertyName LnwAccent -NotePropertyValue $accentHex -Force
                 $script:expCards[$grp.Exp] = @{ Card = $slab; Title = $tTitle; Pill = $recPill; PillText = $recTxt; Exps = @($grp.Exps) }
                 if ($nGrp -gt 1) {
                     $slab.Add_MouseEnter({ param($sender, $ev)
@@ -1549,7 +1926,7 @@ function Show-WpfLauncher($cfg, $gpu) {
     })
     $elBtnTour.Add_Click({ $script:tourStep = 0; & $updateTour })
     $elBtnGear.Add_Click({ & $openAdvAct })
-    $elBtnNavAdv.Add_Click({ & $openAdvAct })
+    # Sidebar Advanced opens the Pro Mode tab (Initialize-LnwDash). The old Advanced window stays on BtnAdv / BtnGear / BtnOpenAdv.
     $elBtnNavPc.Add_Click({ & $openPcCheckAct })
     $elBtnAdv.Add_Click({ & $openAdvAct })
     $elBtnSub.Add_Click({
@@ -1643,6 +2020,7 @@ function Show-WpfLauncher($cfg, $gpu) {
     })
 
     & $refreshMain
+    if (Get-Command Initialize-LnwDash -ErrorAction SilentlyContinue) { try { Initialize-LnwDash $win $cfg $gpu $refreshMain } catch { } }
     [void]$win.ShowDialog()
     Save-Ini $cfg
     return $script:launch

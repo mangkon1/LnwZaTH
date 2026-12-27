@@ -1,0 +1,76 @@
+<#
+  UI integrity tests: XAML well-formed, names, FindName targets, CornerRadius placement,
+  dashboard wiring, and budget text units. Runs on pwsh / Windows PowerShell.
+    pwsh -NoProfile -File tests\Test-LnwZaTH-Ui.ps1
+#>
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent $PSScriptRoot
+$script:pass = 0; $script:fail = 0
+function Assert-True([bool]$cond, [string]$name) {
+    if ($cond) { $script:pass++; Write-Host "PASS $name" } else { $script:fail++; Write-Host "FAIL $name" -ForegroundColor Red }
+}
+foreach ($file in @('LnwZaTH-Ui.ps1', 'LnwZaTH-Ui-Dash.ps1', 'LnwZaTH.ps1')) {
+    $errs = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $file), [ref]$null, [ref]$errs)
+    Assert-True ($errs.Count -eq 0) ("parse " + $file)
+}
+$ui = [IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH-Ui.ps1'))
+$m = [regex]::Match($ui, '(?s)\$xaml = @"\r?\n(.*?)\r?\n"@')
+Assert-True $m.Success 'XAML here-string found'
+$xamlText = $m.Groups[1].Value
+$xmlOk = $true
+try { $doc = [xml]$xamlText } catch { $xmlOk = $false; Write-Host $_.Exception.Message }
+Assert-True $xmlOk 'XAML is well-formed XML'
+if ($xmlOk) {
+    Assert-True ($doc.DocumentElement.NamespaceURI -eq 'http://schemas.microsoft.com/winfx/2006/xaml/presentation') 'WPF presentation namespace'
+    Assert-True ($doc.DocumentElement.GetAttribute('xmlns:x') -eq 'http://schemas.microsoft.com/winfx/2006/xaml') 'x namespace'
+    Assert-True (-not $doc.DocumentElement.HasAttribute('Class')) 'no x:Class'
+}
+$outside = [regex]::Replace($xamlText, '(?s)<ControlTemplate.*?</ControlTemplate>', '')
+$names = @([regex]::Matches($outside, 'x:Name="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+$dups = @($names | Group-Object | Where-Object { $_.Count -gt 1 })
+Assert-True ($dups.Count -eq 0) ('no duplicate x:Name outside templates ' + (($dups | ForEach-Object { $_.Name }) -join ','))
+$allNames = @{}
+foreach ($n in [regex]::Matches($xamlText, 'x:Name="([^"]+)"')) { $allNames[$n.Groups[1].Value] = 1 }
+$dash = [IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH-Ui-Dash.ps1'))
+$calls = @()
+foreach ($srcText in @($ui, $dash)) {
+    $calls += @([regex]::Matches($srcText, 'FindName\(\s*[''"]([^''"]+)[''"]') | ForEach-Object { $_.Groups[1].Value })
+}
+$missing = @($calls | Sort-Object -Unique | Where-Object { -not $allNames.ContainsKey($_) })
+Assert-True ($missing.Count -eq 0) ('every FindName target exists ' + ($missing -join ','))
+$badRadius = @([regex]::Matches($xamlText, '<(Button|TextBox|Grid|ComboBox|CheckBox|ListBox|StackPanel|DockPanel|ScrollViewer)\b[^>]*\bCornerRadius\s*='))
+Assert-True ($badRadius.Count -eq 0) 'no CornerRadius on controls that do not support it'
+foreach ($need in @('PageHome', 'PageBudget', 'PageAdv', 'PageSafe', 'BtnNavBudget', 'BtnNavSafe', 'BtnPlay', 'BtnRollbackNow', 'BtnRestoreSel', 'LstBackups', 'TogCrashGuard', 'TogCpuAssist', 'PerfPanel', 'BarHomeCpu', 'BarHomeRam', 'BarHomeVram', 'LangSection', 'ChecklistSection', 'BtnLangLoad', 'BtnChangeFolder', 'BrandIcon')) {
+    Assert-True ($allNames.ContainsKey($need)) ("element " + $need)
+}
+Assert-True ($ui -match 'Initialize-LnwDash') 'dashboard is initialised from Show-WpfLauncher'
+Assert-True (([IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH.ps1'))) -match 'LnwZaTH-Ui-Dash\.ps1') 'dashboard file is loaded'
+
+# Every [perf] control writes a real key.
+. (Join-Path $repo 'LnwZaTH-Safety.ps1')
+. (Join-Path $repo 'LnwZaTH-Perf.ps1')
+$bound = @([regex]::Matches($dash, "'(affinity_mode|cpu_priority|dgpu_preference|power_plan_mode|frame_pacing_owner|game_dvr|sha_cache_enabled|perf_ab|power_throttling|launch_log|perf_profile|fps_cap)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+foreach ($key in @('affinity_mode', 'dgpu_preference', 'power_plan_mode', 'frame_pacing_owner', 'game_dvr', 'sha_cache_enabled', 'perf_ab', 'fps_cap')) {
+    Assert-True ($key -in $bound) ("Pro Mode binds " + $key)
+    Assert-True ($script:LnwPerfDefaults.Contains($key) -or $key -eq 'cpu_priority') ("key exists " + $key)
+}
+Assert-True ($dash -match 'Invoke-LnwZaTHPerfRollback') 'rollback button uses Invoke-LnwZaTHPerfRollback'
+Assert-True ($dash -match 'Restore-LnwIni') 'restore selected ini is wired'
+Assert-True ($dash -match 'Reset-LnwCrashGuard') 'reset safe mode is wired'
+Assert-True ($dash -match '\$timer\.Stop\(\)') 'budget timer stops'
+
+# Units
+. (Join-Path $repo 'LnwZaTH-Ui-Dash.ps1')
+$snap = @{ CpuPct = 58; RamUsedGB = 11.4; RamTotalGB = 32; VramUsedGB = 6.8; VramTotalGB = 12; CpuGHz = 2.9; Cores = 6 }
+$txt = Get-LnwBudgetTexts $snap $true
+Assert-True ($txt.Ram -eq '11.4 / 32.0 GB') ('RAM in GB: ' + $txt.Ram)
+Assert-True ($txt.Vram -eq '6.8 / 12.0 GB') ('VRAM in GB: ' + $txt.Vram)
+Assert-True ($txt.Cpu -like '58%*6 *' -and $txt.Cpu -like '*2.9 GHz*') ('CPU % with cores and GHz: ' + $txt.Cpu)
+Assert-True ($txt.Ram -notmatch 'MB' -and $txt.Vram -notmatch 'MB') 'no MB in memory readouts'
+$snap2 = @{ CpuPct = $null; RamUsedGB = $null; RamTotalGB = 16; VramUsedGB = $null; VramTotalGB = $null; CpuGHz = $null; Cores = 4 }
+$txt2 = Get-LnwBudgetTexts $snap2 $false
+Assert-True ($txt2.Cpu -eq '-' -and $txt2.Ram -eq '16.0 GB' -and $txt2.Vram -eq '-') 'missing counters show - or total only'
+
+Write-Host ("RESULT pass={0} fail={1}" -f $script:pass, $script:fail)
+if ($script:fail -gt 0) { exit 1 }

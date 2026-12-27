@@ -63,6 +63,8 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'LnwZaTH-Perf-Apply.ps1')
 . (Join-Path $Root 'LnwZaTH-Benchmark.ps1')
 . (Join-Path $Root 'LnwZaTH-Ui.ps1')
+# Dashboard shell (mockup redesign): sidebar tabs, hardware budget, Pro Mode [perf] controls, backup / rollback page.
+. (Join-Path $Root 'LnwZaTH-Ui-Dash.ps1')
 $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
 # Performance modes. A setting cannot move the CPU's draw preparation to the GPU, so:

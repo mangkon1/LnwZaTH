@@ -29,7 +29,15 @@ param(
     [string]$PerfMode,
     [switch]$DryRun,
     [ValidateSet('th', 'en')]
-    [string]$Language
+    [string]$Language,
+    # P0/P1 performance commands (see docs/PERF_RESULTS.md).
+    [string[]]$PerfSet,
+    [switch]$PerfStatus,
+    [switch]$PerfBackup,
+    [switch]$PerfRollback,
+    [string]$PerfRestoreIni,
+    [switch]$PerfResetSafeMode,
+    [switch]$PerfBaseline
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +57,11 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $Root 'LnwZaTH-Runtimes.ps1')
 # GPU vendor detection, low-end guard, PC check, NVIDIA shader heap, crash advice.
 . (Join-Path $Root 'LnwZaTH-System.ps1')
+# Optimization plan P0/P1: safety (backup, rollback, crash guard), [perf] settings, apply, benchmark.
+. (Join-Path $Root 'LnwZaTH-Safety.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf.ps1')
+. (Join-Path $Root 'LnwZaTH-Perf-Apply.ps1')
+. (Join-Path $Root 'LnwZaTH-Benchmark.ps1')
 . (Join-Path $Root 'LnwZaTH-Ui.ps1')
 $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 # Options of settings.ini the launcher's own controls choose.
@@ -134,6 +147,15 @@ $IniKeys = [ordered]@{
     # sub_lang: original | th-l1 (Thai, L1 only);
     # lang_pack_source: empty = pinned HTTPS repository, or a local folder holding packs\index.json.
     menu_lang = 'auto'; sub_lang = 'original'; lang_pack_source = ''
+    # P0/P1 [perf] keys (LnwZaTH-Perf.ps1). Safe defaults keep the behaviour from before P1.
+    perf_profile = 'auto'; perf_ab = 'on'; affinity_mode = 'off'; power_throttling = 'unchanged'
+    dgpu_preference = 'unchanged'; swap_effect_upgrade = 'off'; resizable_bar_check = 'on'; nvidia_profile = 'checklist'
+    power_plan_mode = 'unchanged'; game_dvr = 'unchanged'; hags_preference = 'unchanged'; sha_cache_enabled = 'on'
+    launch_log = 'normal'; frame_pacing_owner = 'auto'; fps_cap = '0'; crash_guard = 'on'; perf_safe_mode = 'auto'
+    last_safe_hash = ''; last_benchmark_id = ''
+    budget_model_version = '1'; timer_resolution = 'off'; io_priority = 'normal'; resolution_scale = 'auto'; upscaler = 'auto'
+    texture_tier = 'auto'; shadow_tier = 'auto'; ray_tracing = 'auto'; crowd_density = 'auto'; streaming_budget_mb = 'auto'
+    shader_warm = 'auto'; pause_fps_cap = '0'
 }
 $CoreModes = @('auto', 'fast', 'free', 'pe', 'ccd', 'title')
 $PlayWorkerChoices = @('auto', 'off', '2', '3', '4', '6')
@@ -192,7 +214,15 @@ function Save-Ini($cfg) {
     $lines = @('; LnwZaTH launcher settings for this PC (written by LnwZaTH.ps1).',
         '; See LnwZaTH.default.ini for what each key means.')
     foreach ($k in $cfg.Keys) { $lines += ('{0}={1}' -f $k, $cfg[$k]) }
-    [IO.File]::WriteAllText($IniPath, (($lines -join "`r`n") + "`r`n"), $Utf8)
+    $text = (($lines -join "`r`n") + "`r`n")
+    # P0: back up the previous ini (timestamp + SHA-256) and write atomically.
+    if ((Get-Command Backup-LnwIni -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $IniPath)) {
+        $prev = ''
+        try { $prev = [IO.File]::ReadAllText($IniPath, $Utf8) } catch { }
+        if ($prev -ne $text) { [void](Backup-LnwIni $IniPath 20 'save') }
+    }
+    if (Get-Command Write-LnwAtomicText -ErrorAction SilentlyContinue) { Write-LnwAtomicText $IniPath $text $false }
+    else { [IO.File]::WriteAllText($IniPath, $text, $Utf8) }
 }
 
 # ================================================================ FPS plan
@@ -936,6 +966,29 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Update-CacheStamp $cacheDir $exe $gpu.Driver ($cfg['clear_cache_on_change'] -eq '1') $forceClear
     if ($cfg['set_gpu_preference'] -eq '1') { Set-HighPerformanceGpu $exe }
 
+    # ---- P0/P1: crash guard, [perf] settings, system changes (each recorded for rollback)
+    $perfLaunchStart = Get-Date
+    $perfResolved = Resolve-LnwPerfConfig $cfg $script:LnwPerfAbSet
+    foreach ($pw in $perfResolved.Warnings) { Write-Host ('  [perf] ' + $pw) -ForegroundColor Yellow }
+    $perfEff = $perfResolved.Perf
+    $guardOn = ([string]$perfEff['crash_guard'] -eq 'on')
+    if ([string]$perfEff['perf_safe_mode'] -eq 'off' -and (Read-LnwCrashGuard)['safe_mode']) { [void](Reset-LnwCrashGuard) }
+    $guardRun = if ($DryRun) { @{ SafeMode = $false; Entered = $false } } else { Start-LnwCrashGuardLaunch $guardOn }
+    $perfSafe = [bool]$guardRun.SafeMode
+    if ($perfSafe) {
+        $perfEff = Get-LnwPerfSafeConfig $perfEff
+        Write-Host '  [perf] safe mode: the last launches crashed, so the P1 tweaks are off for this launch (-PerfResetSafeMode leaves safe mode)' -ForegroundColor Yellow
+    }
+    if ($guardRun.Entered) { Write-Host '  [perf] crash guard: safe mode starts now' -ForegroundColor Yellow }
+    $script:LnwShaDiskEnabled = ([string]$perfEff['sha_cache_enabled'] -eq 'on')
+    $perfQuiet = ([string]$perfEff['launch_log'] -eq 'quiet')
+    $perfPacing = Get-LnwFramePacingOwner $perfEff $cfg $gpu
+    $perfBefore = Invoke-LnwPerfBeforeLaunch $perfEff $exe ([bool]$DryRun)
+    if (-not $perfQuiet) {
+        Write-Host ('  [perf] profile={0} ab={1} pacing owner={2}{3}' -f $perfEff['perf_profile'], $perfEff['perf_ab'], $perfPacing.Owner, $(if ($perfSafe) { ' (safe mode)' } else { '' })) -ForegroundColor DarkGray
+        foreach ($pn in $perfPacing.Notes) { Write-Host ('  [perf] ' + $pn) -ForegroundColor Yellow }
+    }
+
     Get-ChildItem Env: | Where-Object { $_.Name -like 'LARP_*' -or $_.Name -like 'LNWZATH_*' } | ForEach-Object { Remove-Item -LiteralPath ("Env:" + $_.Name) }
     $bin = Split-Path -Parent $exe
     # Anti-Lag 2 is AMD-only (NVIDIA cards use Reflex, which the engine keeps on by default).
@@ -1066,6 +1119,12 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Write-Host (T 'note.keep_graphics' $Cpu.RamGB) -ForegroundColor Yellow
         $envs.Remove('LARP_KEEP_GRAPHICS_PIPELINES')
     }
+    # P1 frame pacing: when the launcher owns pacing and fps_cap > 0, the engine cap
+    # (LARP_FRAME_RATE) is set for this launch only. Nothing is written to settings.ini.
+    if ($perfPacing.ApplyLauncherCap) {
+        $envs['LARP_FRAME_RATE'] = [string]$perfPacing.Cap
+        Write-Host ('  [perf] launcher frame cap {0} FPS for this launch (LARP_FRAME_RATE)' -f $perfPacing.Cap) -ForegroundColor Cyan
+    }
     foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Set-Item -LiteralPath ("Env:" + $k) -Value ([string]$envs[$k]) } }
 
     $runArgs = @('run', (Join-Path $gameDir $GameExeName), '--console', $preset.Profile, '--execute')
@@ -1120,7 +1179,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host (T 'row.game' $gameDir)
     Write-Host (T 'row.cpu' $Cpu.Name $Cpu.Cores $Cpu.Threads $Cpu.RamGB $priority $(if ($workers) { $workers } else { T 'cpu.engine_defaults' }))
     if (Get-CpuClassText $Cpu) { Write-Host (T 'row.cpu_class' (Get-CpuClassText $Cpu) $(if ($envs['LARP_CORES']) { $envs['LARP_CORES'] } else { T 'cpu.engine_defaults' }) $(if ($envs['LARP_PLAY_WORKERS']) { T 'row.play_workers' $envs['LARP_PLAY_WORKERS'] } else { '' })) }
-    foreach ($n in $tune.Notes) { Write-Host (T 'row.cpu_note' $n) -ForegroundColor DarkGray }
+    if (-not $perfQuiet) { foreach ($n in $tune.Notes) { Write-Host (T 'row.cpu_note' $n) -ForegroundColor DarkGray } }
     Write-Host (T 'row.mode' $pm.Reason)
     Write-Host (T 'row.cpu_assist' $(if ($assist.Active) { T 'assist.on' } else { T 'assist.off' }) $(if ($assist.Auto) { T 'assist.auto' } else { T 'assist.manual' }) $(if ($assist.Why.Count) { ($assist.Why | ForEach-Object { T ('assist.why_' + $_) }) -join ', ' } else { '-' }))
     if ($assist.Active) { Write-Host (T 'assist.explain') -ForegroundColor DarkGray }
@@ -1189,6 +1248,35 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
             }).AddArgument([IO.Path]::GetFileNameWithoutExtension($exe)).AddArgument($prioName).AddArgument($started.AddSeconds(-2))
         [void]$prio.BeginInvoke()
     }
+    # P1: process placement (affinity, power throttling) once the engine process is up.
+    $perfWatch = $null
+    $perfMask = [uint64]0
+    if (-not $DryRun -and ([string]$perfEff['affinity_mode'] -ne 'off' -or [string]$perfEff['power_throttling'] -eq 'off')) {
+        $perfMask = Get-LnwAffinityMask ([string]$perfEff['affinity_mode']) $Cpu
+        $perfNoThrottle = ([string]$perfEff['power_throttling'] -eq 'off')
+        $perfWatch = [powershell]::Create()
+        [void]$perfWatch.AddScript({
+                param($name, $after, $mask, $noThrottle, $perfRoot)
+                . (Join-Path $perfRoot 'LnwZaTH-Safety.ps1')
+                . (Join-Path $perfRoot 'LnwZaTH-Perf-Apply.ps1')
+                $script:LnwPerfRoot = $perfRoot
+                $until = (Get-Date).AddSeconds(120)
+                while ((Get-Date) -lt $until) {
+                    $found = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { try { $_.StartTime -ge $after } catch { $false } })
+                    if ($found.Count) {
+                        foreach ($one in $found) {
+                            if ([uint64]$mask -ne 0) { try { $one.ProcessorAffinity = [IntPtr][int64][uint64]$mask } catch { } }
+                            if ($noThrottle) { try { Initialize-LnwPerfNative; [void][LnwPerfNative]::DisablePowerThrottling($one.Handle) } catch { } }
+                        }
+                        Write-LnwPerfAudit 'process' 'watch' ('mask=0x{0:X} no_throttle={1} count={2}' -f [uint64]$mask, $noThrottle, $found.Count)
+                        break
+                    }
+                    Start-Sleep -Milliseconds 300
+                }
+            }).AddArgument([IO.Path]::GetFileNameWithoutExtension($exe)).AddArgument($started.AddSeconds(-2)).AddArgument($perfMask).AddArgument($perfNoThrottle).AddArgument($Root)
+        [void]$perfWatch.BeginInvoke()
+    }
+    $perfProcStart = Get-Date
     $marker = Join-Path $cacheDir '.lnwzath-running'
     [IO.File]::WriteAllText($marker, (Get-Date).ToString('s'), $Utf8)
     $hasConsole = $false
@@ -1233,7 +1321,18 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         Pop-Location; if ($prio) { try { $prio.Stop(); $prio.Dispose() } catch { } }
         # The launcher saw the game end (whatever its exit code): not an unclean exit.
         Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+        if ($perfWatch) { try { $perfWatch.Stop(); $perfWatch.Dispose() } catch { } }
     }
+    # P0/P1: put back changes that last only while the game runs, update the crash guard,
+    # save the SHA-256 cache and write the launch timing row.
+    try {
+        $perfEnd = Get-Date
+        [void](Restore-LnwPerfChanges -OnlyGameExit -why 'game-exit')
+        $perfRunSec = ($perfEnd - $perfProcStart).TotalSeconds
+        [void](Complete-LnwCrashGuardLaunch $guardOn ($rc -ne 0) $perfRunSec)
+        [void](Save-LnwShaCache)
+        Write-LnwLaunchTiming @{ time = $perfLaunchStart.ToString('s'); label = $(if ($perfSafe) { 'safe' } elseif ($perfEff['perf_ab'] -eq 'off') { 'A' } else { 'B' }); perf_ab = $perfEff['perf_ab']; perf_profile = $perfEff['perf_profile']; safe_mode = $perfSafe; launch_to_process_ms = [int]($perfProcStart - $perfLaunchStart).TotalMilliseconds; process_run_s = [int]$perfRunSec; exit_code = $rc; sha_cache_hits = $script:LnwShaStats.hit; sha_cache_misses = $script:LnwShaStats.miss }
+    } catch { Write-LnwPerfAudit 'launch' 'after-game-failed' $_.Exception.Message }
     if ($launchFile) {
         $launch['ended'] = (Get-Date).ToString('s'); $launch['exit_code'] = $rc
         [IO.File]::WriteAllText($launchFile, ($launch | ConvertTo-Json), $Utf8)
@@ -2917,6 +3016,72 @@ if ($FpsMode) { $cfg['fps_mode'] = $FpsMode }
 if ($FrameGen) { $cfg['frame_generation'] = $FrameGen }
 if ($PerfLog) { $cfg['perf_log'] = $PerfLog }
 if ($PerfMode) { $cfg['perf_mode'] = $PerfMode }
+
+# ---- P0/P1 performance commands. Each one prints its result and exits.
+$script:LnwPerfAbSet = @($PerfSet)
+$script:LnwShaDiskEnabled = ([string]$cfg['sha_cache_enabled'] -ne 'off')
+if ($PerfRestoreIni -or $PerfRollback -or $PerfBackup -or $PerfResetSafeMode -or $PerfStatus -or $PerfBaseline) {
+    try {
+        if ($PerfBackup) {
+            $bk = Backup-LnwIni $IniPath 20 'manual'
+            if ($bk) { Write-Host ('[perf] ini backup: ' + $bk) } else { Write-Host '[perf] no LnwZaTH.ini yet, nothing to back up' }
+        }
+        if ($PerfRestoreIni) {
+            $which = if ($PerfRestoreIni -eq 'latest') { '' } else { $PerfRestoreIni }
+            $rs = Restore-LnwIni $IniPath $which
+            if ($rs.Ok) { Write-Host ('[perf] ini restored from ' + $rs.Backup) } else { Write-Host ('[perf] ini restore failed: ' + $rs.Why) -ForegroundColor Yellow; exit 1 }
+        }
+        if ($PerfRollback) {
+            $rb = Restore-LnwPerfChanges -why 'manual-rollback'
+            Write-Host ('[perf] rollback: restored {0}, failed {1}, left {2}' -f $rb.Restored, $rb.Failed, $rb.Left)
+        }
+        if ($PerfResetSafeMode) {
+            [void](Reset-LnwCrashGuard)
+            Write-Host '[perf] safe mode cleared'
+        }
+        if ($PerfStatus -or $PerfBaseline) {
+            $pr = Resolve-LnwPerfConfig $cfg $script:LnwPerfAbSet
+            Write-Host 'LnwZaTH [perf] settings (value | default)'
+            foreach ($pk in $script:LnwPerfDefaults.Keys) {
+                $mark = if ([string]$pr.Perf[$pk] -ne [string]$script:LnwPerfDefaults[$pk]) { ' *' } else { '' }
+                Write-Host ('  {0,-22} {1,-18} {2}{3}' -f $pk, $pr.Perf[$pk], $script:LnwPerfDefaults[$pk], $mark)
+            }
+            foreach ($pw in $pr.Warnings) { Write-Host ('  warning: ' + $pw) -ForegroundColor Yellow }
+            $pace = Get-LnwFramePacingOwner $pr.Perf $cfg $gpu
+            Write-Host ('  frame pacing owner: {0}{1}' -f $pace.Owner, $(if ($pace.Notes.Count) { ' (' + ($pace.Notes -join '; ') + ')' } else { '' }))
+            $gs = Read-LnwCrashGuard
+            Write-Host ('  crash guard: consecutive={0} safe_mode={1} pending={2}' -f $gs['consecutive'], $gs['safe_mode'], $gs['pending'])
+            Write-Host ('  pending system changes to restore: {0}' -f @(Get-LnwPendingChanges).Count)
+            Write-Host ('  ini backups: {0}' -f @(Get-LnwIniBackups).Count)
+            if ([string]$pr.Perf['resizable_bar_check'] -eq 'on') {
+                $rbar = Get-LnwResizableBar $gpu
+                Write-Host ('  resizable BAR: {0} {1}' -f $rbar.State, $rbar.Detail)
+            }
+            Write-Host ('  HAGS: {0} (checklist only; changing it needs admin and a reboot)' -f (Get-LnwHagsState))
+            if ([string]$pr.Perf['nvidia_profile'] -eq 'checklist' -and $gpu.IsNvidia) {
+                Write-Host '  NVIDIA profile checklist (set by hand in the NVIDIA control panel / a profile tool you install yourself):'
+                Write-Host '    - Power management mode: Prefer maximum performance'
+                Write-Host '    - Low Latency Mode: On (do not combine with Reflex)'
+                Write-Host '    - Shader Cache Size: 10 GB (needs free disk space)'
+                Write-Host '    - Threaded Optimization: On'
+            }
+            if ([string]$pr.Perf['hags_preference'] -ne 'unchanged') {
+                Write-Host ('  HAGS A/B checklist: set Hardware-accelerated GPU scheduling {0} in Windows Settings > System > Display > Graphics, reboot, run the same test, then set it back.' -f $pr.Perf['hags_preference'])
+            }
+        }
+        if ($PerfBaseline) {
+            $envSnap = Get-LnwPerfEnvironment $gpu $Cpu
+            $dir = New-LnwPerfDir 'logs\perf-baseline'
+            $file = Join-Path $dir ('environment-{0}.json' -f (Get-Date -Format 'yyyyMMdd_HHmmss'))
+            Write-LnwAtomicText $file ($envSnap | ConvertTo-Json)
+            Write-Host ('[perf] environment snapshot: ' + $file)
+        }
+        exit 0
+    } catch {
+        Write-Host ('[perf] command failed: ' + $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
+}
 
 try {
     if ($Analyze) {

@@ -187,7 +187,10 @@ function Test-RuntimeFileHash([string]$Path, [string]$Sha256) {
         $want = $Sha256.ToLowerInvariant()
         $key = '{0}|{1}|{2}' -f $fi.FullName.ToLowerInvariant(), $fi.Length, $fi.LastWriteTimeUtc.Ticks
         if ($script:LnwRuntimeHashCache.ContainsKey($key)) { return ($script:LnwRuntimeHashCache[$key] -eq $want) }
-        $got = (Get-FileHash -LiteralPath $fi.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        # P1: reuse the hash saved on disk while path, size and write time are unchanged
+        # (sha_cache_enabled=on). The result is still compared with the pinned hash.
+        if (Get-Command Get-LnwSha256Cached -ErrorAction SilentlyContinue) { $got = Get-LnwSha256Cached $fi.FullName }
+        else { $got = (Get-FileHash -LiteralPath $fi.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
         $script:LnwRuntimeHashCache[$key] = $got
         return ($got -eq $want)
     } catch { return $false }

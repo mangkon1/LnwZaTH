@@ -721,7 +721,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                             <Button x:Name="BtnNavBudget" Style="{StaticResource SideNav}" Tag="budget">
                                 <StackPanel HorizontalAlignment="Center">
                                     <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="TxtNavBudget" Text="งบเครื่อง" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="TxtNavBudget" Text="ประสิทธิภาพ" FontSize="12.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="BtnNavAdv" Style="{StaticResource SideNav}" Tag="adv">
@@ -848,11 +848,11 @@ function Show-WpfLauncher($cfg, $gpu) {
                                         <Grid Margin="0,0,0,10">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                                <TextBlock x:Name="TxtHomeBudgetTitle" Text="งบเครื่อง (Hardware Budget)" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="TxtHomeBudgetTitle" Text="การใช้งานเครื่อง" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
                                             </StackPanel>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock x:Name="TxtHomeBudgetHint" Text="การใช้ทรัพยากรโดยประมาณ" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center"/>
+                                                <TextBlock x:Name="TxtHomeBudgetHint" Text="อัปเดตสด" FontSize="12" Foreground="#C4B5D6" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Grid>
                                         <Grid>
@@ -888,17 +888,17 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     </StackPanel>
                                 </Border>
                         </Grid>
-                        <TextBlock x:Name="TxtBudgetTitle" Text="งบเครื่อง &amp; ตั้งค่าขั้นสูง" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
+                        <TextBlock x:Name="TxtBudgetTitle" Text="พรีเซต &amp; ประสิทธิภาพ" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,12">
                             <Ellipse Width="8" Height="8" Fill="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="TxtBudgetLive" Text="งบเครื่อง (เรียลไทม์)" FontSize="13" Foreground="#C4B5D6"/>
+                            <TextBlock x:Name="TxtBudgetLive" Text="สถานะเครื่อง (CPU / RAM / VRAM)" FontSize="13" Foreground="#C4B5D6"/>
                         </StackPanel>
                         <UniformGrid Columns="3">
                             <Border Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,10,0" MinHeight="150">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="CPU Budget" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
+                                        <TextBlock Text="การใช้งาน CPU" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
                                     </StackPanel>
                                     <TextBlock x:Name="TxtBudCpu" Text="-" FontSize="30" FontWeight="Bold" Foreground="#EC4899"/>
                                     <TextBlock x:Name="TxtBudCpuSub" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,2,0,6"/>
@@ -906,7 +906,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <Grid Margin="0,12,0,0">
                                         <StackPanel>
                                             <TextBlock x:Name="TxtBudAssist" Text="ลดคอขวด CPU" FontSize="13" FontWeight="SemiBold" Foreground="#FFF7ED"/>
-                                            <TextBlock x:Name="TxtBudAssistNote" Text="ช่วยให้ลื่นขึ้นเมื่อ CPU เป็นตัวจำกัด (cpu_assist)" FontSize="11" Foreground="#C4B5D6" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtBudAssistNote" Text="ช่วยให้ลื่นขึ้นตอน CPU ตัน (cpu_assist)" FontSize="11" Foreground="#C4B5D6" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <CheckBox x:Name="TogCpuAssist" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
@@ -916,7 +916,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <TextBlock Text="&#xEEA0;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="RAM Budget" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
+                                        <TextBlock Text="การใช้งาน RAM" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
                                     </StackPanel>
                                     <TextBlock x:Name="TxtBudRam" Text="-" FontSize="28" FontWeight="Bold" Foreground="#EC4899" Margin="0,10,0,0"/>
                                     <TextBlock x:Name="TxtBudRamSub" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,2,0,6"/>
@@ -927,7 +927,7 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#EC4899" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <TextBlock Text="VRAM Budget" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
+                                        <TextBlock Text="การใช้งาน VRAM" FontSize="14" FontWeight="SemiBold" Foreground="#FFF7ED" VerticalAlignment="Center"/>
                                     </StackPanel>
                                     <TextBlock x:Name="TxtBudVram" Text="-" FontSize="28" FontWeight="Bold" Foreground="#EC4899" Margin="0,10,0,0"/>
                                     <TextBlock x:Name="TxtBudVramSub" Text="" FontSize="12.5" Foreground="#C4B5D6" Margin="0,2,0,6"/>
@@ -943,13 +943,13 @@ function Show-WpfLauncher($cfg, $gpu) {
                 <ScrollViewer x:Name="PageAdv" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
                     <StackPanel Margin="22,16,22,12">
                         <TextBlock x:Name="TxtAdvTitle" Text="ตั้งค่าขั้นสูง (Pro Mode)" FontSize="24" FontWeight="Bold" Foreground="#FFF7ED"/>
-                        <TextBlock x:Name="TxtAdvSub" Text="ปรับแต่งระดับผู้เชี่ยวชาญเพื่อประสิทธิภาพสูงสุด" FontSize="13" Foreground="#C4B5D6" Margin="0,2,0,12"/>
+                        <TextBlock x:Name="TxtAdvSub" Text="ปรับค่าเองได้ละเอียดขึ้น" FontSize="13" Foreground="#C4B5D6" Margin="0,2,0,12"/>
                         <UniformGrid x:Name="PerfPanel" Columns="2"/>
                         <Grid Margin="0,6,0,12">
                             <Button x:Name="BtnOpenAdv" Style="{StaticResource SmallBtn}" Height="36" Padding="16,0" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                    <TextBlock x:Name="TxtOpenAdv" Text="ตั้งค่าเกมและภาพทั้งหมด (หน้าต่างขั้นสูงเดิม)" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtOpenAdv" Text="เปิดหน้าตั้งค่าเกมและภาพทั้งหมด" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -1107,8 +1107,8 @@ function Show-WpfLauncher($cfg, $gpu) {
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#10B981" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                         <StackPanel>
-                                            <TextBlock x:Name="TxtSafeCardTitle" Text="ความปลอดภัยและการย้อนกลับ (Safety &amp; Rollback)" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED"/>
-                                            <TextBlock x:Name="TxtSafeCardSub" Text="ป้องกันความผิดพลาดและคืนค่าได้ทุกเมื่อ" FontSize="12" Foreground="#C4B5D6"/>
+                                            <TextBlock x:Name="TxtSafeCardTitle" Text="สำรองและย้อนกลับ" FontSize="15" FontWeight="Bold" Foreground="#FFF7ED"/>
+                                            <TextBlock x:Name="TxtSafeCardSub" Text="ถ้าปรับแล้วไม่ถูกใจ ย้อนกลับได้ทันที" FontSize="12" Foreground="#C4B5D6"/>
                                         </StackPanel>
                                     </StackPanel>
                                     <Border x:Name="CrashBadge" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#0F2A22" BorderBrush="#10B981" BorderThickness="1" CornerRadius="14" Padding="12,4">
@@ -1488,7 +1488,7 @@ function Show-WpfLauncher($cfg, $gpu) {
         # Sidebar labels (the buttons hold icon + label panels, so only the label text changes).
         $navThai = ((Get-LnwLanguage) -eq 'th')
         $navHome = $win.FindName('TxtNavHome'); if ($navHome) { $navHome.Text = if ($navThai) { 'หน้าหลัก' } else { 'Home' } }
-        $navBud = $win.FindName('TxtNavBudget'); if ($navBud) { $navBud.Text = if ($navThai) { 'งบเครื่อง' } else { 'Budget' } }
+        $navBud = $win.FindName('TxtNavBudget'); if ($navBud) { $navBud.Text = if ($navThai) { 'ประสิทธิภาพ' } else { 'Performance' } }
         $navAdv = $win.FindName('TxtNavAdv'); if ($navAdv) { $navAdv.Text = if ($navThai) { 'ตั้งค่าขั้นสูง' } else { 'Advanced' } }
         $navSafe = $win.FindName('TxtNavSafe'); if ($navSafe) { $navSafe.Text = if ($navThai) { 'สำรอง / ย้อนกลับ' } else { 'Backup / Rollback' } }
         $navPc = $win.FindName('TxtNavPc'); if ($navPc) { $navPc.Text = if ($navThai) { 'ตรวจเครื่อง' } else { 'PC check' } }

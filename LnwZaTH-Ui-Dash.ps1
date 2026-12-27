@@ -78,7 +78,7 @@ function Get-LnwBudgetTexts($snap, [bool]$thai) {
         $out.VramSub = if ($thai) { 'ใช้งาน: {0}%' -f $pct } else { 'used: {0}%' -f $pct }
     } elseif ($snap.VramTotalGB) {
         $out.Vram = ('{0} GB' -f (Format-LnwGb $snap.VramTotalGB))
-        $out.VramSub = if ($thai) { 'ขนาดการ์ด (อ่านการใช้งานไม่ได้)' } else { 'card size (usage not readable)' }
+        $out.VramSub = if ($thai) { 'อ่านการใช้งาน VRAM ไม่ได้ แสดงแค่ขนาดการ์ด' } else { 'card size (usage not readable)' }
     }
     return $out
 }
@@ -239,17 +239,17 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
     }
 
     if ($thai) {
-        [void](& $addCombo 'CPU Affinity & Priority' 'กำหนดคอร์และลำดับความสำคัญของ CPU (affinity_mode: off = ไม่แตะ)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
-        [void](& $addCombo 'ลำดับความสำคัญของโปรเซส (cpu_priority)' 'ปกติควรใช้ normal; สูงขึ้นอาจทำให้ worker แย่งกัน' 'cpu_priority' @('normal', 'abovenormal', 'high'))
+        [void](& $addCombo 'CPU Affinity & Priority' 'เลือกคอร์ให้เกม (off = ไม่แตะ)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
+        [void](& $addCombo 'ลำดับความสำคัญของโปรเซส (cpu_priority)' 'ปกติใช้ normal ก็พอ ตั้งสูงไปเธรดอาจแย่งกันเอง' 'cpu_priority' @('normal', 'abovenormal', 'high'))
         $dgpuSw = (& $addToggle 'บังคับการ์ดจอแยก (dGPU)' 'บังคับใช้การ์ดจอแยกสำหรับเกม (ช่วยโน้ตบุ๊กสองการ์ด)' 'dgpu_preference' 'force' 'unchanged')
-        [void](& $addToggle 'สลับ Power Plan อัตโนมัติ' 'เปลี่ยนเป็น High performance ระหว่างเล่นแล้วคืนค่าเดิม (ลดการลดความเร็ว)' 'power_plan_mode' 'high_performance' 'unchanged')
-        [void](& $addCombo 'คุม Frame Pacing' 'เลือกผู้ควบคุมจังหวะเฟรมเพียงตัวเดียว (ลดอาการกระตุก)' 'frame_pacing_owner' @('auto', 'vsync', 'reflex', 'cap'))
+        [void](& $addToggle 'สลับ Power Plan อัตโนมัติ' 'ระหว่างเล่นใช้ High performance แล้วคืนค่าเดิม กันเครื่องลดคล็อก' 'power_plan_mode' 'high_performance' 'unchanged')
+        [void](& $addCombo 'คุม Frame Pacing' 'ให้มีตัวคุมจังหวะเฟรมแค่ตัวเดียว จะได้ไม่กระตุก' 'frame_pacing_owner' @('auto', 'vsync', 'reflex', 'cap'))
         [void](& $addToggle 'ปิด Game DVR' 'ลดงานเบื้องหลังจาก Game Bar (อัดคลิปด้วย Game Bar ไม่ได้จนกว่าจะคืนค่า)' 'game_dvr' 'off' 'unchanged')
         [void](& $addToggle 'แคช SHA-256' 'ใช้ผลตรวจไฟล์เดิมเมื่อไฟล์ไม่เปลี่ยน (เปิด launcher เร็วขึ้น)' 'sha_cache_enabled' 'on' 'off')
         [void](& $addToggle 'โหมดทดสอบ A/B (perf_ab)' 'ปิด = ฝั่ง A ของการทดสอบ ใช้ค่าเริ่มต้นทั้งหมด' 'perf_ab' 'on' 'off')
-        [void](& $addToggle 'ปิด Power Throttling ของเกม' 'ไม่ให้ Windows ลดความเร็วโปรเซสเกม (ลดเฟรมที่ช้า)' 'power_throttling' 'off' 'unchanged')
+        [void](& $addToggle 'ปิด Power Throttling ของเกม' 'ไม่ให้ Windows หน่วงโปรเซสเกม เฟรมจะได้ไม่ตก' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'บันทึกตอนเปิดเกม (launch_log)' 'quiet = เขียน log น้อยลงตอนเริ่ม' 'launch_log' @('normal', 'quiet'))
-        [void](& $addCombo 'โปรไฟล์ประสิทธิภาพ (perf_profile)' 'low = ลดรายละเอียด log ตอนเปิด' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addCombo 'โหมดประสิทธิภาพ (perf_profile)' 'low = ลดรายละเอียด log ตอนเปิด' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
     } else {
         [void](& $addCombo 'CPU Affinity & Priority' 'Choose cores for the engine (affinity_mode: off = unchanged)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
         [void](& $addCombo 'Process priority (cpu_priority)' 'Keep normal; higher can make workers compete' 'cpu_priority' @('normal', 'abovenormal', 'high'))
@@ -288,7 +288,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
             $capLbl.Text = [string][int]$slider.Value
             & $savePerf 'fps_cap' ([string][int]$slider.Value)
         }.GetNewClosure())
-    if ($thai) { [void]$panel.Children.Add((New-LnwPerfRow 'แคช FPS Cap (fps_cap)' '0 = ไม่จำกัดจาก launcher; ใช้เมื่อ launcher เป็นผู้คุมจังหวะเฟรม' $capPanel)) }
+    if ($thai) { [void]$panel.Children.Add((New-LnwPerfRow 'จำกัด FPS (fps_cap)' '0 = ไม่ล็อก FPS ใช้เมื่อ launcher เป็นตัวคุมจังหวะเฟรม' $capPanel)) }
     else { [void]$panel.Children.Add((New-LnwPerfRow 'FPS cap (fps_cap)' '0 = no launcher cap; used when the launcher owns pacing' $capPanel)) }
 
     $win.FindName('BtnOpenAdv').Add_Click({
@@ -309,13 +309,13 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
             $badge.Text = if ($thai) { 'Crash Guard: Safe Mode' } else { 'Crash Guard: safe mode' }
             $reset.Visibility = 'Visible'
             $win.FindName('TxtFootSafe').Text = 'Safe Mode'
-            $win.FindName('TxtFootSafeSub').Text = if ($thai) { 'เปิดอยู่หลัง crash ซ้ำ' } else { 'on after repeated crashes' }
+            $win.FindName('TxtFootSafeSub').Text = if ($thai) { 'เปิดเพราะเกมหลุดซ้ำ' } else { 'on after repeated crashes' }
         } else {
             $on = ([string]$cfg['crash_guard'] -ne 'off')
             $badge.Text = if ($thai) { if ($on) { 'Crash Guard: พร้อม' } else { 'Crash Guard: ปิด' } } else { if ($on) { 'Crash Guard: ready' } else { 'Crash Guard: off' } }
             $reset.Visibility = 'Collapsed'
             $win.FindName('TxtFootSafe').Text = 'Safe Mode'
-            $win.FindName('TxtFootSafeSub').Text = if ($thai) { if ($on) { 'Backup & Restore เปิดใช้งาน' } else { 'Crash Guard ปิดอยู่' } } else { if ($on) { 'Backup & Restore on' } else { 'Crash Guard off' } }
+            $win.FindName('TxtFootSafeSub').Text = if ($thai) { if ($on) { 'สำรองและกู้คืนเปิดอยู่' } else { 'Crash Guard ปิดอยู่' } } else { if ($on) { 'Backup & Restore on' } else { 'Crash Guard off' } }
         }
         $crashSw.IsChecked = ([string]$cfg['crash_guard'] -ne 'off')
         $sel = $list.SelectedItem
@@ -323,7 +323,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         foreach ($bk in @(Get-LnwIniBackups)) { [void]$list.Items.Add($bk.Name) }
         if ($list.Items.Count -eq 0) { [void]$list.Items.Add($(if ($thai) { '(ยังไม่มีไฟล์สำรอง)' } else { '(no backups yet)' })) }
         $pending = @(Get-LnwPendingChanges).Count
-        if (-not $status.Text) { $status.Text = if ($thai) { 'การเปลี่ยนแปลงระบบที่รอคืนค่า: {0}' -f $pending } else { 'System changes waiting to be restored: {0}' -f $pending } }
+        if (-not $status.Text) { $status.Text = if ($thai) { 'รายการที่ยังไม่ได้คืนค่า: {0}' -f $pending } else { 'System changes waiting to be restored: {0}' -f $pending } }
     }.GetNewClosure()
     $crashSw.Add_Click({
             $cfg['crash_guard'] = if ($crashSw.IsChecked) { 'on' } else { 'off' }

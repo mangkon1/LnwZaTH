@@ -171,7 +171,9 @@ tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
   - เพิ่มสรุปบนหน้าหลัก (`TxtHomePlanSummary`); ย่อการ์ด live ให้เห็นการ์ดประมาณการในหน้าจอ
 - ทดสอบ GUI จริง 12 วินาทีบนเครื่อง Mangkon: launcher alive, ไม่มี launcher-error ใหม่, `live-status.log` อัปเดตทุก ~2 วิ (CPU 8->26->2->1%, RAM 10.1/31.9 GB, VRAM 0.96/11.99 GB ผ่าน nvidia-smi)
 
-## 12. พรีเซ็ต "ภาพสวยระดับ PS5 · 30 FPS" (experience `ps5_fidelity30`)
+## 12. พรีเซ็ต "ภาพสวยระดับ PS5 · 30 FPS" (experience `ps5_fidelity30`) — ดีไซน์แรก (27 ธ.ค. 2026)
+
+> **อัปเดต 28 ธ.ค. 2026:** ดีไซน์แรกนี้ถูกแทนที่ด้วยดีไซน์ปลอดภัยในข้อ 13 หลังทดสอบเกมจริงแล้วเจอ texture streaming starvation (บล็อกเทา/ดำ) และ FPS 14–22 — เก็บข้อ 12 ไว้เป็นประวัติ
 
 เพิ่มเป็น experience ที่ 4 ในแท็บประสิทธิภาพ (ถัดจาก สมดุล / สวยสุด) พร้อมโหมดภาพใหม่ `perf_mode=ps5-fidelity`
 รายละเอียดเต็มและ mapping: `docs/PS5_FIDELITY_PRESET.md`, `docs/perf/ps5_fidelity_mapping.json`
@@ -193,12 +195,46 @@ tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
 - ยังไม่ได้ทดสอบ A/B/ภาพจริงในเกม — ต้องทดสอบ manual (ข้อ 9 + `docs/PS5_FIDELITY_PRESET.md`)
 - ข้อควรระวัง: เอนจิน docs แนะนำ Series S สำหรับการ์ด 12 GB (มี 2 รายงานที่ใช้ Series X บน RTX 4070 ได้) — ถ้า VRAM ตึงให้เปลี่ยนการ์ดเป็นสมดุล/สวยสุด หรือลด resolution/upscaler_mode
 
+## 13. เหตุการณ์ทดสอบพรีเซ็ต PS5 ในเกมจริง + ออกแบบใหม่แบบปลอดภัย (28 ธ.ค. 2026)
+
+### หลักฐานจากเซสชันจริง `logs\perf\20261228_000329_rtx4070-12-quality\`
+| แหล่ง | หลักฐาน |
+|---|---|
+| `launch.json` | `preset=rtx4070-12-quality`, `upscaler_mode=native` (DLAA), `console=series-x`, `stream_budget=3000`, `frame_rate=30`, `perf_mode_used=ps5-fidelity`, `settings_written` 31 คีย์ |
+| `console.log:91` | `streamed memory: the title's pool budget lowered from 6236 MB to 3000 MB (--stream-budget), its category budgets from 1855.0, 246.0, ... to 892.4, 118.3, ... MB` |
+| `console.log:349` | `24531 refusals of 2787.6 MB in all ... (in use 3000.0 MB of a 3000.0 MB budget, asked for at launch); while refused, the title may show lower-detail or missing streamed models and textures` |
+| `console.log:401` | `9095726 refusals of 2235426.4 MB in all ... in the last 60 s (in use 2998.6 MB of a 3000.0 MB budget)` |
+| `console.log:429` | `15.3 fps, 65.5 ms/frame ... 3868 draws/frame ... the card about 74% busy`; sessionwatch นาที 3 `14.2 fps`, นาที 4 `11.3 fps` |
+| `summary.json` | `duration_s 241`, `avg_fps 22.4`, `low_1pct_fps 5.2`, `p95 87.5 ms`, `p99 142.8 ms`, `stutters 707` (`176.3/min`), `gpu_busy_pct_avg 28`, `vram_peak_mb 8718 / budget 11243`, `seconds_compiling_shaders 53`, `draws_avg 1424 / peak 6575` |
+| `logs\perf-guard.json` | `consecutive 1`, `last: crash after 262 s` (`exit_code 1`) |
+
+**สาเหตุ:** (1) `--stream-budget 3000` จาก preset `rtx4070-12-quality` บีบ stream pool ของเกมจาก 6236 → 3000 MB (48%) (2) โหมด `ps5-fidelity` เดิมเขียนคีย์ untested 27 คีย์ (texture_streaming_quality=high, texture_distance_all/buildings/objects/hd_models=1.5, distant=2, shadow soft ultra, volumetrics ultra, RT shadows high, vehicle_hd 4) เพิ่มความต้องการ streaming/GPU เกิน pool → ถูกปฏิเสธ 9.1 ล้านครั้ง/60 วิ → พื้นผิว/model เป็นบล็อกเทา/ดำ (missing/lower-detail streamed textures) (3) DLAA native (scale 100%) + CPU i5-9400F 6 เธรด ทำให้ฉากหนักได้แค่ ~15 fps และกระตุก 176 ครั้ง/นาที
+
+### การถอยค่าผู้ใช้ (ทำแล้ว)
+- สำรองสภาพพัง (broken state): `D:\LnwZaTH\backups\ps5-fidelity-incident-20261228-000853\` (`LnwZaTH.ini.broken`, `LnwZaTH.ini.pre-ps5`, `settings/settings.ini.broken`, `settings/settings.pre-ps5.ini`, `logs/launch.json`, `logs/summary.json`)
+- `D:\LnwZaTH\LnwZaTH.ini` → คืนจาก backup ก่อน ps5 (`experience=quality`, `preset=rtx4070-12-quality`, `max_fps=60`, `frame_generation=auto`, `perf_mode=balanced`, `fps_cap=0`, `frame_pacing_owner=auto`, `reflex=boost`, `no_tearing=1`, `cpu_assist=on`)
+- `D:\LnwZaTH\data\7952987A\settings.ini` → คืนจาก `data\7952987A\lnwzath-backups\settings-20261228_000330_110.ini`
+
+### ดีไซน์ใหม่ `ps5_fidelity30` (safe redesign)
+| กลุ่ม | ค่าใหม่ |
+|---|---|
+| preset | `rtx4070-12-balanced` (Series S + DLSS Quality + stream budget ค่าเริ่มต้นของเกม) / AMD `amd16-quality`; stream budget ไม่ถูกบีบ (ไม่มี `--stream-budget 3000`) |
+| upscaler | DLSS/FSR **quality** เสมอ; `Get-EffectiveScale` ไม่ไต่เป็น ultra quality/native สำหรับการ์ดนี้ (แม้ `headroom_step` > 0) |
+| frame plan | `max_fps=30`, `frame_generation=off`, `fps_cap=30`, `frame_pacing_owner=cap`, `reflex=off`, `no_tearing=0`, `even_pacing=1` (เหมือนเดิม) |
+| CPU | `cpu_assist=on` (เหมือนเดิม) |
+| โหมดภาพ (ดีฟอลต์) | `perf_mode=ps5-fidelity` เขียนเฉพาะคีย์หน้า `picture` (tested) 3 คีย์: `texture_detail=full`, `crowd_density=50%`, `traffic_density=50%` |
+| คีย์ untested | ย้ายไป `$Ps5UntestedSettings` (27 คีย์) เขียนเฉพาะเมื่อ `ps5_fidelity_untested=on` (ini default `off`); ปิดแล้วคืนค่าเดิมผ่าน `mode.*`; มี toggle เตือนใน Pro Mode (TH/EN) + export/import key |
+| budget model | scale = 67% (quality), delta `ps5-fidelity (tested keys only: texture full, crowd 50%, traffic 50%): -100 MB VRAM -400 MB RAM -4 CPU`; ถ้าเปิด untested เพิ่ม `+500 MB VRAM +100 MB RAM +2 CPU` + factor เตือน `ps5 untested keys ON (WARNING: may starve texture streaming / missing textures)`; factors: `ps5-fidelity: DLSS/FSR Quality, 30 FPS cap, tested picture keys only (...)` |
+| docs/mapping/lang | อัปเดต `docs/PS5_FIDELITY_PRESET.md`, `docs/perf/ps5_fidelity_mapping.json` (schema 2), `lang/th|en.psd1` (`exp.ps5_fidelity30_desc`, `pmr.ps5_fidelity`) |
+
+- ยังไม่ได้ทดสอบพรีเซ็ตใหม่อีกครั้งในเกม (ไม่ได้รันเกมในงานนี้) — ขั้นทดสอบ/rollback อยู่ใน `docs/PS5_FIDELITY_PRESET.md`
+
 ## 7.2 ปรับ layout แท็บ "ประสิทธิภาพ": ประมาณการเป็นพระเอก, live status เป็นรอง (27 ธ.ค. 2026)
 
 - ลำดับใหม่ในแท็บประสิทธิภาพ: ชื่อแท็บ → **การ์ดประมาณการ 3 ใบ (VRAM / RAM / CPU)** → การ์ด experience (ตัวควบคุม) → **"สถานะเครื่องตอนนี้ (ของจริง) — ไม่ใช่ประมาณการ"** (การ์ดเล็กลง, ด้านล่างสุด)
 - การ์ดประมาณการแต่ละใบแสดง: คาดว่าจะใช้ X / เพดาน Y / เหลือ Z / ช่วง ± (LO–HI) + % + แถบ + สถานะรวม พอดี/ใกล้เต็ม/เกิน + คำแนะนำ
 - บรรทัด "ประเมินจาก:" แสดง experience, preset, resolution, scale/upscaler, fps, frame_gen, cpu_assist, Pro Mode (factors)
-- บรรทัด "ผลต่างจากค่าฐานของโมเดล:" แสดง delta ต่อทรัพยากรของทุกปัจจัย เช่น `fps 30: -8 CPU`, `cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`, `ps5-fidelity (...): +684 MB VRAM +200 MB RAM +2 CPU`, `DLAA/native (scale 100%)`, `texture low: -1.46 GB VRAM ...` (`Get-LnwBudgetEstimate().Deltas/DeltasText`)
+- บรรทัด "ผลต่างจากค่าฐานของโมเดล:" แสดง delta ต่อทรัพยากรของทุกปัจจัย เช่น `fps 30: -8 CPU`, `cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`, `ps5-fidelity (tested keys only: texture full, crowd 50%, traffic 50%): -100 MB VRAM -400 MB RAM -4 CPU`, `ps5 untested keys ON (...): +500 MB VRAM +100 MB RAM +2 CPU`, `texture low: -1.46 GB VRAM ...` (`Get-LnwBudgetEstimate().Deltas/DeltasText`; ดูข้อ 13 สำหรับดีไซน์ PS5 ใหม่)
 - **What-if** (ไม่บันทึก): ComboBox resolution / resolution scale / fps cap / cpu_assist ในหน้าการ์ดประมาณการ เปลี่ยนแล้วตัวเลข/แถบ/สถานะ/ผลต่างขยับทันที; ปุ่ม "ล้าง What-if" และการเปลี่ยนค่าจริง (experience card / Pro Mode / Advanced) จะล้าง what-if
 - หน้าหลัก `TxtHomePlanSummary` ใช้ค่า estimate ชุดเดียวกัน (VRAM/RAM/CPU/สถานะ)
 - เทสต์: Ui 146/146 (ลำดับ element, label แยกประมาณการ/ของจริง, what-if, home summary ใช้ estimate), P2P5 86/86 (deltas, caps ตามสเปคเครื่อง 12 GB VRAM / 32 GB RAM / 80 CPU แต้ม), Ps5Preset 60/60, Live 32/32, Perf 54/54, Updater 85/85; parse 0 error

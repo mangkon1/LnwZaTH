@@ -448,6 +448,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         [void](& $addToggle 'ปิด Power Throttling ของเกม' 'ไม่ให้ Windows หน่วงโปรเซสเกม เฟรมจะได้ไม่ตก' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'บันทึกตอนเปิดเกม (launch_log)' 'quiet = เขียน log น้อยลงตอนเริ่ม' 'launch_log' @('normal', 'quiet'))
         [void](& $addCombo 'โหมดประสิทธิภาพ (perf_profile)' 'low = เป้าทรัพยากรต่ำ + log เงียบ | balanced/high = เป้างบประมาณสูงขึ้น' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addToggle 'PS5: เปิดคีย์ untested (เสี่ยง)' 'ปิดไว้ = ภาพสวยระดับ PS5 ใช้เฉพาะคีย์ที่ tested (แนะนำ) | เปิด = เขียนคีย์ high/ultra ที่ untested เพิ่ม อาจทำให้พื้นผิวโหลดไม่ทัน เป็นบล็อกเทา/ดำ และ FPS ตกหนัก' 'ps5_fidelity_untested' 'on' 'off')
     } else {
         [void](& $addCombo 'CPU Affinity & Priority' 'Choose cores for the engine (affinity_mode: off = unchanged)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
         [void](& $addCombo 'Process priority (cpu_priority)' 'Keep normal; higher can make workers compete' 'cpu_priority' @('normal', 'abovenormal', 'high'))
@@ -460,6 +461,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         [void](& $addToggle 'Disable power throttling for the game' 'Stops Windows slowing the game process (fewer slow frames)' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'Launch log (launch_log)' 'quiet = fewer log lines at start' 'launch_log' @('normal', 'quiet'))
         [void](& $addCombo 'Performance profile (perf_profile)' 'low = lower budget target + quiet log | balanced/high = higher budget target' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addToggle 'PS5: enable untested keys (risky)' 'Off = PS5 fidelity uses tested picture keys only (recommended) | On = also writes high/ultra untested keys; textures may fail to stream (grey/black blocks) and FPS drops hard' 'ps5_fidelity_untested' 'on' 'off')
     }
     if ($dgpuSw) {
         $dgpuSw.IsChecked = (([string]$cfg['dgpu_preference'] -eq 'force') -or ([string]$cfg['set_gpu_preference'] -eq '1'))
@@ -519,7 +521,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
                     $val = [string]$cfg[$k]
                     if ($ctl -is [System.Windows.Controls.CheckBox]) {
                         $onVal = $null
-                        foreach ($pair in @(@('dgpu_preference', 'force'), @('power_plan_mode', 'high_performance'), @('game_dvr', 'off'), @('sha_cache_enabled', 'on'), @('perf_ab', 'on'), @('power_throttling', 'off'))) {
+                        foreach ($pair in @(@('dgpu_preference', 'force'), @('power_plan_mode', 'high_performance'), @('game_dvr', 'off'), @('sha_cache_enabled', 'on'), @('perf_ab', 'on'), @('power_throttling', 'off'), @('ps5_fidelity_untested', 'on'))) {
                             if ($pair[0] -eq $k) { $onVal = $pair[1] }
                         }
                         if ($null -eq $onVal -and $changed -contains $k) { $onVal = '?' }

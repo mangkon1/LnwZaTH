@@ -132,13 +132,14 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
     $dvr = & $tweak 'game_dvr' 'unchanged'
     $dgpu = & $tweak 'dgpu_preference' 'unchanged'
     $experience = & $get 'experience'
+    $ps5Untested = ((& $get 'ps5_fidelity_untested') -eq 'on')
     return @{
         ResolutionScalePct = [double]$scalePct; ResolutionScaleAuto = [bool]$resScaleAuto; Texture = $tex; Shadow = $sha; RayTracing = $rt; Crowd = $crowd
         FpsCap = [string]$fpsCap; FpsApplied = [int]$fpsTarget; MaxFps = [int]$maxNum; FrameGen = $fg
         StreamingBudgetMb = $stream; Preset = $preset; Resolution = $res; ResolutionFactor = [double]$resFactor
         CpuAssistRaw = $caRaw; PerfAb = $perfAb; PerfOn = $perfOn
         Affinity = $affinity; PowerThrottling = $powerThrottle; PowerPlan = $powerPlan; GameDvr = $dvr; Dgpu = $dgpu
-        Experience = $experience
+        Experience = $experience; Ps5Untested = [bool]$ps5Untested
     }
 }
 
@@ -146,19 +147,14 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
 function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $model = Get-LnwBudgetModel
     $s = Resolve-LnwBudgetSettings $cfg $overrides
-    # PS5-class fidelity card: Series X profile + the sharpest upscaler step the memory allows
-    # (mirrors Get-EffectiveScale / Get-ScaleCeiling: native DLAA on 32 GB RAM + 12 GB VRAM, else
-    # ultra quality/quality), RT shadows high, ultra volumetrics and high/ultra picture settings.
+    # PS5-class fidelity card (safe redesign): DLSS/FSR Quality (never DLAA/native) + tested picture
+    # keys only (texture full, crowd 50%, traffic 50%). The engine's untested keys are an opt-in
+    # (ps5_fidelity_untested=on) and modelled as extra VRAM/CPU with a warning.
     $expNow = [string]$s.Experience
     $pmNow = ''
     try { if ($cfg -and $cfg.Contains('perf_mode')) { $pmNow = [string]$cfg['perf_mode'] } } catch { }
     $ps5 = ($expNow -eq 'ps5_fidelity30') -or ($pmNow -eq 'ps5-fidelity')
-    if ($ps5 -and $s.ResolutionScaleAuto) {
-        $ramGb0 = $(if ($cpu) { [double]$cpu.RamGB } else { 0.0 })
-        $vramGb0 = $(if ($gpu) { [double]$gpu.VramGB } else { 0.0 })
-        if ($ramGb0 -ge 32 -and $vramGb0 -ge 12) { $s.ResolutionScalePct = 100.0 }
-        elseif ($ramGb0 -ge 24 -and $vramGb0 -ge 10) { $s.ResolutionScalePct = 77.0 }
-    }
+    $ps5Untested = [bool]($ps5 -and $s.Ps5Untested)
     $resFactor = [double]$s.ResolutionFactor; if ($resFactor -le 0) { $resFactor = 1.0 }
     $baseV = [double]$model.base.vram_mb * $resFactor; $baseR = [double]$model.base.ram_mb; $baseC = [double]$model.base.cpu_points
     $dV = 0.0; $dR = 0.0; $dC = 0.0
@@ -187,7 +183,7 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $scaleFactor = 1.0 - ((100.0 - $s.ResolutionScalePct) / 100.0) * [double]$model.resolution.vram_factor
     if ($scaleFactor -lt 0.35) { $scaleFactor = 0.35 }
     $drop = 100.0 - $s.ResolutionScalePct
-    $scaleLabel = if ($s.ResolutionScalePct -ge 99.5 -and $ps5) { 'DLAA/native (scale 100%)' } else { ('scale ' + [math]::Round($s.ResolutionScalePct) + '%') }
+    $scaleLabel = 'scale ' + [math]::Round($s.ResolutionScalePct) + '%'
     & $addDelta $scaleLabel ($baseV * ($scaleFactor - 1.0)) (-1.0 * $drop * [double]$model.resolution.ram_mb_per_pct) (-1.0 * $drop * [double]$model.resolution.cpu_per_pct)
     $dV += $baseV * ($scaleFactor - 1.0)
     $dR += -1.0 * $drop * [double]$model.resolution.ram_mb_per_pct
@@ -223,7 +219,11 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     if ($cpuAssistActive) { $dV -= 150.0; $dR -= 300.0; $dC -= 10.0; & $addDelta 'cpu_assist on' -150.0 -300.0 -10.0 }
     # PS5-class fidelity picture cost (RT directional/local shadows high, ultra volumetrics, high/ultra
     # texture streaming and shadows, model's RT off baseline is lifted here).
-    if ($ps5) { $dV += 700.0; $dR += 200.0; $dC += 2.0; & $addDelta 'ps5-fidelity (DLAA, RT shadows high, ultra volumetrics)' 700.0 200.0 2.0 }
+    if ($ps5) {
+        if ($ps5Untested) { $dV += 500.0; $dR += 100.0; $dC += 2.0; & $addDelta 'ps5 untested keys ON (high texture distances/shadows: GPU + VRAM risk)' 500.0 100.0 2.0 }
+        $dV -= 100.0; $dR -= 400.0; $dC -= 4.0
+        & $addDelta 'ps5-fidelity (tested keys only: texture full, crowd 50%, traffic 50%)' -100.0 -400.0 -4.0
+    }
     # Pro Mode tweaks with a measurable resource effect (only when perf_ab is on)
     $tweakNotes = New-Object System.Collections.ArrayList
     if ([string]$s.PerfAb -eq 'off') { [void]$tweakNotes.Add('perf_ab=off: tweaks ignored') }
@@ -302,7 +302,10 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     [void]$factors.Add('cpu_assist=' + $(if ($cpuAssistActive) { 'on' } else { 'off' }))
     [void]$factors.Add('fps=' + [string]$s.FpsApplied)
     [void]$factors.Add('frame_gen=' + [string]$s.FrameGen)
-    if ($ps5) { [void]$factors.Add('ps5-fidelity: Series X + RT shadows high + ultra volumetrics + DLAA/native (VRAM +700MB)') }
+    if ($ps5) {
+        [void]$factors.Add('ps5-fidelity: DLSS/FSR Quality, 30 FPS cap, tested picture keys only (texture full, crowd 50%, traffic 50%)')
+        if ($ps5Untested) { [void]$factors.Add('ps5 untested keys ON (WARNING: may starve texture streaming / missing textures)') }
+    }
     if ($s.Texture -ne 'high') { [void]$factors.Add('texture=' + [string]$s.Texture) }
     if ($s.Shadow -ne 'high') { [void]$factors.Add('shadow=' + [string]$s.Shadow) }
     if ($s.RayTracing -ne 'off') { [void]$factors.Add('ray_tracing=' + [string]$s.RayTracing) }
@@ -448,7 +451,7 @@ function Apply-LnwCommunityPreset($cfg, [string]$Id, $gpu, [string]$iniPath) {
 }
 
 # ---------------------------------------------------------------- export / import settings (P2.6)
-$script:LnwSettingsExportKeys = @('preset', 'resolution', 'max_fps', 'fps_mode', 'frame_generation', 'fg_engine', 'cpu_assist', 'antilag2', 'reflex', 'no_tearing', 'audio_mmcss', 'even_pacing', 'skip_intro', 'lift_30fps', 'controls', 'display_mode', 'perf_mode', 'compile_workers', 'cpu_priority', 'cpu_cores', 'dstorage_workers', 'fast_first_compile', 'play_workers', 'card_times', 'present_queue', 'kept_mips_mb', 'ownerless_views', 'dsp_reverb', 'precise_pacing', 'list_lock', 'view_cache', 'thread_qos', 'gpu_headroom', 'headroom_max', 'experience', 'gpu_vendor', 'perf_profile', 'perf_ab', 'affinity_mode', 'power_throttling', 'dgpu_preference', 'swap_effect_upgrade', 'resizable_bar_check', 'nvidia_profile', 'power_plan_mode', 'game_dvr', 'hags_preference', 'sha_cache_enabled', 'launch_log', 'frame_pacing_owner', 'fps_cap', 'crash_guard', 'resolution_scale', 'upscaler', 'texture_tier', 'shadow_tier', 'ray_tracing', 'crowd_density', 'streaming_budget_mb', 'pause_fps_cap', 'budget_model_version')
+$script:LnwSettingsExportKeys = @('preset', 'resolution', 'max_fps', 'fps_mode', 'frame_generation', 'fg_engine', 'cpu_assist', 'antilag2', 'reflex', 'no_tearing', 'audio_mmcss', 'even_pacing', 'skip_intro', 'lift_30fps', 'controls', 'display_mode', 'perf_mode', 'compile_workers', 'cpu_priority', 'cpu_cores', 'dstorage_workers', 'fast_first_compile', 'play_workers', 'card_times', 'present_queue', 'kept_mips_mb', 'ownerless_views', 'dsp_reverb', 'precise_pacing', 'list_lock', 'view_cache', 'thread_qos', 'gpu_headroom', 'headroom_max', 'experience', 'gpu_vendor', 'perf_profile', 'perf_ab', 'affinity_mode', 'power_throttling', 'dgpu_preference', 'swap_effect_upgrade', 'resizable_bar_check', 'nvidia_profile', 'power_plan_mode', 'game_dvr', 'hags_preference', 'sha_cache_enabled', 'launch_log', 'frame_pacing_owner', 'fps_cap', 'crash_guard', 'resolution_scale', 'upscaler', 'texture_tier', 'shadow_tier', 'ray_tracing', 'crowd_density', 'streaming_budget_mb', 'pause_fps_cap', 'budget_model_version', 'ps5_fidelity_untested')
 
 function Get-LnwSettingsCanonicalHash($settings) {
     $keys = @($settings.Keys | Sort-Object)
@@ -506,6 +509,7 @@ function Import-LnwSettings($cfg, [string]$Path, [string]$iniPath) {
         }
         if ($k -eq 'resolution' -and $v -notin @('1080p', '1440p', '4k')) { return @{ Ok = $false; Why = 'invalid resolution' } }
         if ($k -eq 'max_fps' -and $v -notin @('30', '60', '90', '120', '144', 'unlimited')) { return @{ Ok = $false; Why = 'invalid max_fps' } }
+        if ($k -eq 'ps5_fidelity_untested' -and $v -notin @('off', 'on')) { return @{ Ok = $false; Why = 'invalid ps5_fidelity_untested' } }
         $old = if ($cfg.Contains($k)) { [string]$cfg[$k] } else { '' }
         if ($old -ne $v) { [void]$diff.Add(('{0}: {1} -> {2}' -f $k, $(if ($old -eq '') { '(unset)' } else { $old }), $v)); $apply[$k] = $v }
     }

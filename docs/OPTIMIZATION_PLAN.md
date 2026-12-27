@@ -814,13 +814,17 @@ User/UI
 
 ---
 
-## ภาคผนวก A: พรีเซ็ต "ภาพสวยระดับ PS5 · 30 FPS" (เพิ่ม 27 ธ.ค. 2026)
+## ภาคผนวก A: พรีเซ็ต "ภาพสวยระดับ PS5 · 30 FPS" (เพิ่ม 27 ธ.ค. 2026 · ออกแบบใหม่แบบปลอดภัย 28 ธ.ค. 2026)
 
 เพิ่ม experience `ps5_fidelity30` และโหมดภาพ `perf_mode=ps5-fidelity` เป็นทางเลือกในแท็บ "ประสิทธิภาพ"
 (ไม่แก้ค่าเริ่มต้นของผู้ใช้เดิม และไม่แตะ `data.rpf`/ไฟล์เกม)
 
-- เป้าหมาย: ล็อก 30 FPS แบบ fidelity (ปิด frame generation) + ภาพสูงสุดที่ launcher/เกมรองรับ
-- ค่าหลัก: `preset=rtx4070-12-quality` (Series X profile + DLSS + stream 3000 MB), `upscaler_mode=native` (DLAA) เมื่อ RAM ≥ 32 GB + VRAM ≥ 12 GB, `max_fps=30`, `frame_generation=off`, `fps_cap=30`, `frame_pacing_owner=cap`, `reflex=off`, `no_tearing=0`, `cpu_assist=on`
-- โหมดภาพ `ps5-fidelity`: เขียนคีย์ภาพ high/ultra ลง `data\<title id>\settings.ini` ผ่าน `$ModeSettings` เดิม (ดูรายการใน `docs/PS5_FIDELITY_PRESET.md` และ `docs/perf/ps5_fidelity_mapping.json`)
-- ข้อจำกัด: คีย์กลุ่ม "Untested" ของเอนจินถูกเขียนแล้วแต่ผลภาพยังไม่ยืนยันด้วยตา; ต้องทดสอบในเกมก่อนสรุป; ไม่ต้องใช้ overlay และ overlay manifest ตั้งต้นเป็นปิด
-- งบประมาณ (VRAM/RAM/CPU) ของพรีเซ็ตนี้คำนวณใน budget model (`Get-LnwBudgetEstimate`) และอัปเดต UI ทันทีเมื่อเลือกการ์ด
+- เป้าหมาย: ล็อก 30 FPS แบบ fidelity (ปิด frame generation) + ภาพดีขึ้นโดยไม่ทำให้ texture streaming ขาด
+- **ดีไซน์ใหม่ (28 ธ.ค. 2026) หลังทดสอบเกมจริงแล้วเจอ missing textures/FPS 14–22** (หลักฐานใน `docs/PERF_RESULTS.md` ข้อ 13):
+  - `preset=rtx4070-12-balanced` (Series S + DLSS Quality + stream budget ค่าเริ่มต้นของเกม; AMD `amd16-quality`) — ไม่บีบ `--stream-budget 3000` อีก
+  - upscaler เป็น **quality เสมอ** (ไม่ไต่เป็น DLAA/native)
+  - `max_fps=30`, `frame_generation=off`, `fps_cap=30`, `frame_pacing_owner=cap`, `reflex=off`, `no_tearing=0`, `even_pacing=1`, `cpu_assist=on`
+  - โหมดภาพ `ps5-fidelity`: เขียนเฉพาะคีย์หน้า `picture` ที่ tested 3 คีย์ (`texture_detail=full`, `crowd_density=50%`, `traffic_density=50%`) ผ่าน `Get-ModeWrites`
+  - คีย์ untested 27 คีย์ย้ายไป `$Ps5UntestedSettings` เป็น opt-in (`ps5_fidelity_untested=off` ค่าเริ่มต้น; `on` จึงเขียน + มีคำเตือนใน UI/budget) — ดู `docs/PS5_FIDELITY_PRESET.md` และ `docs/perf/ps5_fidelity_mapping.json`
+- ข้อจำกัด: ยังไม่ทดสอบพรีเซ็ตใหม่อีกครั้งในเกม; ต้องทดสอบในเกมก่อนสรุป; ไม่ต้องใช้ overlay และ overlay manifest ตั้งต้นเป็นปิด
+- งบประมาณ (VRAM/RAM/CPU) ของพรีเซ็ตนี้คำนวณใน budget model (`Get-LnwBudgetEstimate`) ที่ scale quality 67% + delta คีย์ tested และอัปเดต UI ทันทีเมื่อเลือกการ์ด

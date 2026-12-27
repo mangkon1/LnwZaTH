@@ -101,10 +101,11 @@ $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 #  balanced  : the game's own values (keys a mode changed go back to the original file's).
 #  gpu-max   : spend spare GPU time on picture (textures, volumetrics, soft and RT shadows);
 #              meant for CPU-bound runs, where the FPS is set by the CPU anyway.
-#  ps5-fidelity : the "PS5-class fidelity at 30 FPS" preset: high/ultra GPU-side picture settings
-#              with a locked 30 FPS target and only light CPU-side trims (crowd/traffic 85%).
+#  ps5-fidelity : the "PS5-class fidelity at 30 FPS" preset (safe redesign): tested picture-page keys
+#              only (texture full, crowd/traffic 50%), DLSS/FSR Quality, locked 30 FPS target.
+#              The engine's "Untested" high/ultra keys are an explicit opt-in (ps5_fidelity_untested=on).
 #  auto      : picks one of them from the last analysed session (analysis.json).
-# These keys are on the engine's "Untested" page: the title reads them, the effect is not verified.
+# Unless noted above, these keys are on the engine's "Untested" page: the title reads them, the effect is not verified.
 $ModeNames = @('auto', 'cpu-saver', 'balanced', 'gpu-max', 'ps5-fidelity')
 $ModeSettings = @{
     'cpu-saver' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; rt_dynamic_shadows = 'off' }
@@ -116,22 +117,29 @@ $ModeSettings = @{
     # Textures, resolution, volumetrics, RT and the upscaler stay as they are (GPU side).
     'cpu-assist' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; particle_quality = 'medium'; crowd_density = '65%'; traffic_density = '75%' }
     'gpu-max'   = [ordered]@{ texture_detail = 'full'; texture_distance_all = '1.5'; volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'; shadow_soft_shadows = 'ultra'; rt_directional_shadows = 'high'; rt_local_shadows = 'high' }
-    # PS5-class fidelity at 30 FPS (experience card ps5_fidelity30). Every key below is in
-    # LnwZaTH.settings-catalog.txt and is written to the game's own settings.ini (write_game_settings=1);
-    # the engine's "Untested" page keys are read by the title but their exact visual effect is not
-    # independently verified. GPU-side picture goes to high/ultra; CPU-side only crowd/traffic 85%
-    # and HD vehicles 4 (keeps the 6-thread CPU at 30 FPS without cutting GPU detail).
+    # PS5-class fidelity at 30 FPS (experience card ps5_fidelity30). SAFE DEFAULT: only keys from the
+    # engine's tested "picture" page (LnwZaTH.settings-catalog.txt). The earlier version wrote 27
+    # "Untested" page keys (texture distances/streaming high, ultra shadows/volumetrics, RT shadows)
+    # on top of a 3000 MB stream budget and starved texture streaming on the test PC (millions of
+    # refused streamed-texture requests -> missing/grey blocks). Those keys now live in
+    # $Ps5UntestedSettings and are written only when ps5_fidelity_untested=on.
     'ps5-fidelity' = [ordered]@{
-        texture_detail = 'full'; texture_streaming_quality = 'high'
-        texture_distance_all = '1.5'; texture_distance_buildings = '1.5'; texture_distance_objects = '1.5'; texture_distance_hd_models = '1.5'; texture_distance_distant = '2'
-        directional_shadow_quality = 'high'; shadow_soft_shadows = 'ultra'; shadow_long_shadows = 'on'; shadow_grass_shadows = 'high'; shadow_alpha_shadow_quality = 'high'; local_shadow_quality = 'high'
-        volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'
-        global_illumination_quality = 'high'; reflection_quality = 'high'; mirror_quality = 'high'
-        water_quality = 'high'; water_lighting_quality = 'high'; particle_quality = 'high'; decal_quality = 'high'; tree_quality = 'high'
-        grass_lod = '1'; object_detail_distance = '1'
-        rt_directional_shadows = 'high'; rt_local_shadows = 'high'
-        crowd_density = '85%'; traffic_density = '85%'; vehicle_hd_count = '4'
+        texture_detail = 'full'; crowd_density = '50%'; traffic_density = '50%'
     }
+}
+# Opt-in only (ini key ps5_fidelity_untested, default off): the high/ultra keys from the engine's
+# "Untested" page. They are read by the title but their effect is not independently verified and the
+# real-session test showed texture streaming starvation with a small stream budget.
+$Ps5UntestedSettings = [ordered]@{
+    texture_streaming_quality = 'high'
+    texture_distance_all = '1.5'; texture_distance_buildings = '1.5'; texture_distance_objects = '1.5'; texture_distance_hd_models = '1.5'; texture_distance_distant = '2'
+    directional_shadow_quality = 'high'; shadow_soft_shadows = 'ultra'; shadow_long_shadows = 'on'; shadow_grass_shadows = 'high'; shadow_alpha_shadow_quality = 'high'; local_shadow_quality = 'high'
+    volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'
+    global_illumination_quality = 'high'; reflection_quality = 'high'; mirror_quality = 'high'
+    water_quality = 'high'; water_lighting_quality = 'high'; particle_quality = 'high'; decal_quality = 'high'; tree_quality = 'high'
+    grass_lod = '1'; object_detail_distance = '1'
+    rt_directional_shadows = 'high'; rt_local_shadows = 'high'
+    vehicle_hd_count = '4'
 }
 $ManagedKeys = @('resolution', 'frame_rate', 'upscaler', 'upscaler_mode', 'frame_generation', 'frame_generator', 'antilag2')
 
@@ -208,6 +216,9 @@ $IniKeys = [ordered]@{
     shader_warm = 'auto'; pause_fps_cap = '0'
     # P2/P5: opt-in self-update (off by default), game-version guard, in-launcher guide progress
     auto_update = 'off'; game_build = ''
+    # PS5 fidelity card: on = also write the engine's "Untested" page keys (warning: caused texture
+    # streaming starvation / missing textures on the test PC; default off, tested picture keys only)
+    ps5_fidelity_untested = 'off'
     guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
     guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
 }
@@ -257,6 +268,7 @@ function Read-Ini {
     if ($map['stream_budget'] -notmatch '^(\d+|auto|default)?$') { $map['stream_budget'] = '' }
     if ($map['dstorage_workers'] -notin @('auto', '4', '6', '8', '12')) { $map['dstorage_workers'] = 'auto' }
     if ($map['menu_lang'] -notin @('auto', 'th', 'en')) { $map['menu_lang'] = 'auto' }
+    if ($map['ps5_fidelity_untested'] -notin @('off', 'on')) { $map['ps5_fidelity_untested'] = 'off' }
     if ($map['sub_lang'] -in @('th-l2', 'th-l3')) { $map['sub_lang'] = 'th-l1' }
     elseif ($map['sub_lang'] -notin @('original', 'th-l1')) { $map['sub_lang'] = 'original' }
     $lps = ([string]$map['lang_pack_source']).Trim()
@@ -446,11 +458,9 @@ function Get-ScaleCeiling($preset, $gpu, $cpu) {
 }
 function Get-EffectiveScale($preset, $cfg, $gpu, $cpu) {
     $base = [string]$preset.Scale
-    # PS5-class fidelity card: use the sharpest upscaler step this PC's memory allows (native DLAA /
-    # FSR native AA on 32 GB RAM + 12 GB+ VRAM with the Series X profile; lower on smaller PCs).
-    if ($cfg -and $cfg.Contains('experience') -and [string]$cfg['experience'] -eq 'ps5_fidelity30' -and [string]$preset.Profile -eq 'series-x') {
-        return (Get-ScaleCeiling $preset $gpu $cpu)
-    }
+    # PS5-class fidelity card: always DLSS/FSR Quality (never DLAA/native) for GPU headroom; the
+    # preset itself uses DLSS Quality and the headroom ladder must not raise it for this card.
+    if ([string]$cfg['experience'] -eq 'ps5_fidelity30' -or [string]$cfg['perf_mode'] -eq 'ps5-fidelity') { return $base }
     $i = [array]::IndexOf($ScaleLadder, $base)
     if ($i -lt 0 -or $cfg['gpu_headroom'] -eq 'off') { return $base }
     $step = 0; [void][int]::TryParse([string]$cfg['headroom_step'], [ref]$step)
@@ -655,6 +665,8 @@ function Get-ModeWrites($cfg, [string]$mode, [string]$file, $overlay) {
     $current = Get-SettingsEntries (Read-SettingsFile $file)
     $orig = Get-OriginalEntries $file
     $all = @(); foreach ($m in $ModeSettings.Keys) { foreach ($k in $ModeSettings[$m].Keys) { if ($k -notin $all) { $all += $k } } }
+    # Opt-in PS5 untested keys are tracked too, so turning ps5_fidelity_untested off clears them back.
+    if ($Ps5UntestedSettings) { foreach ($k in $Ps5UntestedSettings.Keys) { if ($k -notin $all) { $all += $k } } }
     foreach ($mk in $vals.Keys) { if ($mk -notin $all) { $all += $mk } }
     $write = [ordered]@{}; $kept = @(); $set = @{}; $clear = @()
     foreach ($k in $all) {
@@ -1273,7 +1285,9 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($assist.Active) { Write-Host (T 'assist.explain') -ForegroundColor DarkGray }
     Write-Host (T 'row.settings' $(if ($writeGame) { $settingsFile + (T 'row.settings_ini') } else { T 'row.settings_env' }))
     $managed = if ($writeGame) { Get-ManagedWrites $cfg $game $settingsFile ([bool]$assist.Active) } else { @{ Write = [ordered]@{}; Kept = @() } }
-    $modeW = if ($writeGame -and $cfg['game_settings_policy'] -ne 'never') { Get-ModeWrites $cfg $pm.Mode $settingsFile $null } else { @{ Write = [ordered]@{}; Kept = @(); Set = @{}; Clear = @() } }
+    $modeOverlay = $null
+    if ($pm.Mode -eq 'ps5-fidelity' -and [string]$cfg['ps5_fidelity_untested'] -eq 'on') { $modeOverlay = $Ps5UntestedSettings }
+    $modeW = if ($writeGame -and $cfg['game_settings_policy'] -ne 'never') { Get-ModeWrites $cfg $pm.Mode $settingsFile $modeOverlay } else { @{ Write = [ordered]@{}; Kept = @(); Set = @{}; Clear = @() } }
     foreach ($k in $modeW.Write.Keys) { $managed.Write[$k] = $modeW.Write[$k] }
     $managed.Kept += $modeW.Kept
     foreach ($k in $managed.Write.Keys) { Write-Host (T 'row.write' $k $(if ($null -eq $managed.Write[$k]) { T 'row.write_removed' } else { $managed.Write[$k] })) }
@@ -1822,11 +1836,11 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     $weak = [bool]($guard -and $guard.Preset -eq 'lowend')
     $hz = if ($gpu.RefreshHz -gt 0) { [int]$gpu.RefreshHz } else { 60 }
     $screenH = if ($gpu.ScreenH -gt 0) { [int]$gpu.ScreenH } else { 1080 }
-    $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } 'ps5_fidelity30' { 'quality' } default { 'balanced' } }
+    $step = switch ($exp) { 'smooth' { 'performance' } 'quality' { 'quality' } 'ps5_fidelity30' { 'balanced' } default { 'balanced' } }
     # Preset: the card's own family (RTX 4070 12 GB / AMD 16 GB), 8 GB, or low-end.
     if ($weak) { $v.preset = 'lowend' }
     elseif ($gpu.VramGB -gt 0 -and $gpu.VramGB -lt 11) { $v.preset = 'lowvram-8gb' }
-    elseif ($gpu.IsAmd) { $v.preset = "amd16-$step" }
+    elseif ($gpu.IsAmd) { $v.preset = $(if ($exp -eq 'ps5_fidelity30') { 'amd16-quality' } else { "amd16-$step" }) }
     else { $v.preset = "rtx4070-12-$step" }
     # Output size: the screen's own, up to 1440p; 4K only for Best looking on a 4K screen with 16 GB.
     $res = if ($screenH -ge 1440) { '1440p' } else { '1080p' }
@@ -1865,6 +1879,9 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     $v.compile_workers = 'auto'; $v.play_workers = 'auto'; $v.cpu_cores = 'auto'; $v.cpu_priority = 'normal'
     $v.dstorage_workers = 'auto'; $v.fast_first_compile = '0'; $v.present_queue = $(if ($gpu.IsNvidia) { '1' } else { '0' }); $v.card_times = '0'
     $v.stream_budget = ''; $v.kept_mips_mb = '256'; $v.ownerless_views = '1048576'
+    # PS5 fidelity card: default writes only the tested picture-page keys; the engine's "Untested"
+    # keys are opt-in (ps5_fidelity_untested=on). Other cards leave the flag off.
+    $v.ps5_fidelity_untested = 'off'
     # Round 14: verified fetch of missing runtime files before play; reverb DSP bypassed on CPU-bound runs.
     $v.auto_runtimes = '1'; $v.dsp_reverb = 'auto'
     # Performance log: light, silently (the analyzer and Auto mode read it).

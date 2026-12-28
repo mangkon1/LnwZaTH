@@ -265,6 +265,30 @@ Session `logs\perf\20261228_225226_rtx4070-12-balanced` — `launch.json`: prese
 - สรุป: **เร็วขึ้น ~13%** (17.72 → 20.06 fps) frame time ลดลง 57.1 → 50.9 ms, **VRAM ลด ~2 GB** (8.44 → 6.48 GB), ไม่มี refusal — แต่ยัง **CPU-bound** (ทุกคอร์ 88–89%, gpu_wait 0) จึงยังไม่ถึง 30 FPS คงที่; GPU ยังเหลือ headroom ~20% และ VRAM เหลือ ~4.7 GB
 - หมายเหตุ: รอบทดสอบมี crash ตอนเริ่ม 1 ครั้ง (`0xC0000005 write 0x0` ใน engine pipeline compile ที่ 76 วิ หลัง force-stop รอบก่อน) — reset crash guard (`-PerfResetSafeMode`) แล้วรันใหม่ผ่าน 318 วิ ไม่ reproduce; ก่อนหน้าเคย force-stop รอบทดสอบที่เมนู 1 ครั้ง (ไม่ได้นับเป็นผลของ DLSS); ไม่ได้เทียบภาพด้วยตา/ไม่แคปจอ
 
+## 15. แก้บั๊ก Frame Gen ล็อก 15 FPS + ปลดเพดาน FPS + DLSS MFG 3x/4x + Reflex (28 ธ.ค. 2026)
+
+### อาการและสาเหตุจากเซสชันจริง `logs\perf\20261228_230238_rtx4070-12-balanced` (ผู้ใช้เล่นอยู่ 23:02–23:26)
+- `launch.json`: `preset=rtx4070-12-balanced`, `max_fps=30`, `frame_rate=30`, `frame_generation=off`, `dlss_preset=K`; `console.log` บรรทัด 6: launch env `LARP_FRAME_RATE=30`, `LARP_REFLEX=off`, `LARP_EVEN_PACING=1`, `LARP_PRECISE_PACING=1`, `LARP_PRESENT_QUEUE=1`
+- `console.log` บรรทัด 24: `... reflex=on ...; fixed by the environment: frame_rate=30 (LARP_FRAME_RATE), reflex=off (LARP_REFLEX)` — ค่าที่ผู้ใช้เปลี่ยนใน F10 (`desired_fps` 30→60, `reflex=on`) ถูก env ของ launcher ตรึงทับ
+- F10 (`console.log` บรรทัด 36–54): `frame_generation off -> 2x` (16:04:43), `frame_generator ... -> mvfg -> ... -> dlss`, ลอง `2x -> 4x -> 2x -> 3x -> 4x -> 6x -> 2x`
+- `perf.csv`:
+  - FG off (t=360–361): real/shown ~24.1–24.8 fps, `avg_ms` ~40–41 ms
+  - FG 2x (t=117–120): **real 15.0 / shown 30.0**, `avg_ms` 66.67 ms exact ทุกแถว, `fg_x=2`
+  - FG 4x (MVFG, t=371–372): **real 15.0 / shown 30.0**, `avg_ms` ~66.9 ms; `console.stderr.log`: `frame generation shown: 15.0 pictures/s (1 generated, 75 the title's, 0 late and left out)` → MVFG ไม่ได้สร้างเฟรมจริง
+- `console.log` บรรทัด 30: `frame generation by DLSS available: at most 1 generated to each frame of the title (2x)` — DLSS 3x/4x ใช้ไม่ได้เพราะยังไม่เปิด MFG Unlocker (`LARP_MFG_UNLOCKER`), F10 เลยได้แค่ 2x หรือต้องไป MVFG
+
+**สาเหตุ lock 15:** พรีเซ็ต PS5 เดิมตั้ง `max_fps=30`, `fps_cap=30`, `frame_pacing_owner=cap` → `LARP_FRAME_RATE=30` + `frame_rate=30` ของเกม; เมื่อเปิด Frame Gen ปัจจัย pacing/เพดาน 30 ถูกใช้กับการแสดงผลต่อเนื่อง ทำให้ title frame จริงถูกตรึงที่ 15.0 fps (period 66.7 ms = 2×33.3 ms) และแสดง 30 fps แทนที่จะเป็น real ~20 → shown ~40; `desired_fps=60` ใน F10 แก้ไม่ได้เพราะ `LARP_FRAME_RATE=30` ตรึงค่าไว้. Input lag สูงเพราะ (1) `LARP_REFLEX=off` ตรึง Reflex ปิดทับ F10 `reflex=on` (2) real base 15 fps = 66.7 ms/frame + คิว FG (3) ไม่มี MFG Unlocker จึงไม่ได้ DLSS MFG จริง
+
+### สิ่งที่แก้
+- `ps5_fidelity30` ใหม่: `max_fps=unlimited` (Get-FpsPlan → title `frame_rate=240`, ไม่ใส่ `LARP_FRAME_RATE`), `frame_generation=3x`, `fg_engine=dlss`, `mfg_unlocker=auto` → `LARP_MFG_UNLOCKER=1`, `fps_cap=0`, `frame_pacing_owner=auto` (Reflex เป็นเจ้าของ pacing), `reflex=boost`, `no_tearing=0`, `even_pacing=1`, `cpu_assist=on`; ยังคง DLSS 4.5 preset K + `upscaler_sharpening=0.2` + tested keys 4 คีย์, untested 27 คีย์ปิดดีฟอลต์
+- `Get-FpsPlan` รับ `$mfg`: RTX 40/50 + MFG Unlocker อนุญาต DLSS 3x–6x (`Generator=dlss`), RTX 50 ทำ MFG ได้เอง, ปิด unlocker = DLSS สูงสุด 2x, auto 3x โดยไม่มี unlocker = MVFG; `unlimited` → `FrameRate=240` (ไม่ถูกบีบเป็น 60); สรุป plan ใหม่ `plan.no_fg_unlimited` / `plan.fg_unlimited`
+- `FrameGens` = `auto, off, 2x, 3x, 4x, 5x, 6x`; CLI `-FrameGen` รับ 5x/6x; Advanced tab เพิ่ม 5x/6x; Pro Mode มี combo `frame_generation`, `mfg_unlocker`, `reflex` (TH/EN) พร้อมคำเตือน latency; `launch.json` บันทึก `mfg_unlocker`
+- `mfg_unlocker=auto` เป็น ini key ใหม่ (default.ini), export/import validate, budget model: `unlimited` นับเป็น 60 Hz ในสมการ CPU, factors เป็น `FPS unlocked (unlimited), Frame Gen 3x + Reflex Boost`
+- ต้อง restart เกมเพื่อใช้ค่าที่เปลี่ยน (F10/hot reload อย่างเดียวไม่พอ เพราะ env/title frame_rate อ่านตอน start); เกมผู้ใช้ที่รันอยู่ตอนแก้ (PID 18968) ไม่ถูก kill/รบกวน — `LnwZaTH.ini` ถูกอัปเดตบนดิสก์แล้ว (backup `backups\pre-fg-unlock-20261228_232547\`)
+
+### ผลวัดในเกม (FG off / 2x / 3x / 4x)
+- ยังไม่ได้วัดรอบใหม่ในหน้านี้: เกมผู้ใช้รันอยู่ตลอดเวลาที่แก้ (ห้าม kill) — ต้อง restart เกมแล้วเปิดผ่าน launcher ใหม่ (หรือรัน `tests\Test-LnwZaTH-FgCap.ps1` สำหรับ logic; ดูผลจริงเมื่อปิดเกมแล้ววัดในรอบถัดไป)
+
 ## 7.2 ปรับ layout แท็บ "ประสิทธิภาพ": ประมาณการเป็นพระเอก, live status เป็นรอง (27 ธ.ค. 2026)
 
 - ลำดับใหม่ในแท็บประสิทธิภาพ: ชื่อแท็บ → **การ์ดประมาณการ 3 ใบ (VRAM / RAM / CPU)** → การ์ด experience (ตัวควบคุม) → **"สถานะเครื่องตอนนี้ (ของจริง) — ไม่ใช่ประมาณการ"** (การ์ดเล็กลง, ด้านล่างสุด)

@@ -19,7 +19,7 @@ param(
     [string]$MaxFps,
     [ValidateSet('framegen', 'native')]
     [string]$FpsMode,
-    [ValidateSet('auto', 'off', '2x', '3x', '4x')]
+    [ValidateSet('auto', 'off', '2x', '3x', '4x', '5x', '6x')]
     [string]$FrameGen,
     [switch]$ClearCache,
     [ValidateSet('off', 'light', 'detailed')]
@@ -170,7 +170,7 @@ $Presets = [ordered]@{
 }
 $Resolutions = @('1080p', '1440p', '4k')
 $FpsChoices = @('30', '60', '90', '120', '144', 'unlimited')
-$FrameGens = @('auto', 'off', '2x', '3x', '4x')
+$FrameGens = @('auto', 'off', '2x', '3x', '4x', '5x', '6x')
 $PerfModes = @('off', 'light', 'detailed')
 # frame_rate values the game's settings.ini accepts (any other value is ignored there).
 $FrameRateSteps = @(30, 40, 60, 90, 120, 144, 240)
@@ -223,6 +223,10 @@ $IniKeys = [ordered]@{
     # DLSS upscaler model preset: auto = engine default (M); J/K/L/M = DLSS 4.5 transformer presets
     # (LARP_DLSS_PRESET). ps5_fidelity30 asks K: NVIDIA's recommended model for DLSS Quality/Balanced.
     dlss_preset = 'auto'
+    # Built-in MFG Unlocker (LARP_MFG_UNLOCKER): auto = on only when a DLSS 3x-6x plan needs it on RTX 40/50;
+    # on = always on for RTX 40/50 (F10 then offers 3x-6x with DLSS); off = never. Compatibility mod path:
+    # 3x-6x adds latency and needs DLSS-G 310.1+ (310.9.16 is installed).
+    mfg_unlocker = 'auto'
     guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
     guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
 }
@@ -274,6 +278,7 @@ function Read-Ini {
     if ($map['menu_lang'] -notin @('auto', 'th', 'en')) { $map['menu_lang'] = 'auto' }
     if ($map['ps5_fidelity_untested'] -notin @('off', 'on')) { $map['ps5_fidelity_untested'] = 'off' }
     if ($map['dlss_preset'] -notin @('auto', 'J', 'K', 'L', 'M')) { $map['dlss_preset'] = 'auto' }
+    if ($map['mfg_unlocker'] -notin @('auto', 'off', 'on')) { $map['mfg_unlocker'] = 'auto' }
     if ($map['sub_lang'] -in @('th-l2', 'th-l3')) { $map['sub_lang'] = 'th-l1' }
     elseif ($map['sub_lang'] -notin @('original', 'th-l1')) { $map['sub_lang'] = 'original' }
     $lps = ([string]$map['lang_pack_source']).Trim()
@@ -337,7 +342,7 @@ function Get-SteadyBase([double]$want, [int]$mult, [int]$hz) {
 #  low-end preset     : auto leaves FG off (a base under 25 FPS makes generated frames worse).
 function Test-DlssDll { return (Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlss.dll')) }
 function Test-DlssFgDll { return (Test-Path -LiteralPath (Join-Path $Root 'bin\dlss\nvngx_dlssg.dll')) }
-function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engine = 'auto', [string]$presetKey = '') {
+function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engine = 'auto', [string]$presetKey = '', [bool]$mfg = $false) {
     $unl = ($maxFps -eq 'unlimited')
     $max = if ($unl) { 240 } else { [int]$maxFps }
     $plan = @{ FrameRate = ''; FrameGen = 'off'; Generator = ''; Multiplier = 1; HighModes = $false; Summary = ''; Experimental = $false }
@@ -345,13 +350,15 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
     $g0 = $script:gpu
     $nv = [bool]($g0 -and $g0.IsNvidia)
     $nvFg = $nv -and $g0.Arch -in 'ada', 'blackwell'
+    # Multi-frame DLSS (3x-6x): RTX 50 native; RTX 40 with the engine's built-in MFG Unlocker enabled.
+    $nvMfg = [bool]($nvFg -and ($mfg -or ($g0.Arch -eq 'blackwell')))
     $genFor = {
         param($m)
         if ($engine -in 'fsr', 'mvfg', 'dlss') { if ($engine -eq 'dlss' -and -not $nvFg) { return 'fsr' }; return $engine }
-        if ($m -le 2) { if ($nvFg -and (Test-DlssFgDll)) { 'dlss' } else { 'fsr' } } else { 'mvfg' }
+        if ($m -le 2) { if ($nvFg -and (Test-DlssFgDll)) { 'dlss' } else { 'fsr' } } elseif ($nvMfg -and (Test-DlssFgDll)) { 'dlss' } else { 'mvfg' }
     }
     $genName = { param($g) switch ($g) { 'fsr' { 'FSR FG' } 'dlss' { 'DLSS FG' } default { 'MVFG' } } }
-    $capTwo = { param($g) $g -in 'fsr', 'dlss' }
+    $capTwo = { param($g) if ($g -eq 'fsr') { return $true }; if ($g -eq 'dlss') { return (-not $nvMfg) }; return $false }
     if ($mode -eq 'native') {
         $rate = $FrameRateSteps[0]; foreach ($x in $FrameRateSteps) { if ($x -le $max) { $rate = $x } }
         $plan.FrameRate = [string]$rate
@@ -394,17 +401,17 @@ function Get-FpsPlan([string]$maxFps, [string]$mode, [string]$fg, [string]$engin
     }
     if ($m -gt 1 -and (& $capTwo (& $genFor $m))) { $m = 2 }
     if ($m -le 1) {
-        $base = if ($pick) { [math]::Min($pick[0], $(if ($unl) { 60 } else { Get-Base $max })) } elseif ($unl) { 60 } else { Get-Base $max }
+        $base = if ($pick) { [math]::Min($pick[0], $(if ($unl) { 240 } else { Get-Base $max })) } elseif ($unl) { 240 } else { Get-Base $max }
         $plan.FrameRate = [string]$base
-        $plan.Summary = T 'plan.no_fg' $base
+        $plan.Summary = if ($unl) { T 'plan.no_fg_unlimited' } else { T 'plan.no_fg' $base }
         return $plan
     }
     if ($pick -and $m -eq $pick[1]) { $base = $pick[0] }
-    elseif ($unl) { $base = 60 }
+    elseif ($unl) { $base = 240 }
     else { $base = Get-Base ($max / $m) }
     $plan.FrameRate = [string]$base
     $plan.FrameGen = "${m}x"; $plan.Multiplier = $m; $plan.Generator = (& $genFor $m)
-    $plan.Summary = T 'plan.fg' $base (& $genName $plan.Generator) $m ($base * $m)
+    $plan.Summary = if ($unl) { T 'plan.fg_unlimited' (& $genName $plan.Generator) $m } else { T 'plan.fg' $base (& $genName $plan.Generator) $m ($base * $m) }
     return $plan
 }
 
@@ -1023,7 +1030,10 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     if ($dlssPreset -notin @('auto', 'J', 'K', 'L', 'M')) { $dlssPreset = 'auto' }
     # Existing ps5_fidelity30 configs made before dlss_preset existed: auto on that card means K.
     if ($dlssPreset -eq 'auto' -and [string]$cfg['experience'] -eq 'ps5_fidelity30') { $dlssPreset = 'K' }
-    $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
+    $mfgMode = [string]$cfg['mfg_unlocker']
+    if ($mfgMode -notin @('auto', 'off', 'on')) { $mfgMode = 'auto' }
+    $mfgAllow = ($mfgMode -ne 'off')
+    $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey $mfgAllow
     $assist = Get-CpuAssist $cfg $Cpu $gpu
     $ap = Get-AssistPlan $assist $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
     if ($ap) { $plan = $ap }
@@ -1141,6 +1151,12 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     }
     # DLSS model preset (DLSS 4.5 transformer): explicit J/K/L/M -> LARP_DLSS_PRESET; auto leaves the engine default (M).
     if ($dlssPreset -ne 'auto' -and $upscaler -eq 'dlss') { $envs['LARP_DLSS_PRESET'] = $dlssPreset }
+    # Built-in MFG Unlocker: DLSS multi-frame (3x-6x) on RTX 40 Ada needs it when the plan asks DLSS > 2x
+    # (or mfg_unlocker=on); RTX 50 Blackwell does 3x-6x natively, env only when forced on.
+    $mfgEnv = $false
+    if ($gpu.IsNvidia -and $gpu.Arch -eq 'ada' -and $mfgMode -ne 'off' -and ($mfgMode -eq 'on' -or ($plan.Generator -eq 'dlss' -and $plan.Multiplier -gt 2))) { $mfgEnv = $true }
+    elseif ($gpu.IsNvidia -and $gpu.Arch -eq 'blackwell' -and $mfgMode -eq 'on') { $mfgEnv = $true }
+    if ($mfgEnv) { $envs['LARP_MFG_UNLOCKER'] = '1' }
     # DLSS frame generation runs on the engine's built-in NGX path: no Streamline interposer in the present chain.
     if ($plan.FrameGen -ne 'off' -and $plan.Generator -eq 'dlss') { $envs['LARP_FG_BACKEND'] = 'ngx' }
     if (-not $writeGame) {
@@ -1332,6 +1348,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         frame_rate = $plan.FrameRate; frame_generation = $plan.FrameGen; frame_generator = $plan.Generator; multiplier = $plan.Multiplier
         upscaler = $upscaler; upscaler_mode = $scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
         dlss_preset = $(if ($envs['LARP_DLSS_PRESET']) { [string]$envs['LARP_DLSS_PRESET'] } else { 'default' })
+        mfg_unlocker = $(if ($envs['LARP_MFG_UNLOCKER']) { 'on' } else { 'off' })
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']
@@ -1860,16 +1877,18 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     if ($weak -or $v.preset -eq 'lowvram-8gb') { $res = '1080p' }
     $v.resolution = $res
     # Frame rate: frame generation over a real cap (the plan picks the cap and the generator).
-    # ps5_fidelity30: locked 30 FPS with no frame generation (fidelity picture, steady cadence).
+    # ps5_fidelity30 (28 Dec 2026 update): FPS limit UNLOCKED (max_fps=unlimited -> title frame_rate 240),
+    # DLSS Frame Gen 3x (DLSS MFG via the engine's MFG Unlocker on RTX 40; MVFG/2x fallback), Reflex Boost
+    # for low latency; no launcher FPS cap (frame_pacing_owner=auto -> Reflex owns pacing).
     $v.fps_mode = 'framegen'; $v.frame_generation = 'auto'; $v.fg_engine = 'auto'
     $v.max_fps = switch ($exp) {
         'smooth' { if ($hz -ge 110) { '120' } else { '60' } }
         'quality' { '60' }
-        'ps5_fidelity30' { '30' }
+        'ps5_fidelity30' { 'unlimited' }
         default { if ($hz -ge 85) { '90' } else { '60' } }
     }
-    if ($exp -eq 'ps5_fidelity30') { $v.frame_generation = 'off' }
-    if ($weak) { $v.max_fps = '30'; $v.frame_generation = 'off' }
+    if ($exp -eq 'ps5_fidelity30') { $v.frame_generation = '3x'; $v.fg_engine = 'dlss' }
+    if ($weak) { $v.max_fps = '30'; $v.frame_generation = 'off'; $v.fg_engine = 'auto' }
     # Settings mode: CPU work down for Smoothest, the game's own for Balanced (auto from the last
     # session), spare GPU time into picture for Best looking on 16 GB cards, high/ultra GPU settings
     # for the PS5-class fidelity card.
@@ -1882,9 +1901,10 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     # tear-free borderless below 100 Hz; present queue on NVIDIA (its engine default, stated explicitly).
     $v.even_pacing = '1'; $v.antilag2 = $(if ($gpu.IsAmd) { '1' } else { '0' }); $v.reflex = $(if ($gpu.IsNvidia) { 'boost' } else { 'on' })
     $v.audio_mmcss = '0'; $v.no_tearing = $(if ($hz -gt 0 -and $hz -lt 100) { '1' } else { '0' })
-    # PS5 fidelity: one pacing owner only (launcher cap at 30 FPS) - no Reflex and no tear-free lock.
+    # PS5 fidelity: no launcher FPS cap; Reflex (on/boost) and tearing allowed give the lowest latency
+    # with frame generation (no VSync overlap). Other cards keep the tear-free 1 rule under 100 Hz.
     $v.fps_cap = '0'; $v.frame_pacing_owner = 'auto'
-    if ($exp -eq 'ps5_fidelity30') { $v.reflex = 'off'; $v.no_tearing = '0'; $v.fps_cap = '30'; $v.frame_pacing_owner = 'cap' }
+    if ($exp -eq 'ps5_fidelity30') { $v.no_tearing = '0' }
     $v.display_mode = 'borderless'; $v.lift_30fps = '0'
     $v.clear_cache_on_change = '1'; $v.set_gpu_preference = '1'
     # Threads and memory: the engine's and the launcher's measured defaults.
@@ -1897,6 +1917,8 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     # DLSS 4.5 Super Resolution model preset: NVIDIA's Recommended map asks K for Quality/Balanced/DLAA,
     # M for Performance and L for Ultra Performance. The PS5 card runs DLSS Quality -> K.
     $v.dlss_preset = if ($exp -eq 'ps5_fidelity30') { 'K' } else { 'auto' }
+    # MFG Unlocker (DLSS 3x-6x on RTX 40): auto = enable when the plan asks DLSS multi-frame.
+    $v.mfg_unlocker = 'auto'
     # Round 14: verified fetch of missing runtime files before play; reverb DSP bypassed on CPU-bound runs.
     $v.auto_runtimes = '1'; $v.dsp_reverb = 'auto'
     # Performance log: light, silently (the analyzer and Auto mode read it).
@@ -1919,7 +1941,7 @@ function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
     $rk = (Resolve-Preset $c['preset'] $gpu $guard).Key
     $p = $Presets[$rk]
     $ups = Get-Upscaler $p $gpu
-    $plan = Get-FpsPlan $c['max_fps'] $c['fps_mode'] $c['frame_generation'] $c['fg_engine'] $rk
+    $plan = Get-FpsPlan $c['max_fps'] $c['fps_mode'] $c['frame_generation'] $c['fg_engine'] $rk ([string]$c['mfg_unlocker'] -ne 'off')
     $as = Get-CpuAssist $c $cpu $gpu
     $ap = Get-AssistPlan $as $c['max_fps'] $c['fps_mode'] $c['frame_generation'] $c['fg_engine'] $rk
     if ($ap) { $plan = $ap }
@@ -1935,9 +1957,10 @@ function Get-ExperienceSummary([string]$exp, $cfg, $gpu, $guard, $cpu) {
     $qualityWord = switch ($lvl) { 5 { T 'exp.q_native' } 3 { T 'exp.q_sharp' } 2 { T 'exp.q_high' } 1 { T 'exp.q_good' } default { T 'exp.q_light' } }
     $upsText = "$upsName " + [string]$effScale
     $upsRank = $lvl
-    $total = [int]$plan.FrameRate * [math]::Max(1, [int]$plan.Multiplier)
+    $unlSum = ([string]$c['max_fps'] -eq 'unlimited')
+    $total = if ($unlSum) { 0 } else { [int]$plan.FrameRate * [math]::Max(1, [int]$plan.Multiplier) }
     # Round 9: with the steady frame lock (even pacing) the card says the rate is held, not a peak.
-    $fps = if ($c['even_pacing'] -eq '1') { T 'exp.fps_steady' $total } elseif ($plan.Multiplier -gt 1) { T 'exp.fps_upto' $total } else { T 'exp.fps' $plan.FrameRate }
+    $fps = if ($unlSum) { T 'play.unlimited' } elseif ($c['even_pacing'] -eq '1') { T 'exp.fps_steady' $total } elseif ($plan.Multiplier -gt 1) { T 'exp.fps_upto' $total } else { T 'exp.fps' $plan.FrameRate }
     $fgText = if ($plan.Multiplier -gt 1) { T 'exp.fg_on' ([string]$plan.Multiplier) } else { T 'exp.fg_off' }
     $res = if ($c['resolution'] -eq '4k') { '4K' } else { $c['resolution'] }
     $dot = [string][char]0x00B7
@@ -2226,8 +2249,8 @@ function Show-Advanced($cfg, $gpu, $owner) {
     $resBox = New-Combo $cGfx 16 122 164 @('1080p', (T 'res.recommended'), '4K') ([array]::IndexOf($Resolutions, $cfg['resolution']))
     [void]$script:LnwBindings.Add(@{ C = $resBox; P = 'Items'; K = @('1080p', 'res.recommended', '4K') })
     $cap = Set-TH (New-Caption $cGfx '' 192 96) 'lbl.frame_generation'
-    $fgBox = New-Combo $cGfx 192 122 212 @((T 'fg.auto'), (T 'fg.off'), '2x', '3x', '4x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
-    [void]$script:LnwBindings.Add(@{ C = $fgBox; P = 'Items'; K = @('fg.auto', 'fg.off', '2x', '3x', '4x') })
+    $fgBox = New-Combo $cGfx 192 122 212 @((T 'fg.auto'), (T 'fg.off'), '2x', '3x', '4x', '5x', '6x') ([array]::IndexOf($FrameGens, $cfg['frame_generation']))
+    [void]$script:LnwBindings.Add(@{ C = $fgBox; P = 'Items'; K = @('fg.auto', 'fg.off', '2x', '3x', '4x', '5x', '6x') })
     # Round 13: vendor low-latency control in Graphics card (NVIDIA Reflex / AMD Anti-Lag 2)
     $reflexChoices = @('on', 'boost', 'off')
     $reflexCap = Set-TH (New-Caption $cGfx '' 16 158) 'lbl.reflex'
@@ -2718,7 +2741,7 @@ function Show-Advanced($cfg, $gpu, $owner) {
         Set-Segment $fpsBtns $script:fpsIndex
         Set-Segment $modeBtns $script:modeIndex
         $mode = if ($script:modeIndex -eq 1) { 'native' } else { 'framegen' }
-        $plan = Get-FpsPlan $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine'] $rk
+        $plan = Get-FpsPlan $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine'] $rk ([string]$cfg['mfg_unlocker'] -ne 'off')
         $asCfg = @{ cpu_assist = $(if ($script:assistAuto) { 'auto' } elseif ($tAssist.Checked) { 'on' } else { 'off' }) }
         $asNow = Get-CpuAssist $asCfg $Cpu $gpu
         $asPlan = Get-AssistPlan $asNow $FpsChoices[$script:fpsIndex] $mode $FrameGens[$fgBox.SelectedIndex] $cfg['fg_engine'] $rk

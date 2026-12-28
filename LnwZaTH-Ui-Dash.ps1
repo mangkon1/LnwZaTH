@@ -449,6 +449,9 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         [void](& $addCombo 'บันทึกตอนเปิดเกม (launch_log)' 'quiet = เขียน log น้อยลงตอนเริ่ม' 'launch_log' @('normal', 'quiet'))
         [void](& $addCombo 'โหมดประสิทธิภาพ (perf_profile)' 'low = เป้าทรัพยากรต่ำ + log เงียบ | balanced/high = เป้างบประมาณสูงขึ้น' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
         [void](& $addCombo 'DLSS รุ่นโมเดล (dlss_preset)' 'auto = ค่าเริ่มต้นเอนจิน (M) | K/L/M/J = DLSS 4.5 transformer (K = แนะนำสำหรับ Quality/Balanced, M = Performance, L = Ultra Performance)' 'dlss_preset' @('auto', 'J', 'K', 'L', 'M'))
+        [void](& $addCombo 'Frame Gen (frame_generation)' 'off | 2x | 3x | 4x | 5x | 6x — 3x ขึ้นไปต้องใช้ MFG Unlocker (RTX 40/50); ยิ่งคูณมาก latency ยิ่งสูง (คำเตือน)' 'frame_generation' @('off', 'auto', '2x', '3x', '4x', '5x', '6x'))
+        [void](& $addCombo 'MFG Unlocker (mfg_unlocker)' 'auto = เปิดเองเมื่อเลือก DLSS 3x-6x บน RTX 40 | on = เปิดตลอด (F10 เห็น 3x-6x) | off = ปิด (DLSS สูงสุด 2x)' 'mfg_unlocker' @('auto', 'on', 'off'))
+        [void](& $addCombo 'NVIDIA Reflex (reflex)' 'boost = ลด latency + ล็อกคล็อกการ์ด (แนะนำเมื่อเปิด Frame Gen) | on | off — อย่าเปิด VSync ซ้อน' 'reflex' @('boost', 'on', 'off'))
         [void](& $addToggle 'PS5: เปิดคีย์ untested (เสี่ยง)' 'ปิดไว้ = ภาพสวยระดับ PS5 ใช้เฉพาะคีย์ที่ tested (แนะนำ) | เปิด = เขียนคีย์ high/ultra ที่ untested เพิ่ม อาจทำให้พื้นผิวโหลดไม่ทัน เป็นบล็อกเทา/ดำ และ FPS ตกหนัก' 'ps5_fidelity_untested' 'on' 'off')
     } else {
         [void](& $addCombo 'CPU Affinity & Priority' 'Choose cores for the engine (affinity_mode: off = unchanged)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
@@ -463,6 +466,9 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         [void](& $addCombo 'Launch log (launch_log)' 'quiet = fewer log lines at start' 'launch_log' @('normal', 'quiet'))
         [void](& $addCombo 'Performance profile (perf_profile)' 'low = lower budget target + quiet log | balanced/high = higher budget target' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
         [void](& $addCombo 'DLSS model preset (dlss_preset)' 'auto = engine default (M) | K/L/M/J = DLSS 4.5 transformer (K recommended for Quality/Balanced, M for Performance, L for Ultra Performance)' 'dlss_preset' @('auto', 'J', 'K', 'L', 'M'))
+        [void](& $addCombo 'Frame Gen (frame_generation)' 'off | 2x | 3x | 4x | 5x | 6x — 3x+ needs the MFG Unlocker on RTX 40/50; higher multipliers add latency (warning)' 'frame_generation' @('off', 'auto', '2x', '3x', '4x', '5x', '6x'))
+        [void](& $addCombo 'MFG Unlocker (mfg_unlocker)' 'auto = on when a DLSS 3x-6x plan asks for it on RTX 40 | on = always on (F10 offers 3x-6x) | off = never (DLSS max 2x)' 'mfg_unlocker' @('auto', 'on', 'off'))
+        [void](& $addCombo 'NVIDIA Reflex (reflex)' 'boost = lowest latency + holds the card clock (recommended with Frame Gen) | on | off — do not stack VSync' 'reflex' @('boost', 'on', 'off'))
         [void](& $addToggle 'PS5: enable untested keys (risky)' 'Off = PS5 fidelity uses tested picture keys only (recommended) | On = also writes high/ultra untested keys; textures may fail to stream (grey/black blocks) and FPS drops hard' 'ps5_fidelity_untested' 'on' 'off')
     }
     if ($dgpuSw) {

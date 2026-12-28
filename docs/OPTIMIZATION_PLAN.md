@@ -823,9 +823,9 @@ User/UI
 - **ดีไซน์ใหม่ (28 ธ.ค. 2026) หลังทดสอบเกมจริงแล้วเจอ missing textures/FPS 14–22** (หลักฐานใน `docs/PERF_RESULTS.md` ข้อ 13):
   - `preset=rtx4070-12-balanced` (Series S + DLSS Quality + stream budget ค่าเริ่มต้นของเกม; AMD `amd16-quality`) — ไม่บีบ `--stream-budget 3000` อีก
   - upscaler เป็น **quality เสมอ** (ไม่ไต่เป็น DLAA/native)
-  - `max_fps=30`, `frame_generation=off`, `fps_cap=30`, `frame_pacing_owner=cap`, `reflex=off`, `no_tearing=0`, `even_pacing=1`, `cpu_assist=on`
+  - `max_fps=unlimited` (title `frame_rate=240`), `frame_generation=3x` (`fg_engine=dlss`), `mfg_unlocker=auto` → `LARP_MFG_UNLOCKER=1` (DLSS MFG 3x–6x บน RTX 40), `fps_cap=0`, `frame_pacing_owner=auto` (Reflex เป็นเจ้าของ pacing), `reflex=boost`, `no_tearing=0`, `even_pacing=1`, `cpu_assist=on` — แก้ปัญหา FG 2x + cap 30 แล้วล็อก real 15/showed 30 และปลดเพดาน FPS (28 ธ.ค. 2026 รอบ 2)
   - โหมดภาพ `ps5-fidelity`: เขียนเฉพาะคีย์หน้า `picture` ที่ tested 4 คีย์ (`texture_detail=full`, `upscaler_sharpening=0.2`, `crowd_density=50%`, `traffic_density=50%`) ผ่าน `Get-ModeWrites`
-  - DLSS 4.5: `dlss_preset=K` → `LARP_DLSS_PRESET=K` (NVIDIA Recommended สำหรับ Quality/Balanced; `nvngx_dlss.dll` 310.9.16 = DLSS 4.5 release 23 พ.ย. 2026 ไม่ต้องสลับ DLL); DLSS 5 ยังใช้ไม่ได้บน RTX 40 (RTX 50 เท่านั้น ณ ธ.ค. 2026) และเอนจิลยังไม่รองรับ; DLSS FG 2x พร้อมใช้/3x–6x ผ่าน MFG Unlocker ของเอนจิล (ปิดในพรีเซ็ตเพราะ CPU คอขวด) — ดู `docs/PERF_RESULTS.md` ข้อ 14
+  - DLSS 4.5: `dlss_preset=K` → `LARP_DLSS_PRESET=K` (NVIDIA Recommended สำหรับ Quality/Balanced; `nvngx_dlss.dll` 310.9.16 = DLSS 4.5 release 23 พ.ย. 2026 ไม่ต้องสลับ DLL); DLSS 5 ยังใช้ไม่ได้บน RTX 40 (RTX 50 เท่านั้น ณ ธ.ค. 2026) และเอนจิลยังไม่รองรับ; DLSS FG 2x พร้อมใช้/3x–6x ผ่าน MFG Unlocker ของเอนจิล (เปิดใช้ในพรีเซ็ตที่ 3x; ตัวเลือก 2x/3x/4x/5x/6x ใน Pro Mode + คำเตือน latency) — ดู `docs/PERF_RESULTS.md` ข้อ 14–15
   - คีย์ untested 27 คีย์ย้ายไป `$Ps5UntestedSettings` เป็น opt-in (`ps5_fidelity_untested=off` ค่าเริ่มต้น; `on` จึงเขียน + มีคำเตือนใน UI/budget) — ดู `docs/PS5_FIDELITY_PRESET.md` และ `docs/perf/ps5_fidelity_mapping.json`
-- ข้อจำกัด: ยังไม่ทดสอบพรีเซ็ตใหม่อีกครั้งในเกม; ต้องทดสอบในเกมก่อนสรุป; ไม่ต้องใช้ overlay และ overlay manifest ตั้งต้นเป็นปิด
+- ข้อจำกัด: CPU i5-9400F ยังเป็นคอขวด (real FPS ~17–20) — FG 3x/4x เพิ่มความลื่นของภาพที่แสดงแต่ไม่ลด input latency; ไม่ต้องใช้ overlay และ overlay manifest ตั้งต้นเป็นปิด
 - งบประมาณ (VRAM/RAM/CPU) ของพรีเซ็ตนี้คำนวณใน budget model (`Get-LnwBudgetEstimate`) ที่ scale quality 67% + delta คีย์ tested และอัปเดต UI ทันทีเมื่อเลือกการ์ด

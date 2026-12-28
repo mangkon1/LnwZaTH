@@ -102,7 +102,8 @@ $Catalog = Read-SettingsCatalog (Join-Path $Root 'LnwZaTH.settings-catalog.txt')
 #  gpu-max   : spend spare GPU time on picture (textures, volumetrics, soft and RT shadows);
 #              meant for CPU-bound runs, where the FPS is set by the CPU anyway.
 #  ps5-fidelity : the "PS5-class fidelity at 30 FPS" preset (safe redesign): tested picture-page keys
-#              only (texture full, crowd/traffic 50%), DLSS/FSR Quality, locked 30 FPS target.
+#              only (texture full, upscaler sharpening 0.2, crowd/traffic 50%), DLSS/FSR Quality
+#              with the DLSS 4.5 transformer preset K, locked 30 FPS target.
 #              The engine's "Untested" high/ultra keys are an explicit opt-in (ps5_fidelity_untested=on).
 #  auto      : picks one of them from the last analysed session (analysis.json).
 # Unless noted above, these keys are on the engine's "Untested" page: the title reads them, the effect is not verified.
@@ -124,7 +125,7 @@ $ModeSettings = @{
     # refused streamed-texture requests -> missing/grey blocks). Those keys now live in
     # $Ps5UntestedSettings and are written only when ps5_fidelity_untested=on.
     'ps5-fidelity' = [ordered]@{
-        texture_detail = 'full'; crowd_density = '50%'; traffic_density = '50%'
+        texture_detail = 'full'; upscaler_sharpening = '0.2'; crowd_density = '50%'; traffic_density = '50%'
     }
 }
 # Opt-in only (ini key ps5_fidelity_untested, default off): the high/ultra keys from the engine's
@@ -219,6 +220,9 @@ $IniKeys = [ordered]@{
     # PS5 fidelity card: on = also write the engine's "Untested" page keys (warning: caused texture
     # streaming starvation / missing textures on the test PC; default off, tested picture keys only)
     ps5_fidelity_untested = 'off'
+    # DLSS upscaler model preset: auto = engine default (M); J/K/L/M = DLSS 4.5 transformer presets
+    # (LARP_DLSS_PRESET). ps5_fidelity30 asks K: NVIDIA's recommended model for DLSS Quality/Balanced.
+    dlss_preset = 'auto'
     guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
     guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
 }
@@ -269,6 +273,7 @@ function Read-Ini {
     if ($map['dstorage_workers'] -notin @('auto', '4', '6', '8', '12')) { $map['dstorage_workers'] = 'auto' }
     if ($map['menu_lang'] -notin @('auto', 'th', 'en')) { $map['menu_lang'] = 'auto' }
     if ($map['ps5_fidelity_untested'] -notin @('off', 'on')) { $map['ps5_fidelity_untested'] = 'off' }
+    if ($map['dlss_preset'] -notin @('auto', 'J', 'K', 'L', 'M')) { $map['dlss_preset'] = 'auto' }
     if ($map['sub_lang'] -in @('th-l2', 'th-l3')) { $map['sub_lang'] = 'th-l1' }
     elseif ($map['sub_lang'] -notin @('original', 'th-l1')) { $map['sub_lang'] = 'original' }
     $lps = ([string]$map['lang_pack_source']).Trim()
@@ -1014,6 +1019,10 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $scale = Get-EffectiveScale $preset $cfg $gpu $Cpu
     if ($scale -ne [string]$preset.Scale) { Write-Host (T 'hr.applied' $preset.Scale $scale) -ForegroundColor Cyan }
     $upscaler = Get-Upscaler $preset $gpu
+    $dlssPreset = [string]$cfg['dlss_preset']
+    if ($dlssPreset -notin @('auto', 'J', 'K', 'L', 'M')) { $dlssPreset = 'auto' }
+    # Existing ps5_fidelity30 configs made before dlss_preset existed: auto on that card means K.
+    if ($dlssPreset -eq 'auto' -and [string]$cfg['experience'] -eq 'ps5_fidelity30') { $dlssPreset = 'K' }
     $plan = Get-FpsPlan $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
     $assist = Get-CpuAssist $cfg $Cpu $gpu
     $ap = Get-AssistPlan $assist $cfg['max_fps'] $cfg['fps_mode'] $cfg['frame_generation'] $cfg['fg_engine'] $presetKey
@@ -1130,6 +1139,8 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         LARP_CONTROLS         = $cfg['controls']
         LARP_MOUSE_CAMERA     = 'direct'
     }
+    # DLSS model preset (DLSS 4.5 transformer): explicit J/K/L/M -> LARP_DLSS_PRESET; auto leaves the engine default (M).
+    if ($dlssPreset -ne 'auto' -and $upscaler -eq 'dlss') { $envs['LARP_DLSS_PRESET'] = $dlssPreset }
     # DLSS frame generation runs on the engine's built-in NGX path: no Streamline interposer in the present chain.
     if ($plan.FrameGen -ne 'off' -and $plan.Generator -eq 'dlss') { $envs['LARP_FG_BACKEND'] = 'ngx' }
     if (-not $writeGame) {
@@ -1320,6 +1331,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         preset = $presetKey; preset_chosen = $cfg['preset']; gpu_vendor = $gpu.Vendor; gpu_arch = $gpu.Arch; guard = $guard.Level; cpu_assist = $(if ($assist.Active) { 'on' } else { 'off' }); resolution = $cfg['resolution']; max_fps = $cfg['max_fps']; fps_mode = $cfg['fps_mode']
         frame_rate = $plan.FrameRate; frame_generation = $plan.FrameGen; frame_generator = $plan.Generator; multiplier = $plan.Multiplier
         upscaler = $upscaler; upscaler_mode = $scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
+        dlss_preset = $(if ($envs['LARP_DLSS_PRESET']) { [string]$envs['LARP_DLSS_PRESET'] } else { 'default' })
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']
@@ -1882,6 +1894,9 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     # PS5 fidelity card: default writes only the tested picture-page keys; the engine's "Untested"
     # keys are opt-in (ps5_fidelity_untested=on). Other cards leave the flag off.
     $v.ps5_fidelity_untested = 'off'
+    # DLSS 4.5 Super Resolution model preset: NVIDIA's Recommended map asks K for Quality/Balanced/DLAA,
+    # M for Performance and L for Ultra Performance. The PS5 card runs DLSS Quality -> K.
+    $v.dlss_preset = if ($exp -eq 'ps5_fidelity30') { 'K' } else { 'auto' }
     # Round 14: verified fetch of missing runtime files before play; reverb DSP bypassed on CPU-bound runs.
     $v.auto_runtimes = '1'; $v.dsp_reverb = 'auto'
     # Performance log: light, silently (the analyzer and Auto mode read it).

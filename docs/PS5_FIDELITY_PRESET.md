@@ -10,6 +10,8 @@
 | โปรไฟล์เกม | `preset` | `rtx4070-12-balanced` (NVIDIA) / `amd16-quality` (AMD) / `lowvram-8gb` (VRAM < 11 GB) / `lowend` (เครื่องอ่อน) | **Series S profile + DLSS/FSR Quality + stream budget = ค่าเริ่มต้นของเกม (ไม่ลด pool)** |
 | ความละเอียด | `resolution` | หน้าจอเดิม (1080p บนจอนี้; สูงสุด 1440p) | ความละเอียด output ของเกม |
 | Upscaler | `upscaler` / `upscaler_mode` | DLSS (FSR ถ้าไม่มี DLL) โหมด **Quality** เสมอ — ไม่ไต่เป็น DLAA/native และไม่ใช้ `native` | เหลือ GPU headroom สำหรับฉากหนักและกันกระตุก |
+| โมเดล DLSS | `dlss_preset` → `LARP_DLSS_PRESET` | `K` (DLSS 4.5 transformer model ที่ NVIDIA แนะนำสำหรับ Quality/Balanced/DLAA; M = Performance, L = Ultra Performance) | ภาพคมขึ้น/ghosting น้อยลงด้วย `nvngx_dlss.dll` 310.9.16 (DLSS 4.5, 23 พ.ย. 2026) |
+| Sharpening | `upscaler_sharpening` (settings.ini, หน้า `picture`) | `0.2` | NVIDIA Image Scaling sharpening หลัง DLSS — เป็นคีย์ tested, ไม่เพิ่ม draw calls |
 | เฟรมเรต | `max_fps`, `frame_generation`, `fps_cap`, `frame_pacing_owner` | 30, `off`, 30, `cap` | ล็อก 30 FPS ไม่มี frame gen; launcher ส่งแค่ `LARP_FRAME_RATE=30` |
 | Pacing เดียว | `reflex`, `no_tearing`, `antilag2`, `even_pacing` | `off`, `0`, `0`, `1` | ไม่ซ้อน Reflex/VSync กับ launcher cap |
 | CPU | `cpu_assist` | `on` | ใช้ worker env ของ CPU assist (play workers/dstorage) + even pacing แต่ **ไม่เขียนทับค่าภาพ** ด้วยโหมด `cpu-assist` |
@@ -18,9 +20,9 @@
 
 ### ค่าที่เขียนลง `settings.ini` ของเกม (โหมด `ps5-fidelity`, ดีฟอลต์)
 
-`texture_detail=full`, `crowd_density=50%`, `traffic_density=50%`
+`texture_detail=full`, `upscaler_sharpening=0.2`, `crowd_density=50%`, `traffic_density=50%`
 
-- ทั้ง 3 คีย์อยู่ในหน้า `picture` (tested) ของ `LnwZaTH.settings-catalog.txt` และมีผลทั้งภาพ (texture เต็ม) และ CPU (คน/รถน้อยลงจาก 85/85 เดิม)
+- ทั้ง 4 คีย์อยู่ในหน้า `picture` (tested) ของ `LnwZaTH.settings-catalog.txt` — `texture_detail=full` และ `upscaler_sharpening=0.2` ฝั่ง GPU/ภาพล้วน (ไม่เพิ่ม draw calls), `crowd_density=50%`/`traffic_density=50%` ลดภาระ CPU
 - ไม่มีคีย์ `untested` ใด ๆ ถูกเขียนโดยดีฟอลต์ (ก่อนหน้านี้เขียน 27 คีย์ untested + texture streaming = high → ต้นเหตุหลักของบล็อกเทา/ดำ)
 - stream budget ไม่ถูกส่ง `--stream-budget` (preset balanced ใช้ค่าเริ่มต้น; เกมจึงใช้ pool 6236 MB ตามที่เกมตั้งไว้ ไม่ถูกบีบเหลือ 3000 MB)
 - ดู mapping แบบ machine-readable: `docs\perf\ps5_fidelity_mapping.json`
@@ -57,15 +59,27 @@
 
 ## วิธีใช้ / ทดสอบซ้ำ
 
-1. เปิด launcher → แท็บ **ประสิทธิภาพ** → การ์ดประมาณการ (VRAM/RAM/CPU) อยู่บนสุด → เลือกการ์ด **"ภาพสวยระดับ PS5 · 30 FPS"** (สีทอง) → ตรวจว่าบรรทัด "ประเมินจาก" แสดง `ps5-fidelity: DLSS/FSR Quality, 30 FPS cap, tested picture keys only` และ **ไม่มี** `ps5 untested keys ON`
-2. กดเล่น — ตรวจ `logs\perf\<session>\launch.json`: ต้องเห็น `preset=rtx4070-12-balanced` (หรือ `amd16-quality`), `console=series-s`, `stream_budget=""` (ไม่มี `--stream-budget 3000`), `upscaler_mode=quality`, `frame_rate=30`, `frame_generation=off`, `perf_mode_used=ps5-fidelity`, `settings_written` มีเพียง 3 คีย์ (`texture_detail`, `crowd_density`, `traffic_density`) และ `console.log` ต้อง **ไม่มี** บรรทัด `pool budget lowered`
+1. เปิด launcher → แท็บ **ประสิทธิภาพ** → การ์ดประมาณการ (VRAM/RAM/CPU) อยู่บนสุด → เลือกการ์ด **"ภาพสวยระดับ PS5 · 30 FPS"** (สีทอง) → ตรวจว่าบรรทัด "ประเมินจาก" แสดง `ps5-fidelity: DLSS 4.5 Quality (preset K, sharpening 0.2), 30 FPS cap, tested picture keys only` และ **ไม่มี** `ps5 untested keys ON`
+2. กดเล่น — ตรวจ `logs\perf\<session>\launch.json`: ต้องเห็น `preset=rtx4070-12-balanced` (หรือ `amd16-quality`), `console=series-s`, `stream_budget=""` (ไม่มี `--stream-budget 3000`), `upscaler_mode=quality`, `dlss_preset=K`, `frame_rate=30`, `frame_generation=off`, `perf_mode_used=ps5-fidelity`, `settings_written` มี 4 คีย์ (`texture_detail`, `upscaler_sharpening`, `crowd_density`, `traffic_density`) และ `console.log` ต้องมี `preset K` แต่ **ไม่มี** บรรทัด `pool budget lowered`
 3. ดู `console.log` ว่ามี `refusals` ไหม; ถ้ามีน้อย/เป็น 0 และภาพครบ ไม่มีบล็อก แปลว่าผ่าน
 4. ถ้าอยากลองคีย์ untested: Pro Mode → เปิด `ps5_fidelity_untested=on` (มีคำเตือน) — ถ้าเจอบล็อกเทา/ดำหรือ FPS ตก ให้ปิดกลับ `off` (ค่า mode.* จะถูกคืน)
 5. Rollback: เลือกการ์ด "สมดุล/สวยสุด/ลื่นที่สุด" (คืน `fps_cap=0`, `frame_pacing_owner=auto`, `frame_generation=auto`, `perf_mode` เดิม + คีย์ `mode.*` คืนเป็นค่าเดิมของเกม), หรือ `LnwZaTH.cmd -NoGui -PerfRollback`, หรือสำรอง `data\<title>\settings.ini` ที่ launcher สร้างไว้
 
 ## ทำได้จริงตอนนี้ vs ยังไม่ยืนยัน
 
-- **ทำได้จริงและมีผลทันทีเมื่อกดเล่น**: โปรไฟล์ Series S (DLSS/FSR Quality), resolution, frame cap 30, ปิด frame generation, frame pacing owner = cap (`LARP_FRAME_RATE=30`), ปิด Reflex/VSync ซ้อน, CPU assist worker env, `texture_detail=full`, `crowd_density=50%`, `traffic_density=50%` (คีย์หน้า picture ที่ tested)
-- **ยังไม่ยืนยันด้วยตาในเกม**: ภาพรวมของพรีเซ็ตใหม่ (คาดว่าปลอดภัยกว่าเดิมเพราะไม่บีบ stream pool และไม่เขียนคีย์ untested แต่ยังไม่ได้ทดสอบรอบใหม่) — ห้ามกล่าวอ้างว่าภาพสวยเท่า PS5 จนกว่าจะทดสอบจริง
+- **ทำได้จริงและมีผลทันทีเมื่อกดเล่น**: โปรไฟล์ Series S (DLSS Quality + DLSS 4.5 model preset K), resolution, frame cap 30, ปิด frame generation, frame pacing owner = cap (`LARP_FRAME_RATE=30`), ปิด Reflex/VSync ซ้อน, CPU assist worker env, `texture_detail=full`, `upscaler_sharpening=0.2`, `crowd_density=50%`, `traffic_density=50%` (คีย์หน้า picture ที่ tested)
+- **ยืนยันแล้วบางส่วน**: รันจริง 28 ธ.ค. 2026 (22:52–22:57, 318 วิ, session `20261228_225226_rtx4070-12-balanced`): `console.log` แสดง `preset K`, `upscaler_sharpening=0.2`, ไม่มี refusal/pool lowered/device removed; window ในโลก 150 วิ: real fps avg 20.06 (min 12.8 / max 30.0), frame avg 50.85 ms (p95 64.0), GPU busy 77.8%, VRAM 6.48 GB / 11.24 GB, CPU ทุกคอร์ 88–89% (ยัง CPU-bound), hitches 0, stutters 7 — เทียบ baseline ก่อนหน้า (clean, 75 วิ) 17.72 fps / 57.08 ms / VRAM 8.44 GB → เร็วขึ้น ~13% และ VRAM ลด ~2 GB; **ยังไม่ถึง 30 FPS คงที่**
+- **ยังไม่ยืนยันด้วยตา**: คุณภาพภาพ/artefact ของ DLSS preset K + sharpening 0.2 ต้องดูด้วยตาเอง (ไม่มี screenshot ในงานนี้); ไม่มี artifact/จอฟ้าใน log; มี crash ตอนเริ่มเกม 1 ครั้งระหว่างทดสอบ (write to 0x0 ใน engine pipeline compile หลัง force-stop รอบก่อน) แล้วรันใหม่ผ่าน 318 วิ — ไม่ reproduce
 - **ไม่ต้องใช้ overlay/data.rpf** ไม่แตะไฟล์เกม; overlay manifest ใน mapping เป็น template `enabled_by_default=false`
-- **งบประมาณ (budget model)**: พรีเซ็ตนี้คำนวณที่ scale quality 67% (ไม่ใช่ 100%), ลด VRAM/RAM/CPU ตามคีย์ tested (texture full, crowd 50%, traffic 50%) และไม่บวก DLAA/native; ถ้าเปิด `ps5_fidelity_untested=on` จะบวก VRAM +500 MB, RAM +100 MB, CPU +2 พร้อมคำเตือนใน factors/deltas
+- **งบประมาณ (budget model)**: พรีเซ็ตนี้คำนวณที่ scale quality 67% (ไม่ใช่ 100%), ลด VRAM/RAM/CPU ตามคีย์ tested (texture full, sharpening 0.2, crowd 50%, traffic 50%) และไม่บวก DLAA/native; ถ้าเปิด `ps5_fidelity_untested=on` จะบวก VRAM +500 MB, RAM +100 MB, CPU +2 พร้อมคำเตือนใน factors/deltas
+
+## DLSS 3 / 4 / 4.5 / 5 บนเครื่องนี้ (ตรวจ 28 ธ.ค. 2026)
+
+- **Runtime ที่ติดตั้ง (`D:\LnwZaTH\bin\dlss`)**: `nvngx_dlss.dll` 310.9.16, `nvngx_dlssg.dll` 310.9.16, Streamline `sl.*.dll` 2.14.16 — เป็นชุด DLSS 4.5 release 23 พ.ย. 2026 และเป็นเวอร์ชันล่าสุด ณ ตอนตรวจ (ไม่ต้องสลับ DLL; มี backup `backups\pre-dlss45-upgrade-*` ของ ini/settings แล้ว)
+- **DLSS 4.5 Super Resolution (ใช้ได้จริง)**: เอนจิลรองรับ `LARP_DLSS_PRESET` (A–O; ค่าเริ่มต้น M) — ตั้ง `K` สำหรับ Quality ตาม NVIDIA Recommended (M = Performance, L = Ultra Performance) และใช้ `nvngx_dlss.dll` 310.9.16 ที่มี 2nd-gen transformer; `console.log` ยืนยัน `preset K`
+- **DLSS 3/4 Frame Generation (ใช้ได้จริง, ตัวเลือก)**: `nvngx_dlssg.dll` 310.9.16 + เอนจิลสร้างเฟรม 2x ผ่าน NGX; RTX 40 เปิด 3x–6x ได้ผ่าน MFG Unlocker ที่ฝังในเอนจิล (`LARP_MFG_UNLOCKER` / F10) — แต่ CPU คอขวดอยู่ FPS จริงยังเท่าเดิมและเพิ่ม latency; พรีเซ็ตนี้จึงปิด FG (`frame_generation=off`) ตามเป้า 30 FPS นิ่ง
+- **DLSS 5 (ยังใช้ไม่ได้บนเครื่องนี้)**: DLSS 5 Neural Rendering เปิดตัวบน RTX 50 เท่านั้น (as of 28 ธ.ค. 2026); NVIDIA ประกาศว่าจะรองรับ RTX 40 ภายหลังแต่ยังไม่มีวันเปิดตัว และเอนจิล larp ยังไม่มีตัวโหลด `nvngx_dlssnr.dll`/DLSS 5 เลย — **ห้ามอ้างว่าใช้ DLSS 5 ได้**
+- **อื่น ๆ**: ไม่มี Ray Reconstruction (`nvngx_dlssd.dll`) ในเอนจิล; FSR และ DittoSR ไม่มี runtime ใน `bin\fsr`/`bin\dittosr`; ไม่มี XeSS
+- **F10 ที่ค้างจากรอบก่อน**: เคลียร์ใน `data\7952987A\settings.ini` แล้ว (สำรอง `backups\pre-dlss45-upgrade-20261228_224518\`): `upscaler_mode`, `frame_generation`, `directional_shadow_quality`, `volumetrics_quality`, `water_quality`, `graphics_quality_preset`, `desired_fps` และคีย์ `[untested]` อื่น ๆ กลับเป็น `default`; หลังรันจริง launcher เขียนเฉพาะ `upscaler_sharpening=0.2` + คีย์ ps5-fidelity (และ `mode.*` 4 คีย์)
+- **หมายเหตุ F10**: เมนู F10 ยังเปลี่ยนค่า live ได้ (บางค่าทันที, บางค่า frame reset, บางค่าต้อง restart) และเขียน `settings.ini` ทับเอง; อย่าแก้ `settings.ini` จากภายนอกตอนเกมรัน (ไม่มี file watcher)
+

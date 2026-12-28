@@ -5,9 +5,10 @@
   "title_en": "PS5-class fidelity · 30 FPS",
   "overlay_required": false,
   "overlay_status": "not_needed_for_launcher_controlled_keys; none of these require editing data.rpf",
-  "design": "safe redesign 2026-12-28: DLSS/FSR Quality (never DLAA/native), Series S preset with default stream budget, tested picture-page keys only; untested high/ultra keys are opt-in via ps5_fidelity_untested=on",
+  "design": "safe redesign 2026-12-28: DLSS 4.5 Quality (model preset K, sharpening 0.2), Series S preset with default stream budget, tested picture-page keys only; untested high/ultra keys are opt-in via ps5_fidelity_untested=on",
   "launcher_controlled": {
     "preset": "rtx4070-12-balanced (NVIDIA: Series S profile, DLSS, stream budget = engine default / no --stream-budget) | amd16-quality on AMD | lowvram-8gb if VRAM < 11 GB | lowend if weak",
+    "dlss_preset": "K (LARP_DLSS_PRESET=K): DLSS 4.5 second-gen transformer model that NVIDIA's Recommended map assigns to Quality/Balanced/DLAA (M = Performance, L = Ultra Performance); nvngx_dlss.dll 310.9.16 installed",
     "resolution": "screen native up to 1440p (1080p on a 1080p monitor)",
     "upscaler": "dlss on NVIDIA when bin\\dlss\\nvngx_dlss.dll exists, else fsr",
     "upscaler_mode": "quality (always; Get-EffectiveScale never raises ps5_fidelity30 to ultra quality / native)",
@@ -31,6 +32,7 @@
   "game_settings_written_to": "data\\<title id>\\settings.ini (write_game_settings=1, via LnwZaTH.settings-catalog.txt)",
   "game_settings_ps5_fidelity": {
     "texture_detail": "full",
+    "upscaler_sharpening": "0.2",
     "crowd_density": "50%",
     "traffic_density": "50%"
   },
@@ -83,12 +85,15 @@
     ],
     "likely_cause": "3000 MB stream budget starved texture streaming while 27 untested high/ultra keys (streaming quality high, texture distances 1.5/2.0, ultra shadows/volumetrics, RT shadows high) increased demand; native DLAA added GPU load on a 6-thread CPU",
     "user_rollback": "D:\\LnwZaTH\\backups\\ps5-fidelity-incident-20261228-000853 (broken LnwZaTH.ini + game settings.ini); LnwZaTH.ini restored to pre-ps5 (experience=quality) and settings.ini restored from lnwzath-backups\\settings-20261228_000330_110.ini",
-    "retested_after_redesign": false
+    "retested_after_redesign": true,
+    "retest_2026_12_28": "clean run 22:52-22:57 (session 20261228_225226, 318 s): console.log shows preset K and upscaler_sharpening=0.2, 0 refusals, 0 pool-lowering, 0 device removed; in-world 150 s window: real fps avg 20.06 (min 12.8 / max 30.0), frame avg 50.85 ms (p95 64.04), GPU busy 77.8%, VRAM 6483 MB / 11243 MB, CPU cores 88-89% (still CPU-bound), 0 hitches, 7 stutters; 5-min summary: avg_fps 22.3, p99 79.8 ms, low_1pct 8.6, GPU busy avg 59%, VRAM peak 6540 MB. Previous clean baseline (75 s): 17.72 fps, 57.08 ms, VRAM 8440 MB. See docs/PERF_RESULTS.md section 14."
   },
   "verification": {
     "launcher_verified_keys": ["resolution", "frame_rate", "upscaler", "upscaler_mode", "frame_generation"],
+    "dlss_runtime": "bin\\dlss: nvngx_dlss.dll 310.9.16, nvngx_dlssg.dll 310.9.16, Streamline 2.14.16 (NVIDIA DLSS 4.5 release of 2026-11-23; no newer DLL available, no swap needed)",
+    "engine_support": "DLSS Super Resolution (presets A-O, LARP_DLSS_PRESET), DLSS frame generation 2x via NGX; 3x-6x on RTX 40 through the engine's built-in MFG Unlocker (LARP_MFG_UNLOCKER/F10, DLSS-G 310.1+); MVFG 2x-6x; FSR/DittoSR are fallbacks (both runtimes absent). No Ray Reconstruction (nvngx_dlssd) and no DLSS 5 neural rendering support in larp; DLSS 5 is RTX 50-series only as of 2026-12 (RTX 40 planned, no public date)",
     "engine_catalog_page": "default game keys: picture (tested) only; opt-in keys: untested (title reads them via settings.rs field mapping; visual effect not verified)",
-    "not_verified_live": "the redesigned preset has not been re-tested in-game; see docs/PS5_FIDELITY_PRESET.md and docs/PERF_RESULTS.md section 13"
+    "not_verified_live": "retested in game 2026-12-28 (session 20261228_225226, 318 s; in-world 150 s window measured); visual quality and artefacts were not compared by eye (no screenshot), and one transient engine startup crash (0xC0000005 in pipeline compile) occurred between launches and did not reproduce; see docs/PS5_FIDELITY_PRESET.md and docs/PERF_RESULTS.md section 14"
   },
   "overlay_manifest_template": {
     "schema": "lnwzath-overlay-1",

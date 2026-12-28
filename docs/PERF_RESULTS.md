@@ -229,12 +229,48 @@ tools\perf\Rollback-LnwZaTH-Perf.ps1 -Ini
 
 - ยังไม่ได้ทดสอบพรีเซ็ตใหม่อีกครั้งในเกม (ไม่ได้รันเกมในงานนี้) — ขั้นทดสอบ/rollback อยู่ใน `docs/PS5_FIDELITY_PRESET.md`
 
+## 14. DLSS 3/4/4.5 กับการวัดพรีเซ็ต PS5 รอบใหม่ (28 ธ.ค. 2026)
+
+### ตรวจ DLSS/upscaler ที่เอนจิลรองรับจริง
+| หัวข้อ | ผลตรวจ |
+|---|---|
+| DLL ที่ติดตั้ง (`bin\dlss`) | `nvngx_dlss.dll` 310.9.16, `nvngx_dlssg.dll` 310.9.16, `sl.common/sl.dlss/sl.dlss_g/sl.interposer/sl.pcl/sl.reflex.dll` 2.14.16 — NVIDIA DLSS 4.5 release 23 พ.ย. 2026 (TechPowerUp: 310.9.16 = Latest) **ไม่ต้องสลับ DLL** |
+| DLSS Super Resolution | รองรับผ่าน `LARP_DLSS_PRESET` (A–O, ค่าเริ่มต้น M) ใน `larp-gpu/src/dlss.rs`; ตั้ง `K` สำหรับ Quality/Balanced ตาม NVIDIA Recommended (DLSS 4.5: K = Quality/Balanced/DLAA, M = Performance, L = Ultra Performance). รันจริงแล้ว `console.log`: `DLSS ... preset K` |
+| DLSS Frame Generation (DLSS 3/4) | `nvngx_dlssg.dll` 310.9.16 + เอนจิลสร้าง 2x ผ่าน NGX (`LARP_FG_BACKEND=ngx`); RTX 40 ทำ 3x–6x ได้ผ่าน MFG Unlocker ที่ฝังในเอนจิล (`larp-gpu/src/mfg.rs`, ต้อง DLSS-G 310.1+) — เป็นตัวเลือก ไม่ได้เปิดในพรีเซ็ตนี้เพราะ CPU คอขวด (FPS จริงเท่าเดิม + latency สูงขึ้น) |
+| DLSS 5 | **ยังใช้ไม่ได้**: DLSS 5 Neural Rendering เปิดตัวเฉพาะ RTX 50 (ณ 28 ธ.ค. 2026); NVIDIA บอก RTX 40 จะตามมาภายหลังแต่ยังไม่มีวันเปิดตัว; เอนจิล larp ไม่มีโค้ดโหลด `nvngx_dlssnr.dll`/DLSS 5 |
+| อื่น ๆ | ไม่มี Ray Reconstruction (`nvngx_dlssd.dll`) ในเอนจิล; `bin\fsr` และ `bin\dittosr` ว่าง (FSR/DittoSR fallback ไม่พร้อม); ไม่มี XeSS |
+
+### สิ่งที่แก้ในโค้ด (commit ถัดจาก f163b92)
+- `dlss_preset` ini ใหม่ (`auto` = เอนจิล default M; `J/K/L/M` → `LARP_DLSS_PRESET`), `ps5_fidelity30` ตั้ง `K`; ถ้า config เก่ามี `auto` กับ experience นี้จะใช้ K ให้เอง; บันทึกใน `launch.json.dlss_preset`; เพิ่ม combo ใน Pro Mode (TH/EN) + export/import (validate)
+- `ps5-fidelity` mode เพิ่ม `upscaler_sharpening=0.2` (คีย์หน้า `picture` tested, ไม่เพิ่ม draw calls); รวมเป็น 4 คีย์: `texture_detail=full`, `upscaler_sharpening=0.2`, `crowd_density=50%`, `traffic_density=50%`; untested 27 คียังปิดดีฟอลต์ (`ps5_fidelity_untested=off`)
+- budget model: factors/deltas อัปเดตเป็น `ps5-fidelity: DLSS 4.5 Quality (preset K, sharpening 0.2), 30 FPS cap, tested picture keys only ...` / `ps5-fidelity (tested keys: texture full, sharpening 0.2, crowd 50%, traffic 50%): -100 MB VRAM -400 MB RAM -4 CPU`
+- เคลียร์คีย์ F10 ค้าง: สำรอง `D:\LnwZaTH\backups\pre-dlss45-upgrade-20261228_224518\{LnwZaTH.ini,settings.ini}` แล้วรีเซ็ต `upscaler_mode`, `frame_generation`, `directional_shadow_quality`, `volumetrics_quality`, `water_quality`, `graphics_quality_preset`, `desired_fps` + คีย์ `[untested]` อื่น ๆ ใน `settings.ini` กลับเป็น `default`
+
+### วัดผลจริงกับเกม (launch ผ่าน launcher `-NoGui`, 28 ธ.ค. 2026 22:52–22:57)
+Session `logs\perf\20261228_225226_rtx4070-12-balanced` — `launch.json`: preset `rtx4070-12-balanced`, console `series-s`, `upscaler_mode=quality`, `dlss_preset=K`, `frame_generation=off`, `stream_budget=""`; `settings_written` = 4 คีย์ (ps5-fidelity) + plan keys; `console.log` ไม่มี `pool budget lowered`, **0 refusal**, 0 device removed
+
+| metric | baseline clean ก่อนหน้า (75 วิ: 00:36:57–00:38:13, session 20261228_002055) | รอบใหม่ 150 วิในโลก (22:54:52–22:57:22) | 5-min summary รอบใหม่ |
+|---|---|---|---|
+| real FPS avg (min–max) | 17.72 (12.4–21.5) | **20.06** (12.8–30.0) | 22.3 (300 วิ) |
+| frame time avg / p95 / p99 | 57.08 / 67.3 / 78.4 ms (worst 187.7) | 50.85 / 64.0 / 68.5 ms (worst 153) | p50 44.9 / p95 63.2 / p99 79.8 ms |
+| GPU busy avg (perf.csv) | 75.6% (max 83) | 77.8% (max 91) | 59% |
+| GPU util (nvidia-smi) | 60.2% avg (max 73) | 70.4% avg (max 100) | — |
+| VRAM (perf.csv used / budget) | 8,440 avg / 11,210 MB | **6,483 avg (max 6,520) / 11,243 MB** | peak 6,540 / 11,243 MB |
+| draws avg / max | 5,038 / 7,313 | 5,334 / 6,917 | 3,851 / 6,996 |
+| CPU per-core | 85–90% ทุกคอร์ | 88–89% ทุกคอร์ (proc 80.7%) | — |
+| gpu_wait / hitches / stutters | 0 / 0 / 1 | 0 / 0 / 7 (150 วิ) | 0.03 ms / 13 / 6.4 ต่อนาที |
+| refusals / pool lowered | 0 / 0 | 0 / 0 | 0 / 0 |
+| low 1% fps | — | — | 8.6 (0.1% = 4.1) |
+
+- สรุป: **เร็วขึ้น ~13%** (17.72 → 20.06 fps) frame time ลดลง 57.1 → 50.9 ms, **VRAM ลด ~2 GB** (8.44 → 6.48 GB), ไม่มี refusal — แต่ยัง **CPU-bound** (ทุกคอร์ 88–89%, gpu_wait 0) จึงยังไม่ถึง 30 FPS คงที่; GPU ยังเหลือ headroom ~20% และ VRAM เหลือ ~4.7 GB
+- หมายเหตุ: รอบทดสอบมี crash ตอนเริ่ม 1 ครั้ง (`0xC0000005 write 0x0` ใน engine pipeline compile ที่ 76 วิ หลัง force-stop รอบก่อน) — reset crash guard (`-PerfResetSafeMode`) แล้วรันใหม่ผ่าน 318 วิ ไม่ reproduce; ก่อนหน้าเคย force-stop รอบทดสอบที่เมนู 1 ครั้ง (ไม่ได้นับเป็นผลของ DLSS); ไม่ได้เทียบภาพด้วยตา/ไม่แคปจอ
+
 ## 7.2 ปรับ layout แท็บ "ประสิทธิภาพ": ประมาณการเป็นพระเอก, live status เป็นรอง (27 ธ.ค. 2026)
 
 - ลำดับใหม่ในแท็บประสิทธิภาพ: ชื่อแท็บ → **การ์ดประมาณการ 3 ใบ (VRAM / RAM / CPU)** → การ์ด experience (ตัวควบคุม) → **"สถานะเครื่องตอนนี้ (ของจริง) — ไม่ใช่ประมาณการ"** (การ์ดเล็กลง, ด้านล่างสุด)
 - การ์ดประมาณการแต่ละใบแสดง: คาดว่าจะใช้ X / เพดาน Y / เหลือ Z / ช่วง ± (LO–HI) + % + แถบ + สถานะรวม พอดี/ใกล้เต็ม/เกิน + คำแนะนำ
 - บรรทัด "ประเมินจาก:" แสดง experience, preset, resolution, scale/upscaler, fps, frame_gen, cpu_assist, Pro Mode (factors)
-- บรรทัด "ผลต่างจากค่าฐานของโมเดล:" แสดง delta ต่อทรัพยากรของทุกปัจจัย เช่น `fps 30: -8 CPU`, `cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`, `ps5-fidelity (tested keys only: texture full, crowd 50%, traffic 50%): -100 MB VRAM -400 MB RAM -4 CPU`, `ps5 untested keys ON (...): +500 MB VRAM +100 MB RAM +2 CPU`, `texture low: -1.46 GB VRAM ...` (`Get-LnwBudgetEstimate().Deltas/DeltasText`; ดูข้อ 13 สำหรับดีไซน์ PS5 ใหม่)
+- บรรทัด "ผลต่างจากค่าฐานของโมเดล:" แสดง delta ต่อทรัพยากรของทุกปัจจัย เช่น `fps 30: -8 CPU`, `cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`, `ps5-fidelity (tested keys: texture full, sharpening 0.2, crowd 50%, traffic 50%): -100 MB VRAM -400 MB RAM -4 CPU`, `ps5 untested keys ON (...): +500 MB VRAM +100 MB RAM +2 CPU`, `texture low: -1.46 GB VRAM ...` (`Get-LnwBudgetEstimate().Deltas/DeltasText`; ดูข้อ 13 สำหรับดีไซน์ PS5 ใหม่)
 - **What-if** (ไม่บันทึก): ComboBox resolution / resolution scale / fps cap / cpu_assist ในหน้าการ์ดประมาณการ เปลี่ยนแล้วตัวเลข/แถบ/สถานะ/ผลต่างขยับทันที; ปุ่ม "ล้าง What-if" และการเปลี่ยนค่าจริง (experience card / Pro Mode / Advanced) จะล้าง what-if
 - หน้าหลัก `TxtHomePlanSummary` ใช้ค่า estimate ชุดเดียวกัน (VRAM/RAM/CPU/สถานะ)
 - เทสต์: Ui 146/146 (ลำดับ element, label แยกประมาณการ/ของจริง, what-if, home summary ใช้ estimate), P2P5 86/86 (deltas, caps ตามสเปคเครื่อง 12 GB VRAM / 32 GB RAM / 80 CPU แต้ม), Ps5Preset 60/60, Live 32/32, Perf 54/54, Updater 85/85; parse 0 error

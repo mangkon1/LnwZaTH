@@ -448,6 +448,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         [void](& $addToggle 'ปิด Power Throttling ของเกม' 'ไม่ให้ Windows หน่วงโปรเซสเกม เฟรมจะได้ไม่ตก' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'บันทึกตอนเปิดเกม (launch_log)' 'quiet = เขียน log น้อยลงตอนเริ่ม' 'launch_log' @('normal', 'quiet'))
         [void](& $addCombo 'โหมดประสิทธิภาพ (perf_profile)' 'low = เป้าทรัพยากรต่ำ + log เงียบ | balanced/high = เป้างบประมาณสูงขึ้น' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addCombo 'DLSS รุ่นโมเดล (dlss_preset)' 'auto = ค่าเริ่มต้นเอนจิน (M) | K/L/M/J = DLSS 4.5 transformer (K = แนะนำสำหรับ Quality/Balanced, M = Performance, L = Ultra Performance)' 'dlss_preset' @('auto', 'J', 'K', 'L', 'M'))
         [void](& $addToggle 'PS5: เปิดคีย์ untested (เสี่ยง)' 'ปิดไว้ = ภาพสวยระดับ PS5 ใช้เฉพาะคีย์ที่ tested (แนะนำ) | เปิด = เขียนคีย์ high/ultra ที่ untested เพิ่ม อาจทำให้พื้นผิวโหลดไม่ทัน เป็นบล็อกเทา/ดำ และ FPS ตกหนัก' 'ps5_fidelity_untested' 'on' 'off')
     } else {
         [void](& $addCombo 'CPU Affinity & Priority' 'Choose cores for the engine (affinity_mode: off = unchanged)' 'affinity_mode' @('off', 'auto', 'pcore_main', 'x3d_ccd'))
@@ -461,6 +462,7 @@ function Initialize-LnwDash($win, $cfg, $gpu, [scriptblock]$refreshMain) {
         [void](& $addToggle 'Disable power throttling for the game' 'Stops Windows slowing the game process (fewer slow frames)' 'power_throttling' 'off' 'unchanged')
         [void](& $addCombo 'Launch log (launch_log)' 'quiet = fewer log lines at start' 'launch_log' @('normal', 'quiet'))
         [void](& $addCombo 'Performance profile (perf_profile)' 'low = lower budget target + quiet log | balanced/high = higher budget target' 'perf_profile' @('auto', 'low', 'balanced', 'high'))
+        [void](& $addCombo 'DLSS model preset (dlss_preset)' 'auto = engine default (M) | K/L/M/J = DLSS 4.5 transformer (K recommended for Quality/Balanced, M for Performance, L for Ultra Performance)' 'dlss_preset' @('auto', 'J', 'K', 'L', 'M'))
         [void](& $addToggle 'PS5: enable untested keys (risky)' 'Off = PS5 fidelity uses tested picture keys only (recommended) | On = also writes high/ultra untested keys; textures may fail to stream (grey/black blocks) and FPS drops hard' 'ps5_fidelity_untested' 'on' 'off')
     }
     if ($dgpuSw) {

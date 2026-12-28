@@ -272,9 +272,9 @@ Session `logs\perf\20261228_225226_rtx4070-12-balanced` — `launch.json`: prese
 - `console.log` บรรทัด 24: `... reflex=on ...; fixed by the environment: frame_rate=30 (LARP_FRAME_RATE), reflex=off (LARP_REFLEX)` — ค่าที่ผู้ใช้เปลี่ยนใน F10 (`desired_fps` 30→60, `reflex=on`) ถูก env ของ launcher ตรึงทับ
 - F10 (`console.log` บรรทัด 36–54): `frame_generation off -> 2x` (16:04:43), `frame_generator ... -> mvfg -> ... -> dlss`, ลอง `2x -> 4x -> 2x -> 3x -> 4x -> 6x -> 2x`
 - `perf.csv`:
-  - FG off (t=360–361): real/shown ~24.1–24.8 fps, `avg_ms` ~40–41 ms
-  - FG 2x (t=117–120): **real 15.0 / shown 30.0**, `avg_ms` 66.67 ms exact ทุกแถว, `fg_x=2`
-  - FG 4x (MVFG, t=371–372): **real 15.0 / shown 30.0**, `avg_ms` ~66.9 ms; `console.stderr.log`: `frame generation shown: 15.0 pictures/s (1 generated, 75 the title's, 0 late and left out)` → MVFG ไม่ได้สร้างเฟรมจริง
+  - FG off (t=79–115): real/shown = 19.26 fps, `avg_ms` 52.37 ms (gpu busy 75.6%, VRAM 6,567 MB); FG off later (t=360–361) 24.45 fps / 40.9 ms
+  - FG 2x (t=117–125): **real 15.0 / shown 30.0**, `avg_ms` 66.67 ms exact ทุกแถว, `fg_x=2`
+  - FG 4x (MVFG, t=371–372): **real 15.0 / shown 30.0**, `avg_ms` ~66.8 ms, `fg_x=4`; `console.stderr.log`: `frame generation shown: 15.0 pictures/s (1 generated, 75 the title's, 0 late and left out)` → MVFG ไม่ได้สร้างเฟรมจริง (title frames ถูก pacing ที่ 15/s อยู่ดี)
 - `console.log` บรรทัด 30: `frame generation by DLSS available: at most 1 generated to each frame of the title (2x)` — DLSS 3x/4x ใช้ไม่ได้เพราะยังไม่เปิด MFG Unlocker (`LARP_MFG_UNLOCKER`), F10 เลยได้แค่ 2x หรือต้องไป MVFG
 
 **สาเหตุ lock 15:** พรีเซ็ต PS5 เดิมตั้ง `max_fps=30`, `fps_cap=30`, `frame_pacing_owner=cap` → `LARP_FRAME_RATE=30` + `frame_rate=30` ของเกม; เมื่อเปิด Frame Gen ปัจจัย pacing/เพดาน 30 ถูกใช้กับการแสดงผลต่อเนื่อง ทำให้ title frame จริงถูกตรึงที่ 15.0 fps (period 66.7 ms = 2×33.3 ms) และแสดง 30 fps แทนที่จะเป็น real ~20 → shown ~40; `desired_fps=60` ใน F10 แก้ไม่ได้เพราะ `LARP_FRAME_RATE=30` ตรึงค่าไว้. Input lag สูงเพราะ (1) `LARP_REFLEX=off` ตรึง Reflex ปิดทับ F10 `reflex=on` (2) real base 15 fps = 66.7 ms/frame + คิว FG (3) ไม่มี MFG Unlocker จึงไม่ได้ DLSS MFG จริง

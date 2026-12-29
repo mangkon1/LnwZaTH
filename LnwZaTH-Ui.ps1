@@ -740,11 +740,12 @@ function Show-WpfLauncher($cfg, $gpu) {
                     </DockPanel>
                 </Border>
 
-                <!-- Tab 1: home (poster showcase + one Play button) -->
+                <!-- Tab 1: home (poster showcase + female lead picker + one Play button) -->
                 <Grid x:Name="PageHome" Grid.Column="1">
                     <Grid Margin="18,10,18,8">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
@@ -767,13 +768,23 @@ function Show-WpfLauncher($cfg, $gpu) {
                                 </Border>
                             </Border>
                         </Viewbox>
-                        <Button x:Name="BtnHomePlay" Grid.Row="1" Style="{StaticResource PlayBtn}" Height="60" MinWidth="320" HorizontalAlignment="Center" Margin="0,8,0,2">
+                        <Border x:Name="HomeProtagonistPanel" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,4,0,2" Background="#F0190E2B" BorderBrush="#3D2460" BorderThickness="1" CornerRadius="10" Padding="12,6">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtHomeProtagonistLabel" Text="ตัวเอกหญิง" FontSize="12.5" FontWeight="SemiBold" Foreground="#C4B5D6" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <Button x:Name="BtnHomeLucia" Style="{StaticResource OptBtn}" Content="ลูเซีย (Lucia)" MinWidth="116" Height="30" Margin="0,0,6,0" Background="#EC4899" Foreground="#04121A"/>
+                                    <Button x:Name="BtnHomeMandy" Style="{StaticResource OptBtn}" Content="แมนดี้ (Mandy)" MinWidth="116" Height="30" Background="#1C1030" Foreground="#FFF7ED"/>
+                                </StackPanel>
+                                <TextBlock x:Name="TxtHomeProtagonistNote" Text="บันทึกค่าที่เลือกไว้ใน ini (เกมยังไม่รองรับการสลับตัวละครจาก launcher)" FontSize="10.5" Foreground="#8B7AA3" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Button x:Name="BtnHomePlay" Grid.Row="2" Style="{StaticResource PlayBtn}" Height="60" MinWidth="320" HorizontalAlignment="Center" Margin="0,6,0,2">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="26,0,26,0">
                                 <TextBlock Text="&#x25B6;" FontSize="24" FontWeight="Bold" Margin="0,0,14,0" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="TxtHomePlayLabel" Text="เล่นเกม / Play" FontSize="26" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <TextBlock x:Name="TxtHomePlanSummary" Grid.Row="2" Text="" FontSize="12.5" Foreground="#C4B5D6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="12,2,12,4"/>
+                        <TextBlock x:Name="TxtHomePlanSummary" Grid.Row="3" Text="" FontSize="12.5" Foreground="#C4B5D6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="12,2,12,4"/>
                     </Grid>
                     <!-- Kept for existing lookups and updates; not shown on the poster home. -->
                     <Grid x:Name="HomeLegacyPanel" Visibility="Collapsed">
@@ -1590,6 +1601,21 @@ function Show-WpfLauncher($cfg, $gpu) {
         $elTxtHeroSub.Text = T 'main.subtitle'
         $elTxtPcKick.Text  = T 'ui.this_pc'
         $elTxtKeyHints.Text = T 'hint.keys'
+        # Home female-lead picker (saved as protagonist; launcher-only until the engine supports a swap)
+        $protNow = [string]$cfg['protagonist']; if ($protNow -notin @('lucia', 'mandy')) { $protNow = 'lucia' }
+        $protLbl = $win.FindName('TxtHomeProtagonistLabel'); if ($protLbl) { $protLbl.Text = T 'home.protagonist_label' }
+        $protNote = $win.FindName('TxtHomeProtagonistNote'); if ($protNote) { $protNote.Text = T 'home.protagonist_note' }
+        $protPanel = $win.FindName('HomeProtagonistPanel'); if ($protPanel) { $protPanel.ToolTip = T 'home.protagonist_note' }
+        $protLucia = $win.FindName('BtnHomeLucia')
+        if ($protLucia) {
+            $protLucia.Content = T 'home.protagonist_lucia'; $protLucia.ToolTip = T 'home.protagonist_note'
+            if ($protNow -eq 'lucia') { $protLucia.Background = $brBlue; $protLucia.Foreground = $brAccentFg } else { $protLucia.Background = $brCtrl; $protLucia.Foreground = $brFg }
+        }
+        $protMandy = $win.FindName('BtnHomeMandy')
+        if ($protMandy) {
+            $protMandy.Content = T 'home.protagonist_mandy'; $protMandy.ToolTip = T 'home.protagonist_note'
+            if ($protNow -eq 'mandy') { $protMandy.Background = $brBlue; $protMandy.Foreground = $brAccentFg } else { $protMandy.Background = $brCtrl; $protMandy.Foreground = $brFg }
+        }
 
         # Hero hardware line
         # Header pill: "RTX 4070 12 GB • i5-9400F (6 คอร์) • RAM 32 GB" (memory always in GB).
@@ -2149,6 +2175,23 @@ function Show-WpfLauncher($cfg, $gpu) {
             if (-not $elBtnPlay.IsEnabled -or $script:prepBusy) { return }
             $elBtnPlay.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
         }.GetNewClosure())
+    }
+    # Home female-lead picker: saves the choice in LnwZaTH.ini (protagonist=lucia|mandy)
+    $elBtnHomeLucia = $win.FindName('BtnHomeLucia')
+    if ($elBtnHomeLucia) {
+        $elBtnHomeLucia.Add_Click({
+            $cfg['protagonist'] = 'lucia'
+            try { Save-Ini $cfg } catch { }
+            & $refreshMain
+        })
+    }
+    $elBtnHomeMandy = $win.FindName('BtnHomeMandy')
+    if ($elBtnHomeMandy) {
+        $elBtnHomeMandy.Add_Click({
+            $cfg['protagonist'] = 'mandy'
+            try { Save-Ini $cfg } catch { }
+            & $refreshMain
+        })
     }
     $elBtnPlayMore.Add_Click({
         if (-not $elBtnPlayMore.IsEnabled) { return }

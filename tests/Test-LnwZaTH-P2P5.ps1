@@ -89,6 +89,10 @@ $rlines = Format-LnwBudgetReport $beOk
 Assert-True (@($rlines | Where-Object { $_ -match 'status:' }).Count -eq 1) 'budget report has a status line'
 Assert-True ($beOk.FactorsText -match 'preset=' -and $beOk.FactorsText -match 'fps=') 'estimate lists its factors'
 Assert-True ($beOk.FactorsText -match 'experience=') 'estimate lists the experience'
+$beProtM = Get-LnwBudgetEstimate (New-Cfg @{ protagonist = 'mandy' }) $gpuN $cpu6
+Assert-True ($beProtM.FactorsText -match 'protagonist=mandy \(launcher-only; game has no character swap\)') ('budget factors show the protagonist pick: ' + $beProtM.FactorsText)
+$beProtDef = Get-LnwBudgetEstimate (New-Cfg @{ protagonist = 'bogus' }) $gpuN $cpu6
+Assert-True ($beProtDef.FactorsText -match 'protagonist=lucia') 'invalid protagonist falls back to lucia in the estimate'
 Assert-True (@($beOk.Deltas).Count -ge 1 -and $beOk.DeltasText.Length -gt 0) ('estimate has per-factor deltas: ' + $beOk.DeltasText)
 Assert-True ($beOk.DeltasText -match 'scale 67%' -and $beOk.DeltasText -match 'VRAM') 'deltas show the render-scale VRAM effect'
 $beTexLowD = Get-LnwBudgetEstimate (New-Cfg @{ texture_tier = 'low' }) $gpuN $cpu6
@@ -159,15 +163,16 @@ Assert-True (-not $calBad.Ok) 'calibration rejects a missing or unreadable sourc
 
 # ---- export / import settings
 $settingsFile = Join-Path $tmp 'export.json'
-$xp = Export-LnwSettings (New-Cfg @{ resolution = '1440p'; fps_cap = '90' }) $settingsFile
+$xp = Export-LnwSettings (New-Cfg @{ resolution = '1440p'; fps_cap = '90'; protagonist = 'mandy' }) $settingsFile
 Assert-True ((Test-Path -LiteralPath $settingsFile) -and $xp.Sha256.Length -eq 64) 'settings export written with sha256'
 $raw = [IO.File]::ReadAllText($settingsFile)
 Assert-True (($raw -notmatch 'game_dir') -and ($raw -notmatch [regex]::Escape($tmp))) 'export has no game path or user path'
-$cfgImp = New-Cfg @{ resolution = '1080p'; fps_cap = '0' }
+Assert-True ($raw -match '"protagonist"\s*:\s*"mandy"') 'export includes protagonist'
+$cfgImp = New-Cfg @{ resolution = '1080p'; fps_cap = '0'; protagonist = 'lucia' }
 $iniTmp = Join-Path $tmp 'LnwZaTH.ini'
 [IO.File]::WriteAllText($iniTmp, "resolution=1080p`r`n")
 $imp = Import-LnwSettings $cfgImp $settingsFile $iniTmp
-Assert-True ($imp.Ok -and $imp.Changed -ge 2 -and $cfgImp['resolution'] -eq '1440p' -and $cfgImp['fps_cap'] -eq '90') 'import applies the exported settings and reports the diff'
+Assert-True ($imp.Ok -and $imp.Changed -ge 2 -and $cfgImp['resolution'] -eq '1440p' -and $cfgImp['fps_cap'] -eq '90' -and $cfgImp['protagonist'] -eq 'mandy') 'import applies the exported settings (including protagonist) and reports the diff'
 Assert-True (@($imp.Diff).Count -ge 2 -and $imp.Backup) 'import returns diff lines and a backup'
 # tampered value -> sha mismatch
 $doc = [IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json
@@ -180,6 +185,12 @@ $doc2 = [ordered]@{ schema_version = 1; settings = [ordered]@{ game_dir = 'C:\ev
 [IO.File]::WriteAllText($settingsFile, ($doc2 | ConvertTo-Json -Depth 5))
 $impBad2 = Import-LnwSettings $cfgImp $settingsFile $iniTmp
 Assert-True (-not $impBad2.Ok -and $impBad2.Why -like 'key not allowed*') 'disallowed key is rejected'
+# bad protagonist value
+$docP = [ordered]@{ schema_version = 1; settings = [ordered]@{ protagonist = 'zelda' }; sha256 = '' }
+$docP.sha256 = Get-LnwSettingsCanonicalHash $docP.settings
+[IO.File]::WriteAllText($settingsFile, ($docP | ConvertTo-Json -Depth 5))
+$impBadP = Import-LnwSettings $cfgImp $settingsFile $iniTmp
+Assert-True (-not $impBadP.Ok -and $impBadP.Why -match 'invalid protagonist') ('invalid protagonist import is rejected (' + $impBadP.Why + ')')
 
 # ---- community presets
 $cl = @(Get-LnwCommunityPresetList $gpuN)

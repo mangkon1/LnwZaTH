@@ -134,13 +134,14 @@ function Resolve-LnwBudgetSettings($cfg, $overrides = @{}) {
     $dgpu = & $tweak 'dgpu_preference' 'unchanged'
     $experience = & $get 'experience'
     $ps5Untested = ((& $get 'ps5_fidelity_untested') -eq 'on')
+    $protagonist = & $get 'protagonist'; if ($protagonist -notin @('lucia', 'mandy')) { $protagonist = 'lucia' }
     return @{
         ResolutionScalePct = [double]$scalePct; ResolutionScaleAuto = [bool]$resScaleAuto; Texture = $tex; Shadow = $sha; RayTracing = $rt; Crowd = $crowd
         FpsCap = [string]$fpsCap; FpsApplied = [int]$fpsTarget; MaxFps = [int]$maxNum; FrameGen = $fg
         StreamingBudgetMb = $stream; Preset = $preset; Resolution = $res; ResolutionFactor = [double]$resFactor
         CpuAssistRaw = $caRaw; PerfAb = $perfAb; PerfOn = $perfOn
         Affinity = $affinity; PowerThrottling = $powerThrottle; PowerPlan = $powerPlan; GameDvr = $dvr; Dgpu = $dgpu
-        Experience = $experience; Ps5Untested = [bool]$ps5Untested
+        Experience = $experience; Ps5Untested = [bool]$ps5Untested; Protagonist = $protagonist
     }
 }
 
@@ -300,6 +301,7 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $recText = @($recs)
     $factors = New-Object System.Collections.ArrayList
     [void]$factors.Add(('experience=' + $(if ([string]$s.Experience) { [string]$s.Experience } else { 'custom' })))
+    [void]$factors.Add(('protagonist=' + [string]$s.Protagonist + ' (launcher-only; game has no character swap)'))
     [void]$factors.Add(('preset=' + [string]$s.Preset + ' (scale ' + [math]::Round([double]$s.ResolutionScalePct) + '%)'))
     [void]$factors.Add('resolution=' + [string]$s.Resolution)
     [void]$factors.Add('cpu_assist=' + $(if ($cpuAssistActive) { 'on' } else { 'off' }))
@@ -454,7 +456,7 @@ function Apply-LnwCommunityPreset($cfg, [string]$Id, $gpu, [string]$iniPath) {
 }
 
 # ---------------------------------------------------------------- export / import settings (P2.6)
-$script:LnwSettingsExportKeys = @('preset', 'resolution', 'max_fps', 'fps_mode', 'frame_generation', 'fg_engine', 'cpu_assist', 'antilag2', 'reflex', 'no_tearing', 'audio_mmcss', 'even_pacing', 'skip_intro', 'lift_30fps', 'controls', 'display_mode', 'perf_mode', 'compile_workers', 'cpu_priority', 'cpu_cores', 'dstorage_workers', 'fast_first_compile', 'play_workers', 'card_times', 'present_queue', 'kept_mips_mb', 'ownerless_views', 'dsp_reverb', 'precise_pacing', 'list_lock', 'view_cache', 'thread_qos', 'gpu_headroom', 'headroom_max', 'experience', 'gpu_vendor', 'perf_profile', 'perf_ab', 'affinity_mode', 'power_throttling', 'dgpu_preference', 'swap_effect_upgrade', 'resizable_bar_check', 'nvidia_profile', 'power_plan_mode', 'game_dvr', 'hags_preference', 'sha_cache_enabled', 'launch_log', 'frame_pacing_owner', 'fps_cap', 'crash_guard', 'resolution_scale', 'upscaler', 'texture_tier', 'shadow_tier', 'ray_tracing', 'crowd_density', 'streaming_budget_mb', 'pause_fps_cap', 'budget_model_version', 'ps5_fidelity_untested', 'dlss_preset', 'mfg_unlocker')
+$script:LnwSettingsExportKeys = @('preset', 'resolution', 'max_fps', 'fps_mode', 'frame_generation', 'fg_engine', 'cpu_assist', 'antilag2', 'reflex', 'no_tearing', 'audio_mmcss', 'even_pacing', 'skip_intro', 'lift_30fps', 'controls', 'display_mode', 'perf_mode', 'compile_workers', 'cpu_priority', 'cpu_cores', 'dstorage_workers', 'fast_first_compile', 'play_workers', 'card_times', 'present_queue', 'kept_mips_mb', 'ownerless_views', 'dsp_reverb', 'precise_pacing', 'list_lock', 'view_cache', 'thread_qos', 'gpu_headroom', 'headroom_max', 'experience', 'gpu_vendor', 'perf_profile', 'perf_ab', 'affinity_mode', 'power_throttling', 'dgpu_preference', 'swap_effect_upgrade', 'resizable_bar_check', 'nvidia_profile', 'power_plan_mode', 'game_dvr', 'hags_preference', 'sha_cache_enabled', 'launch_log', 'frame_pacing_owner', 'fps_cap', 'crash_guard', 'resolution_scale', 'upscaler', 'texture_tier', 'shadow_tier', 'ray_tracing', 'crowd_density', 'streaming_budget_mb', 'pause_fps_cap', 'budget_model_version', 'ps5_fidelity_untested', 'dlss_preset', 'mfg_unlocker', 'protagonist')
 
 function Get-LnwSettingsCanonicalHash($settings) {
     $keys = @($settings.Keys | Sort-Object)
@@ -515,6 +517,7 @@ function Import-LnwSettings($cfg, [string]$Path, [string]$iniPath) {
         if ($k -eq 'ps5_fidelity_untested' -and $v -notin @('off', 'on')) { return @{ Ok = $false; Why = 'invalid ps5_fidelity_untested' } }
         if ($k -eq 'dlss_preset' -and $v -notin @('auto', 'J', 'K', 'L', 'M')) { return @{ Ok = $false; Why = 'invalid dlss_preset' } }
         if ($k -eq 'mfg_unlocker' -and $v -notin @('auto', 'off', 'on')) { return @{ Ok = $false; Why = 'invalid mfg_unlocker' } }
+        if ($k -eq 'protagonist' -and $v -notin @('lucia', 'mandy')) { return @{ Ok = $false; Why = ('invalid protagonist: ' + $v) } }
         $old = if ($cfg.Contains($k)) { [string]$cfg[$k] } else { '' }
         if ($old -ne $v) { [void]$diff.Add(('{0}: {1} -> {2}' -f $k, $(if ($old -eq '') { '(unset)' } else { $old }), $v)); $apply[$k] = $v }
     }

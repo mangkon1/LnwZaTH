@@ -228,6 +228,10 @@ $IniKeys = [ordered]@{
     # on = always on for RTX 40/50 (F10 then offers 3x-6x with DLSS); off = never. Compatibility mod path:
     # 3x-6x adds latency and needs DLSS-G 310.1+ (310.9.16 is installed).
     mfg_unlocker = 'auto'
+    # Home screen female lead picker: lucia (default; the game's female protagonist) | mandy (NPC).
+    # Launcher-only preference for now: the vendored engine has no protagonist/character-swap setting
+    # or hook, so this is saved to the ini/export and logged in launch.json but not sent to the game.
+    protagonist = 'lucia'
     guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
     guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
 }
@@ -280,6 +284,7 @@ function Read-Ini {
     if ($map['ps5_fidelity_untested'] -notin @('off', 'on')) { $map['ps5_fidelity_untested'] = 'off' }
     if ($map['dlss_preset'] -notin @('auto', 'J', 'K', 'L', 'M')) { $map['dlss_preset'] = 'auto' }
     if ($map['mfg_unlocker'] -notin @('auto', 'off', 'on')) { $map['mfg_unlocker'] = 'auto' }
+    if ($map['protagonist'] -notin @('lucia', 'mandy')) { $map['protagonist'] = 'lucia' }
     if ($map['sub_lang'] -in @('th-l2', 'th-l3')) { $map['sub_lang'] = 'th-l1' }
     elseif ($map['sub_lang'] -notin @('original', 'th-l1')) { $map['sub_lang'] = 'original' }
     $lps = ([string]$map['lang_pack_source']).Trim()
@@ -1353,6 +1358,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         upscaler = $upscaler; upscaler_mode = $scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
         dlss_preset = $(if ($envs['LARP_DLSS_PRESET']) { [string]$envs['LARP_DLSS_PRESET'] } else { 'default' })
         mfg_unlocker = $(if ($envs['LARP_MFG_UNLOCKER']) { 'on' } else { 'off' })
+        protagonist = [string]$cfg['protagonist']; protagonist_applied = $false
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']

@@ -306,7 +306,7 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     [void]$factors.Add('fps=' + [string]$s.FpsApplied)
     [void]$factors.Add('frame_gen=' + [string]$s.FrameGen)
     if ($ps5) {
-        [void]$factors.Add('ps5-fidelity: DLSS 4.5 Quality (preset K, sharpening 0.2), FPS unlocked (unlimited), Frame Gen 3x + Reflex Boost, tested picture keys only (texture full, crowd 50%, traffic 50%)')
+        [void]$factors.Add('ps5-fidelity: DLSS 4.5 Quality (preset K, sharpening 0.2), FPS unlocked (unlimited), Frame Gen 2x + Reflex Boost, tested picture keys only (texture full, crowd 50%, traffic 50%)')
         if ($ps5Untested) { [void]$factors.Add('ps5 untested keys ON (WARNING: may starve texture streaming / missing textures)') }
     }
     if ($s.Texture -ne 'high') { [void]$factors.Add('texture=' + [string]$s.Texture) }

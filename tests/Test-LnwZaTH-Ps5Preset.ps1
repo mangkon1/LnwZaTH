@@ -74,7 +74,7 @@ Assert-True ($vals.preset -eq 'rtx4070-12-balanced') ('preset is the Series S ba
 Assert-True ($vals.resolution -eq '1080p') ('resolution stays the screen native 1080p (' + $vals.resolution + ')')
 Assert-True ([string]$vals.max_fps -eq 'unlimited') 'max_fps is unlimited (FPS cap unlocked)'
 Assert-True ($vals.fps_mode -eq 'framegen') 'fps_mode stays framegen'
-Assert-True ($vals.frame_generation -eq '3x' -and $vals.fg_engine -eq 'dlss') ('frame_generation is 3x with DLSS generator (' + $vals.frame_generation + ' / ' + $vals.fg_engine + ')')
+Assert-True ($vals.frame_generation -eq '2x' -and $vals.fg_engine -eq 'dlss') ('frame_generation is 2x with DLSS generator (' + $vals.frame_generation + ' / ' + $vals.fg_engine + ')')
 Assert-True ($vals.perf_mode -eq 'ps5-fidelity') 'perf_mode is ps5-fidelity'
 Assert-True ($vals.cpu_assist -eq 'on') 'cpu_assist is on'
 Assert-True ($vals.reflex -eq 'boost' -and [string]$vals.no_tearing -eq '0' -and [string]$vals.antilag2 -eq '0') 'Reflex Boost on, tearing allowed, Anti-Lag off (low latency with FG)'
@@ -94,14 +94,16 @@ Assert-True ($valsAmd.preset -eq 'amd16-quality') ('AMD card uses amd16-quality 
 
 # ---- frame plan and CPU assist plan
 $plan = Get-FpsPlan ([string]$vals.max_fps) $vals.fps_mode $vals.frame_generation $vals.fg_engine 'rtx4070-12-balanced' ($vals.mfg_unlocker -ne 'off')
-Assert-True ([string]$plan.FrameRate -eq '240' -and $plan.FrameGen -eq '3x' -and $plan.Multiplier -eq 3 -and $plan.Generator -eq 'dlss') ('frame plan: unlimited (title frame_rate 240) + DLSS 3x via MFG unlocker (' + $plan.FrameRate + ' / ' + $plan.FrameGen + ' / ' + $plan.Generator + ')')
-$planNoMfg = Get-FpsPlan ([string]$vals.max_fps) $vals.fps_mode $vals.frame_generation $vals.fg_engine 'rtx4070-12-balanced' $false
-Assert-True ([string]$planNoMfg.FrameRate -eq '240' -and $planNoMfg.FrameGen -eq '2x' -and $planNoMfg.Generator -eq 'dlss') ('without MFG unlocker DLSS 3x clamps to 2x (' + $planNoMfg.FrameGen + ' / ' + $planNoMfg.Generator + ')')
+Assert-True ([string]$plan.FrameRate -eq '240' -and $plan.FrameGen -eq '2x' -and $plan.Multiplier -eq 2 -and $plan.Generator -eq 'dlss') ('frame plan: unlimited (title frame_rate 240) + DLSS 2x (' + $plan.FrameRate + ' / ' + $plan.FrameGen + ' / ' + $plan.Generator + ')')
+$plan3 = Get-FpsPlan ([string]$vals.max_fps) $vals.fps_mode '3x' $vals.fg_engine 'rtx4070-12-balanced' $true
+Assert-True ([string]$plan3.FrameRate -eq '240' -and $plan3.FrameGen -eq '3x' -and $plan3.Multiplier -eq 3 -and $plan3.Generator -eq 'dlss') ('3x stays selectable with the MFG unlocker (' + $plan3.FrameRate + ' / ' + $plan3.FrameGen + ' / ' + $plan3.Generator + ')')
 $cfgP = @{}; foreach ($k in $vals.Keys) { $cfgP[$k] = $vals[$k] }
 $assist = Get-CpuAssist $cfgP $cpu $gpu
 Assert-True ($assist.Active) 'CPU assist resolves to on for the preset'
-$ap = Get-AssistPlan $assist 'unlimited' 'framegen' '3x' 'dlss' 'rtx4070-12-balanced'
-Assert-True ($null -eq $ap) 'assist plan leaves the explicit 3x frame plan untouched'
+$ap = Get-AssistPlan $assist 'unlimited' 'framegen' '2x' 'dlss' 'rtx4070-12-balanced'
+Assert-True ($null -eq $ap) 'assist plan leaves the unlimited + 2x frame plan untouched (no hidden 30/60 cap)'
+$apFin = Get-AssistPlan $assist '60' 'framegen' '2x' 'dlss' 'rtx4070-12-balanced'
+Assert-True ($null -ne $apFin -and [string]$apFin.FrameRate -eq '30' -and $apFin.FrameGen -eq '2x') 'assist plan still picks a base for finite targets (60 -> 30 + 2x)'
 $pacing = @{ frame_pacing_owner = $vals.frame_pacing_owner; fps_cap = [string]$vals.fps_cap }
 . (Join-Path $repo 'LnwZaTH-Perf.ps1') 2>$null
 $script:LnwPerfRoot = $tmp
@@ -121,9 +123,9 @@ Assert-True ((Get-EffectiveScale $pQ @{ experience = 'balanced' } $gpu $cpu) -eq
 
 # ---- summary + cards
 $sm = Get-ExperienceSummary 'ps5_fidelity30' $baseCfg $gpu $guard $cpu
-Assert-True ($sm.TotalFps -eq 0 -and [string]$sm.Plan.FrameRate -eq '240' -and $sm.Plan.FrameGen -eq '3x') 'summary reports unlimited FPS with Frame Gen 3x'
+Assert-True ($sm.TotalFps -eq 0 -and [string]$sm.Plan.FrameRate -eq '240' -and $sm.Plan.FrameGen -eq '2x') 'summary reports unlimited FPS with Frame Gen 2x'
 Assert-True ($sm.Preset -eq 'rtx4070-12-balanced' -and $sm.UpsRank -eq 2) ('summary uses the balanced preset at quality rank (' + $sm.Preset + ' / rank ' + $sm.UpsRank + ')')
-Assert-True ($sm.Line1 -match 'ไม่จำกัด|Unlimited' -and $sm.Line1 -match 'Frame Gen 3x') ('summary line 1: ' + $sm.Line1)
+Assert-True ($sm.Line1 -match 'ไม่จำกัด|Unlimited' -and $sm.Line1 -match 'Frame Gen 2x') ('summary line 1: ' + $sm.Line1)
 Assert-True ($sm.Line2 -match 'DLSS quality' -and $sm.Line2 -match '1080p' -and $sm.Line2 -notmatch 'native') ('summary line 2 shows DLSS quality at 1080p: ' + $sm.Line2)
 $gr = @(Get-ExperienceGroups $baseCfg $gpu $guard $cpu)
 $gr = @($gr | ForEach-Object { $_ })
@@ -136,7 +138,7 @@ Assert-True ($ps5grp[0].Title -eq 'exp.ps5_fidelity30' -and (T $ps5grp[0].Title)
 $cfgS = [ordered]@{}; foreach ($k in $baseCfg.Keys) { $cfgS[$k] = $baseCfg[$k] }
 $cfgS['ps5_fidelity_untested'] = 'on'; $cfgS['dlss_preset'] = 'auto'
 Set-Experience $cfgS 'ps5_fidelity30' $gpu $guard
-Assert-True ($cfgS['experience'] -eq 'ps5_fidelity30' -and $cfgS['perf_mode'] -eq 'ps5-fidelity' -and $cfgS['fps_cap'] -eq '0' -and $cfgS['frame_pacing_owner'] -eq 'auto' -and $cfgS['max_fps'] -eq 'unlimited' -and $cfgS['frame_generation'] -eq '3x' -and $cfgS['fg_engine'] -eq 'dlss' -and $cfgS['cpu_assist'] -eq 'on' -and $cfgS['reflex'] -eq 'boost' -and $cfgS['preset'] -eq 'rtx4070-12-balanced') 'Set-Experience applies every PS5 fidelity value'
+Assert-True ($cfgS['experience'] -eq 'ps5_fidelity30' -and $cfgS['perf_mode'] -eq 'ps5-fidelity' -and $cfgS['fps_cap'] -eq '0' -and $cfgS['frame_pacing_owner'] -eq 'auto' -and $cfgS['max_fps'] -eq 'unlimited' -and $cfgS['frame_generation'] -eq '2x' -and $cfgS['fg_engine'] -eq 'dlss' -and $cfgS['cpu_assist'] -eq 'on' -and $cfgS['reflex'] -eq 'boost' -and $cfgS['preset'] -eq 'rtx4070-12-balanced') 'Set-Experience applies every PS5 fidelity value'
 Assert-True ($cfgS['ps5_fidelity_untested'] -eq 'off' -and $cfgS['dlss_preset'] -eq 'K' -and $cfgS['mfg_unlocker'] -eq 'auto') 'Set-Experience resets ps5_fidelity_untested to off and sets dlss_preset K + mfg_unlocker auto'
 Set-Experience $cfgS 'balanced' $gpu $guard
 Assert-True ($cfgS['experience'] -eq 'balanced' -and $cfgS['fps_cap'] -eq '0' -and $cfgS['frame_pacing_owner'] -eq 'auto' -and $cfgS['frame_generation'] -eq 'auto' -and $cfgS['fg_engine'] -eq 'auto' -and $cfgS['max_fps'] -eq '60' -and $cfgS['perf_mode'] -eq 'auto' -and $cfgS['reflex'] -eq 'boost' -and $cfgS['ps5_fidelity_untested'] -eq 'off' -and $cfgS['dlss_preset'] -eq 'auto' -and $cfgS['mfg_unlocker'] -eq 'auto') 'switching back to balanced clears the PS5 fidelity overrides'
@@ -220,11 +222,11 @@ Set-Experience $cfgB 'ps5_fidelity30' $gpu $guard
 foreach ($k in @('perf_profile', 'perf_ab', 'affinity_mode', 'power_throttling', 'dgpu_preference', 'swap_effect_upgrade', 'resizable_bar_check', 'nvidia_profile', 'power_plan_mode', 'game_dvr', 'hags_preference', 'sha_cache_enabled', 'launch_log', 'crash_guard')) { $cfgB[$k] = 'auto' }
 $cfgB['perf_ab'] = 'on'; $cfgB['affinity_mode'] = 'off'; $cfgB['power_throttling'] = 'unchanged'; $cfgB['dgpu_preference'] = 'unchanged'; $cfgB['resizable_bar_check'] = 'on'; $cfgB['nvidia_profile'] = 'checklist'; $cfgB['power_plan_mode'] = 'unchanged'; $cfgB['game_dvr'] = 'unchanged'; $cfgB['hags_preference'] = 'unchanged'; $cfgB['sha_cache_enabled'] = 'on'; $cfgB['launch_log'] = 'normal'; $cfgB['crash_guard'] = 'on'; $cfgB['resolution_scale'] = 'auto'; $cfgB['texture_tier'] = 'auto'; $cfgB['shadow_tier'] = 'auto'; $cfgB['ray_tracing'] = 'auto'; $cfgB['crowd_density'] = 'auto'; $cfgB['streaming_budget_mb'] = 'auto'; $cfgB['ps5_fidelity_untested'] = 'off'
 $bePs5 = Get-LnwBudgetEstimate $cfgB $gpu $cpu
-Assert-True ($bePs5.FactorsText -match 'ps5-fidelity: DLSS 4\.5 Quality \(preset K, sharpening 0\.2\), FPS unlocked \(unlimited\), Frame Gen 3x \+ Reflex Boost, tested picture keys only' -and $bePs5.FactorsText -match 'cpu_assist=on' -and $bePs5.FactorsText -match 'fps=60' -and $bePs5.FactorsText -match 'frame_gen=3x') ('budget factors show the PS5 fidelity preset: ' + $bePs5.FactorsText)
+Assert-True ($bePs5.FactorsText -match 'ps5-fidelity: DLSS 4\.5 Quality \(preset K, sharpening 0\.2\), FPS unlocked \(unlimited\), Frame Gen 2x \+ Reflex Boost, tested picture keys only' -and $bePs5.FactorsText -match 'cpu_assist=on' -and $bePs5.FactorsText -match 'fps=60' -and $bePs5.FactorsText -match 'frame_gen=2x') ('budget factors show the PS5 fidelity preset: ' + $bePs5.FactorsText)
 Assert-True ($bePs5.FactorsText -match 'experience=ps5_fidelity30') 'budget factors show the experience id'
 Assert-True ($bePs5.FactorsText -notmatch 'ps5 untested keys ON') 'budget factors have no untested warning by default'
 Assert-True ($bePs5.DeltasText -match 'ps5-fidelity \(tested keys: texture full, sharpening 0\.2, crowd 50%, traffic 50%\): -100 MB VRAM -400 MB RAM -4 CPU') ('PS5 fidelity tested-key delta is itemised: ' + $bePs5.DeltasText)
-Assert-True ($bePs5.DeltasText -match 'frame_gen 3x: \+380 MB VRAM \+3 CPU' -and $bePs5.DeltasText -match 'cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU') ('PS5 fidelity deltas show frame_gen 3x and cpu_assist costs/savings: ' + $bePs5.DeltasText)
+Assert-True ($bePs5.DeltasText -match 'frame_gen 2x: \+250 MB VRAM \+2 CPU' -and $bePs5.DeltasText -match 'cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU') ('PS5 fidelity deltas show frame_gen 2x and cpu_assist costs/savings: ' + $bePs5.DeltasText)
 Assert-True ($bePs5.Settings.ResolutionScalePct -eq 67) ('budget uses the quality render scale 67%, not native (' + $bePs5.Settings.ResolutionScalePct + ')')
 Assert-True ($bePs5.Settings.Preset -eq 'rtx4070-12-balanced') ('budget resolves the balanced preset (' + $bePs5.Settings.Preset + ')')
 Assert-True ($bePs5.DeltasText -match 'scale 67%: -') 'budget deltas include the 67% scale reduction'
@@ -235,11 +237,11 @@ $beUn = Get-LnwBudgetEstimate $cfgU $gpu $cpu
 Assert-True ($beUn.FactorsText -match 'ps5 untested keys ON \(WARNING') 'budget factors warn when ps5_fidelity_untested=on'
 Assert-True ($beUn.DeltasText -match 'ps5 untested keys ON.*\+500 MB VRAM \+100 MB RAM \+2 CPU') ('untested opt-in delta is itemised: ' + $beUn.DeltasText)
 Assert-True ($beUn.VramEstMB -eq ($bePs5.VramEstMB + 500) -and $beUn.RamEstMB -eq ($bePs5.RamEstMB + 100)) ('untested opt-in raises the estimate by 500 MB VRAM / 100 MB RAM (' + $bePs5.VramEstMB + ' -> ' + $beUn.VramEstMB + ')')
-# ps5 vs balanced (same Series S preset; ps5 has DLSS FG 3x, CPU assist on and the tested-key delta)
+# ps5 vs balanced (same Series S preset; ps5 has DLSS FG 2x, CPU assist on and the tested-key delta)
 $cfgB2 = [ordered]@{}; foreach ($k in $cfgB.Keys) { $cfgB2[$k] = $cfgB[$k] }
 Set-Experience $cfgB2 'balanced' $gpu $guard
 $beBal = Get-LnwBudgetEstimate $cfgB2 $gpu $cpu
-Assert-True ($bePs5.VramEstMB -gt $beBal.VramEstMB -and $bePs5.RamEstMB -lt $beBal.RamEstMB -and $bePs5.CpuEst -lt $beBal.CpuEst) ('PS5 estimate: FG 3x costs VRAM, tested-key delta + CPU assist save RAM/CPU vs balanced: VRAM ' + $beBal.VramEstMB + ' -> ' + $bePs5.VramEstMB + ' MB, RAM ' + $beBal.RamEstMB + ' -> ' + $bePs5.RamEstMB + ', CPU ' + $beBal.CpuEst + ' -> ' + $bePs5.CpuEst)
+Assert-True ($bePs5.VramEstMB -le $beBal.VramEstMB -and $bePs5.RamEstMB -lt $beBal.RamEstMB -and $bePs5.CpuEst -lt $beBal.CpuEst) ('PS5 estimate: FG 2x (+250 MB VRAM) is offset by the tested-key delta (-100 MB) vs balanced auto, while CPU assist saves RAM/CPU: VRAM ' + $beBal.VramEstMB + ' -> ' + $bePs5.VramEstMB + ' MB, RAM ' + $beBal.RamEstMB + ' -> ' + $bePs5.RamEstMB + ', CPU ' + $beBal.CpuEst + ' -> ' + $bePs5.CpuEst)
 $gpuSmallRam = @{ Name = 'x'; IsNvidia = $true; IsAmd = $false; Arch = 'ada'; VramGB = 8; RefreshHz = 60; ScreenH = 1080; Vendor = 'nvidia'; Tier = 'supported'; Integrated = $false }
 $beSmall = Get-LnwBudgetEstimate $cfgB $gpuSmallRam $cpu
 Assert-True ($beSmall.Settings.ResolutionScalePct -eq 67) ('8 GB card stays at quality scale in the budget (' + $beSmall.Settings.ResolutionScalePct + ')')
@@ -272,9 +274,9 @@ Assert-True (-not $impBadMfg.Ok -and $impBadMfg.Why -match 'invalid mfg_unlocker
 
 # ---- summary line / docs / lang parity
 Assert-True ((T 'exp.ps5_fidelity30') -match 'PS5' -and (T 'exp.ps5_fidelity30_desc').Length -gt 10 -and (T 'exp.ps5_fidelity30_desc') -match 'Quality') 'Thai experience title and description exist and mention Quality'
-Assert-True ((T 'pm.ps5_fidelity').Length -gt 0 -and (T 'pmr.ps5_fidelity') -match '3x' -and (T 'pmr.ps5_fidelity') -match 'untested') 'Thai perf-mode label and reason exist and mention Frame Gen 3x and untested opt-in'
+Assert-True ((T 'pm.ps5_fidelity').Length -gt 0 -and (T 'pmr.ps5_fidelity') -match '2x' -and (T 'pmr.ps5_fidelity') -match 'untested') 'Thai perf-mode label and reason exist and mention Frame Gen 2x and untested opt-in'
 [void](Set-LnwLanguage 'en')
-Assert-True ((T 'exp.ps5_fidelity30') -match 'PS5' -and (T 'exp.ps5_fidelity30_desc') -match 'Quality' -and (T 'pmr.ps5_fidelity') -match '3x' -and (T 'pmr.ps5_fidelity') -match 'untested') 'English experience/perf-mode strings exist and describe the FG 3x design'
+Assert-True ((T 'exp.ps5_fidelity30') -match 'PS5' -and (T 'exp.ps5_fidelity30_desc') -match 'Quality' -and (T 'pmr.ps5_fidelity') -match '2x' -and (T 'pmr.ps5_fidelity') -match 'untested') 'English experience/perf-mode strings exist and describe the FG 2x design'
 Assert-True ((Test-Path -LiteralPath (Join-Path $repo 'docs\PS5_FIDELITY_PRESET.md'))) 'preset guide doc exists'
 $map = [IO.File]::ReadAllText((Join-Path $repo 'docs\perf\ps5_fidelity_mapping.json')) | ConvertFrom-Json
 Assert-True ($map.experience_id -eq 'ps5_fidelity30' -and $map.overlay_required -eq $false -and $map.overlay_manifest_template.enabled_by_default -eq $false) 'mapping spec exists, overlay not required and disabled by default'

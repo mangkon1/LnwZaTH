@@ -1,11 +1,11 @@
 {
   "schema": "lnwzath-ps5-fidelity-mapping-2",
   "experience_id": "ps5_fidelity30",
-  "title_th": "ภาพสวยระดับ PS5 · 30 FPS",
-  "title_en": "PS5-class fidelity · 30 FPS",
+  "title_th": "ภาพสวยระดับ PS5 · DLSS FG 2x",
+  "title_en": "PS5-class fidelity · DLSS FG 2x",
   "overlay_required": false,
   "overlay_status": "not_needed_for_launcher_controlled_keys; none of these require editing data.rpf",
-  "design": "safe redesign 2026-12-28: DLSS 4.5 Quality (model preset K, sharpening 0.2), Series S preset with default stream budget, tested picture-page keys only; untested high/ultra keys are opt-in via ps5_fidelity_untested=on. 2nd update 2026-12-28: FPS cap unlocked (max_fps=unlimited -> title frame_rate 240), DLSS Frame Gen 3x via built-in MFG Unlocker (LARP_MFG_UNLOCKER), Reflex Boost for latency; no launcher frame cap",
+  "design": "safe redesign 2026-12-28: DLSS 4.5 Quality (model preset K, sharpening 0.2), Series S preset with default stream budget, tested picture-page keys only; untested high/ultra keys are opt-in via ps5_fidelity_untested=on. 2nd update 2026-12-28: FPS cap unlocked (max_fps=unlimited -> title frame_rate 240), Reflex Boost for latency, no launcher frame cap. 3rd update 2026-12-29: default frame generation is DLSS FG 2x (3x-6x stay selectable, with a latency warning); Get-AssistPlan no longer turns unlimited into a 30/60 cap; measured in game: FG off ~20.2 real fps, FG 2x ~15.2 real / 29.8 shown (66.7 ms), FG 3x ~15.0 / 30.0; disabling even/precise pacing + present queue did not change the 15/30 result",
   "launcher_controlled": {
     "preset": "rtx4070-12-balanced (NVIDIA: Series S profile, DLSS, stream budget = engine default / no --stream-budget) | amd16-quality on AMD | lowvram-8gb if VRAM < 11 GB | lowend if weak",
     "dlss_preset": "K (LARP_DLSS_PRESET=K): DLSS 4.5 second-gen transformer model that NVIDIA's Recommended map assigns to Quality/Balanced/DLAA (M = Performance, L = Ultra Performance); nvngx_dlss.dll 310.9.16 installed",
@@ -14,7 +14,7 @@
     "upscaler_mode": "quality (always; Get-EffectiveScale never raises ps5_fidelity30 to ultra quality / native)",
     "max_fps": "unlimited (title frame_rate=240: no FPS cap; the old cap 30 with FG 2x locked real FPS at 15 / shown 30)",
     "fps_mode": "framegen",
-    "frame_generation": "3x (off / 2x / 3x / 4x / 5x / 6x selectable; 3x-6x needs the MFG Unlocker on RTX 40; MVFG fallback when unlocker is off)",
+    "frame_generation": "2x (off / 2x / 3x / 4x / 5x / 6x selectable; 3x-6x needs the MFG Unlocker on RTX 40; MVFG fallback when unlocker is off)",
     "frame_generator": "dlss (DLSS FG; LARP_FG_BACKEND=ngx)",
     "mfg_unlocker": "auto -> LARP_MFG_UNLOCKER=1 when the plan is DLSS 3x-6x on RTX 40/50 (off = DLSS max 2x; on = always; logged as mfg_unlocker in launch.json)",
     "perf_mode": "ps5-fidelity (game settings below)",
@@ -30,7 +30,7 @@
     "display_mode": "borderless",
     "stream_budget": "unchanged / empty (engine default 6236 MB on the test PC; the old 3000 MB cap starved texture streaming)"
   },
-  "latency_note": "Frame generation does not reduce input latency: real simulation stays ~17-20 FPS on the i5-9400F (base latency ~50-60 ms) and each generated frame adds queue time. Reflex Boost + tearing allowed + no cap are the lowest-latency launcher settings; 2x or off is more responsive than 3x/4x.",
+  "latency_note": "Frame generation does not reduce input latency: real simulation stays ~15-20 FPS on the i5-9400F (base latency ~50-67 ms) and each generated frame adds queue time. Reflex Boost + tearing allowed + no cap are the lowest-latency launcher settings; measured 2026-12-29 with FG 2x: Reflex logs boost=true and 0.0 ms average sleep at 15 fps, while real frames sit at 66.7 ms so turning the camera feels slower. FG 2x or off is more responsive than 3x/4x.",
   "game_settings_written_to": "data\\<title id>\\settings.ini (write_game_settings=1, via LnwZaTH.settings-catalog.txt)",
   "game_settings_ps5_fidelity": {
     "texture_detail": "full",
@@ -89,7 +89,8 @@
     "user_rollback": "D:\\LnwZaTH\\backups\\ps5-fidelity-incident-20261228-000853 (broken LnwZaTH.ini + game settings.ini); LnwZaTH.ini restored to pre-ps5 (experience=quality) and settings.ini restored from lnwzath-backups\\settings-20261228_000330_110.ini",
     "retested_after_redesign": true,
     "retest_2026_12_28": "clean run 22:52-22:57 (session 20261228_225226, 318 s): console.log shows preset K and upscaler_sharpening=0.2, 0 refusals, 0 pool-lowering, 0 device removed; in-world 150 s window: real fps avg 20.06 (min 12.8 / max 30.0), frame avg 50.85 ms (p95 64.04), GPU busy 77.8%, VRAM 6483 MB / 11243 MB, CPU cores 88-89% (still CPU-bound), 0 hitches, 7 stutters; 5-min summary: avg_fps 22.3, p99 79.8 ms, low_1pct 8.6, GPU busy avg 59%, VRAM peak 6540 MB. Previous clean baseline (75 s): 17.72 fps, 57.08 ms, VRAM 8440 MB. See docs/PERF_RESULTS.md section 14.",
-    "fg_unlock_update_2026_12_28": "ps5_fidelity30 now defaults to max_fps=unlimited (title frame_rate 240), frame_generation=3x with fg_engine=dlss, mfg_unlocker=auto (LARP_MFG_UNLOCKER=1), fps_cap=0, frame_pacing_owner=auto, reflex=boost, no_tearing=0. Not re-measured in-game yet: the user's game (PID 18968, old settings) was running during the change and was not disturbed; dry-run verified frame_rate=240, frame_generation=3x, LARP_MFG_UNLOCKER=1, LARP_REFLEX=boost and no LARP_FRAME_RATE. See docs/PERF_RESULTS.md section 15."
+    "fg_unlock_update_2026_12_28": "ps5_fidelity30 now defaults to max_fps=unlimited (title frame_rate 240), frame_generation=3x with fg_engine=dlss, mfg_unlocker=auto (LARP_MFG_UNLOCKER=1), fps_cap=0, frame_pacing_owner=auto, reflex=boost, no_tearing=0. Not re-measured in-game yet: the user's game (PID 18968, old settings) was running during the change and was not disturbed; dry-run verified frame_rate=240, frame_generation=3x, LARP_MFG_UNLOCKER=1, LARP_REFLEX=boost and no LARP_FRAME_RATE. See docs/PERF_RESULTS.md section 15.",
+    "fg_default_update_2026_12_29": "ps5_fidelity30 default frame_generation changed to 2x (DLSS), keeping max_fps=unlimited, reflex=boost, dlss_preset=K, sharpening 0.2, tested keys only. Get-AssistPlan returns null for max_fps=unlimited so CPU assist can no longer rewrite the plan to real 30 + FG 2x = 60. In-game measurements with clean settings (session 20261229_215313 etc., 48-60 s windows): FG off 20.23 real fps (49.9 ms, GPU 78.7%, 5725 draws); FG 2x 15.17 real / 29.83 shown (66.2 ms, GPU 79.4%, 4015 draws); FG 3x (20261229_214425) 15.0 real / 30.0 shown (66.7 ms, GPU 78%). Launch confirmed frame_rate=240 (no LARP_FRAME_RATE), DLSS FG 2x on, Reflex boost=true, no pool lowering. Same 15/30 result with even_pacing=0 + precise_pacing=0 + present_queue=0, with DLSS preset M, without sharpening, with the older heavy game settings, and with DLSS Balanced; the cause is the engine FG pacing/GPU cost (real frame 66.7 ms while FG on), not a launcher cap or env flag. See docs/PERF_RESULTS.md section 16."
   },
   "verification": {
     "launcher_verified_keys": ["resolution", "frame_rate", "upscaler", "upscaler_mode", "frame_generation"],

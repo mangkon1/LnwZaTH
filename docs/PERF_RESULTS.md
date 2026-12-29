@@ -299,3 +299,34 @@ Session `logs\perf\20261228_225226_rtx4070-12-balanced` — `launch.json`: prese
 - หน้าหลัก `TxtHomePlanSummary` ใช้ค่า estimate ชุดเดียวกัน (VRAM/RAM/CPU/สถานะ)
 - เทสต์: Ui 146/146 (ลำดับ element, label แยกประมาณการ/ของจริง, what-if, home summary ใช้ estimate), P2P5 86/86 (deltas, caps ตามสเปคเครื่อง 12 GB VRAM / 32 GB RAM / 80 CPU แต้ม), Ps5Preset 60/60, Live 32/32, Perf 54/54, Updater 85/85; parse 0 error
 - GUI smoke 10 วิ (UI Automation คลิกแท็บประสิทธิภาพ + อ่านค่า + screenshot): `TxtPlanVramBig=3.78 / 8.8 GB (43%)`, `TxtPlanRamBig=5.7 / 29.5 GB (19%)`, `TxtPlanCpuBig=38.7 / 80 (48%)`, สถานะ "พอดี (ใช้สูงสุด 48% ของเพดาน)", บรรทัดประเมินจาก = `experience=quality preset=rtx4070-12-quality (scale 67%) resolution=1080p cpu_assist=on fps=60 frame_gen=auto`, deltas = `scale 67%: -1.99 GB VRAM -396 MB RAM -7.3 CPU • frame_gen auto: +200 MB VRAM +1 CPU • cpu_assist on: -150 MB VRAM -300 MB RAM -10 CPU`; live card ด้านล่างแสดง `TxtBudCpu=1–13%`, VRAM `1.0 / 12.0 GB`; launcher-error ไม่โต; screenshot เก็บที่ `D:\LnwZaTH\logs\ui-smoke\performance-tab-*.png` (ไม่ commit)
+
+## 16. วินิจฉัย FG ยังล็อก 15/30 หลังปลด cap + เปลี่ยนค่าเริ่มต้นเป็น FG 2x (29 ธ.ค. 2026)
+
+### หลักฐานจากเซสชันจริงหลัง commit 13d0226
+- `logs\perf\20261228_233501_rtx4070-12-balanced` (ผู้ใช้เล่น 28 ธ.ค. 23:35–23:44): `launch.json` `max_fps=unlimited`, `frame_rate=240`, `frame_generation=3x`, `frame_generator=dlss`, `mfg_unlocker=on`, `dlss_preset=K`; `console.log` มี `MFG Unlocker: Ada ngx_mfg_gate patched ... max_x=6`, `frame generation by DLSS available: at most 5 generated ... (6x)`, `DLSS frame generation: on, 2 generated ... (3x)`, `frame_rate 240 (the title's 30)`, `fixed by the environment: reflex=boost (LARP_REFLEX)`, `Reflex: low latency mode on ... boost=true`; ไม่มี `holding Ada at 2x`; env ไม่มี `LARP_FRAME_RATE`; `settings.ini` มี `frame_rate=240`, `frame_generation=3x`, `reflex=on`, `desired_fps=60`
+- `perf.csv` ช่วง FG on (t=81–97 fg_x=3, t=108–141 fg_x=2, t=155–167 fg_x=6): **real 15.0 / shown 30.0 fps, avg_ms 66.67 exact, p50 66.7**, GPU 73–85%, CPU 7.6–9.1 ms, VRAM 6.3–6.5 GB, draws ~5,000–5,900, hitches/stutters เกือบ 0; ช่วง FG off (t=102, 151, 169–178): real 21.8–22.8 fps, avg 44–46 ms
+- ต่อมามี F10 เขียนทับ: `upscaler_mode quality -> ultra quality`, `directional_shadow_quality -> ultra`, `global_illumination_quality -> ultra`, `graphics_quality_preset -> 3` แล้วตามด้วย ultra อีกหลายคีย์ → GPU 100%, VRAM peak 14,147 MB (เกิน budget 11,243), avg 16.4 fps — เป็นสาเหตุของ stutter รอบหลัง ไม่ใช่สาเหตุ 15/30 ช่วงแรก
+- `logs\perf\20261229_213134_rtx4070-12-performance` (ผู้ใช้สลับไปการ์ด smooth): `frame_generation=2x`, frame_rate 30 (CPU assist plan), `max_fps=60`, `perf_mode=cpu-assist`, `mfg_unlocker=off`, settings.ini ยังมีคีย์ ultra ที่ค้างจาก F10 (`lighting_quality`, `tessellation`, `texture_quality`, `volumetrics` ฯลฯ) → avg 23.1 real / 28.1 shown, stutters 107.9/min, p95 66.8 ms
+
+### การทดลอง A/B ในเกม (clean settings, gameplay เดียวกัน; รอบนี้ไม่มีการเปิด/ปิดเกมเพิ่ม)
+| การทดสอบ | session | real fps | shown fps | frame avg/median | GPU busy | draws | หมายเหตุ |
+|---|---|---|---|---|---|---|---|
+| FG off, unlimited, K | `20261229_220816` | **20.23** | 20.23 | 49.9 / 49.4 ms (p95 60.3) | 78.7% | 5725 | baseline |
+| FG 2x default ใหม่ (unlimited 240 + boost + K) | `20261229_215313` | **15.17** | **29.83** | 66.2 / 66.67 ms (p95 66.8) | 79.4% | 4015 | launch 240/2x/dlss/no FRAME_RATE |
+| FG 3x (unlimited 240 + boost + K) | `20261229_214425` | 15.0 | 30.0 | 66.67 ms | ~78% | ~5100 | 3x ยังได้ shown 30 เท่านั้น |
+| FG 2x + ปิด EVEN/PRECISE_PACING + PRESENT_QUEUE=0 | `20261229_221105` | 15.12 | 29.69 | 66.44 / 66.67 ms | 80.8% | 5205 | ยืนยัน pacing env ไม่ใช่สาเหตุ |
+| FG 2x, DLSS preset M | `20261229_215658` | 15.41 | 29.84 | 65.6 / 66.67 ms | 78.1% | 4533 | preset K ไม่ใช่สาเหตุ |
+| FG 2x, ไม่มี sharpening / DLSS Balanced / เกม settings ชุดเก่า / Reflex off | `220109` / `223147` / `221501` | 14.95–15.39 | 29.7–29.9 | 65.6–66.9 ms | 78–82% | 4360–4959 | ทุกกรณี 15/30 เหมือนกัน |
+
+### สาเหตุจริง
+- **ไม่มี forced cap 30 หลงเหลือ**: `frame.rs` `set_interval` ได้ requested 16.667 ms → selected 4.1667 ms (240 Hz) และ log ไม่มี `fixed by the environment: frame_rate=...`; `desired_fps=60` เป็นคีย์ untested ที่ `settings.rs` ระบุว่า "no reader of it was found" จึงไม่ใช่ตัวตรึง
+- **ทางเดิน FG ของเอนจิล**: `dlssfg.rs` pacer จัดภาพที่แสดงตาม `Presenting::interval` = ระยะ present ของ title (ไม่เติมเฟรมเกินบวกกับ cap); เมื่อ title frame จริงใช้เวลา 66.67 ms และมี generated 1 ภาพต่อ 1 title frame → shown = 2×real = 30
+- **ทำไม title frame เป็น 66.67 ms**: host log ยืนยัน `15.0 fps, 66.5 ms/frame ... the card about 84% busy` เทียบ FG off `20.2 fps, 49.9 ms ... 78.7% busy` → FG เพิ่ม GPU work ~15 ms ต่อ title frame (DLSS-G evaluate + copy/present) ผลัก frame time จาก ~50 ms ไปที่ cadence 66.67 ms (4 × 16.67 ms ของ present 60 Hz) ทำให้ real ตกจาก ~20 → 15; งาน CPU เตรียม ~8–10 ms ไม่ใช่คอขวด
+- **ทำไมหันเมาส์ช้า**: simulation/input วิ่งตาม real 15 fps (tick 66.7 ms) + คิว FG; Reflex ทำงานจริง (`boost=true`, sleep เฉลี่ย 0.0 ms ตอน 15 fps) แต่ Reflex ลด latency ของ pipeline ไม่ได้เพิ่ม real fps; การเปิด 3x–6x ยิ่งเพิ่มคิว/ความหน่วงโดย real เท่าเดิมหรือต่ำลง
+
+### สิ่งที่แก้
+- `ps5_fidelity30`: `frame_generation='2x'` (DLSS), คง `max_fps=unlimited`, `reflex=boost`, `dlss_preset=K`, `upscaler_sharpening=0.2`, tested keys 4 ตัว, untested off; 3x–6x ยังเลือกใน Pro Mode/F10 (มีคำเตือน latency)
+- `Get-AssistPlan`: คืน `$null` เมื่อ `max_fps=unlimited` (กัน CPU assist แปลง unlimited+2x → 30+2x=60)
+- `lan`/card title: "ภาพสวยระดับ PS5 · DLSS FG 2x"; budget factors/deltas, mapping, docs, tests (`Ps5Preset`, `FgCap`) อัปเดตตาม
+- คง `LARP_PRESENT_QUEUE=1` (engine default บน NVIDIA และช่วย pacing ไม่ให้ภาพ FG ไปจอดคู่กัน issue #173), `LARP_EVEN_PACING=1`/`LARP_PRECISE_PACING=1` เป็น timing-only; ทดสอบปิดทั้งสามแล้วผล 15/30 ไม่เปลี่ยน จึงไม่ใช่ต้นเหตุ latency
+- ค่า F10 live (`crates/larp-game/src/settings.rs`): `frame_rate` Now, `frame_generation` Now, `frame_generator` Now, `reflex` Now, `upscaler_sharpening` Now; `upscaler`/`upscaler_mode` Reset; `LARP_DLSS_PRESET`/`LARP_FG_BACKEND`/pacing env/`mfg_unlocker` Start-only — ผู้ใช้เปลี่ยน Frame-rate cap 240 / Frame generation 2x / Frame generator DLSS / Reflex Boost ได้ใน F10 โดยไม่ต้องปิดเกม (ถ้า launcher ส่ง `LARP_REFLEX` แถว Reflex จะถูก fixed โดย env)

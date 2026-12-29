@@ -118,7 +118,8 @@ $ModeSettings = @{
     # Textures, resolution, volumetrics, RT and the upscaler stay as they are (GPU side).
     'cpu-assist' = [ordered]@{ object_detail_distance = '0.75'; grass_lod = '0.5'; shadow_grass_shadows = 'low'; shadow_long_shadows = 'off'; local_shadow_quality = 'medium'; reflection_quality = 'medium'; mirror_quality = 'medium'; vehicle_hd_count = '2'; particle_quality = 'medium'; crowd_density = '65%'; traffic_density = '75%' }
     'gpu-max'   = [ordered]@{ texture_detail = 'full'; texture_distance_all = '1.5'; volumetrics_quality = 'ultra'; volumetrics_lighting_quality = 'ultra'; shadow_soft_shadows = 'ultra'; rt_directional_shadows = 'high'; rt_local_shadows = 'high' }
-    # PS5-class fidelity at 30 FPS (experience card ps5_fidelity30). SAFE DEFAULT: only keys from the
+    # PS5-class fidelity (experience card ps5_fidelity30): FPS cap unlocked, DLSS FG 2x + Reflex Boost,
+    # picture set on the tested keys below (DLSS 4.5 preset K + sharpening 0.2). SAFE DEFAULT: only keys from the
     # engine's tested "picture" page (LnwZaTH.settings-catalog.txt). The earlier version wrote 27
     # "Untested" page keys (texture distances/streaming high, ultra shadows/volumetrics, RT shadows)
     # on top of a 3000 MB stream budget and starved texture streaming on the test PC (millions of
@@ -601,9 +602,12 @@ function Get-CpuAssist($cfg, $cpu, $gpu) {
 }
 # The frame plan under CPU assist: frame generation 2x over the cap (DLSS FG on RTX 40/50 with
 # the DLL, else FSR FG); 3x/4x (MVFG) only when chosen by hand. Never above what the user asked for.
+# An unlimited cap is never turned into a real 30 / shown 60 cap here: assist only picks a base
+# for finite targets (the user chose no cap; Get-FpsPlan keeps frame_rate 240 and no FG).
 function Get-AssistPlan($assist, [string]$maxFps, [string]$mode, [string]$fg, [string]$engine, [string]$presetKey) {
+    if ($maxFps -eq 'unlimited') { return $null }
     if (-not $assist.Active -or $mode -eq 'native' -or $fg -notin 'auto', '2x') { return $null }
-    $want = if ($maxFps -eq 'unlimited') { 240 } else { [int]$maxFps }
+    $want = [int]$maxFps
     $base = $assist.Base
     while ($base -gt 30 -and $base * 2 -gt $want) { $base = if ($base -eq 60) { 40 } else { 30 } }
     if ($want -lt 60) { return (Get-FpsPlan $maxFps $mode 'off' $engine $presetKey) }
@@ -1877,9 +1881,9 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
     if ($weak -or $v.preset -eq 'lowvram-8gb') { $res = '1080p' }
     $v.resolution = $res
     # Frame rate: frame generation over a real cap (the plan picks the cap and the generator).
-    # ps5_fidelity30 (28 Dec 2026 update): FPS limit UNLOCKED (max_fps=unlimited -> title frame_rate 240),
-    # DLSS Frame Gen 3x (DLSS MFG via the engine's MFG Unlocker on RTX 40; MVFG/2x fallback), Reflex Boost
-    # for low latency; no launcher FPS cap (frame_pacing_owner=auto -> Reflex owns pacing).
+    # ps5_fidelity30 (29 Dec 2026 update): FPS limit UNLOCKED (max_fps=unlimited -> title frame_rate 240),
+    # DLSS Frame Gen 2x (DLSS FG; 3x-6x stay selectable in Pro Mode / F10 with a latency warning),
+    # Reflex Boost for low latency; no launcher FPS cap (frame_pacing_owner=auto -> no LARP_FRAME_RATE).
     $v.fps_mode = 'framegen'; $v.frame_generation = 'auto'; $v.fg_engine = 'auto'
     $v.max_fps = switch ($exp) {
         'smooth' { if ($hz -ge 110) { '120' } else { '60' } }
@@ -1887,7 +1891,7 @@ function Get-ExperienceValues([string]$exp, $gpu, $guard, $current) {
         'ps5_fidelity30' { 'unlimited' }
         default { if ($hz -ge 85) { '90' } else { '60' } }
     }
-    if ($exp -eq 'ps5_fidelity30') { $v.frame_generation = '3x'; $v.fg_engine = 'dlss' }
+    if ($exp -eq 'ps5_fidelity30') { $v.frame_generation = '2x'; $v.fg_engine = 'dlss' }
     if ($weak) { $v.max_fps = '30'; $v.frame_generation = 'off'; $v.fg_engine = 'auto' }
     # Settings mode: CPU work down for Smoothest, the game's own for Balanced (auto from the last
     # session), spare GPU time into picture for Best looking on 16 GB cards, high/ultra GPU settings

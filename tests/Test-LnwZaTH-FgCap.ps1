@@ -1,8 +1,8 @@
 <#
-  Tests for the FPS cap + frame-generation mode matrix (28 Dec 2026):
-  unlimited cap = title frame_rate 240 (no 15 FPS lock with FG), DLSS 3x-6x through the built-in MFG
-  Unlocker on RTX 40 (LARP_MFG_UNLOCKER), fallbacks (2x / MVFG / FSR) when it is off or unsupported,
-  frame pacing owner with Reflex, and the launcher UI/ini wiring.
+  Tests for the FPS cap + frame-generation mode matrix (28-29 Dec 2026):
+  unlimited cap = title frame_rate 240, PS5 default = unlimited + DLSS FG 2x + Reflex Boost (3x-6x stay
+  selectable through the built-in MFG Unlocker on RTX 40), fallbacks (2x / MVFG / FSR) when the unlocker
+  is off or unsupported, frame pacing owner with Reflex, and the launcher UI/ini wiring.
     powershell -NoProfile -ExecutionPolicy Bypass -File tests\Test-LnwZaTH-FgCap.ps1
 #>
 $ErrorActionPreference = 'Stop'
@@ -28,7 +28,7 @@ foreach ($st in $ast.EndBlock.Statements) {
         if ($wantVars -contains $st.Left.VariablePath.UserPath) { Invoke-Expression $st.Extent.Text }
     }
 }
-$wantFuncs = @('Get-Base', 'Get-SteadyBase', 'Get-FpsPlan')
+$wantFuncs = @('Get-Base', 'Get-SteadyBase', 'Get-FpsPlan', 'Get-AssistPlan')
 $have = @{}
 foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
     if ($wantFuncs -contains $f.Name -and -not $have.ContainsKey($f.Name)) { $have[$f.Name] = $true; Invoke-Expression $f.Extent.Text }
@@ -50,6 +50,16 @@ Assert-True ($srcText -match "ValidateSet\('auto', 'off', '2x', '3x', '4x', '5x'
 Assert-True ($srcText -match "mfg_unlocker = 'auto'" -and $srcText -match "LARP_MFG_UNLOCKER" -and $srcText -match "if \(\`$mfgEnv\) \{ \`$envs\['LARP_MFG_UNLOCKER'\] = '1' \}") 'launcher has mfg_unlocker ini key and LARP_MFG_UNLOCKER env wiring'
 $defIni = [IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH.default.ini'))
 Assert-True ($defIni -match '(?m)^\s*mfg_unlocker\s*=\s*auto\s*$') 'LnwZaTH.default.ini ships mfg_unlocker=auto'
+Assert-True ($srcText -match "if \(\`$exp -eq 'ps5_fidelity30'\) \{ \`$v\.frame_generation = '2x'; \`$v\.fg_engine = 'dlss' \}") 'PS5 experience default is DLSS FG 2x'
+Assert-True ($srcText -match "if \(\`$maxFps -eq 'unlimited'\) \{ return \`$null \}") 'Get-AssistPlan never turns an unlimited cap into a finite 30/60 cap'
+$assistTest = @{ Active = $true; Base = 30 }
+$script:gpu = $gpuAda
+$apUnl = Get-AssistPlan $assistTest 'unlimited' 'framegen' '2x' 'dlss' 'rtx4070-12-balanced'
+Assert-True ($null -eq $apUnl) 'assist plan returns null for unlimited + 2x'
+$apFin = Get-AssistPlan $assistTest '60' 'framegen' '2x' 'dlss' 'rtx4070-12-balanced'
+Assert-True ($null -ne $apFin -and [string]$apFin.FrameRate -eq '30' -and $apFin.FrameGen -eq '2x') 'assist plan still targets 30 + 2x for a finite 60 cap'
+$apUnlOff = Get-AssistPlan $assistTest 'unlimited' 'framegen' 'off' 'dlss' 'rtx4070-12-balanced'
+Assert-True ($null -eq $apUnlOff) 'assist plan leaves unlimited + FG off alone'
 
 # ---- matrix: unlimited cap (title frame_rate 240 -> no 15 FPS lock when FG is on)
 function Plan([string]$fps, [string]$fg, [string]$eng, [bool]$mfg, $gpu = $gpuAda) {

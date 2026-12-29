@@ -50,8 +50,9 @@ Assert-True ($iHomePoster -gt 0 -and $iHomeProt -gt $iHomePoster -and $iHomePlay
 Assert-True ($ui -match "cfg\['protagonist'\] = 'lucia'" -and $ui -match "cfg\['protagonist'\] = 'mandy'" -and $ui -match "Save-Ini \`$cfg" -and $ui -match 'T ''home\.protagonist_lucia''' -and $ui -match 'T ''home\.protagonist_mandy''' -and $ui -match 'T ''home\.protagonist_note''') 'Home picker saves protagonist to the ini and updates TH/EN labels'
 $mainPs = [IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH.ps1'))
 $defIniProt = [IO.File]::ReadAllText((Join-Path $repo 'LnwZaTH.default.ini'))
-Assert-True ($mainPs -match "protagonist\s*=\s*'lucia'" -and $mainPs -match "protagonist[^\r\n]*notin @\('lucia', 'mandy'\)" -and $mainPs -match "protagonist = \[string\]\`$cfg\['protagonist'\]") 'LnwZaTH.ps1 declares, validates and logs protagonist'
-Assert-True ($mainPs -match 'protagonist_applied = \$false') 'launch.json records protagonist_applied=false (launcher-only)'
+Assert-True ($mainPs -match "protagonist\s*=\s*'lucia'" -and $mainPs -match "protagonist[^\r\n]*notin @\('lucia', 'mandy'\)") 'LnwZaTH.ps1 declares and validates protagonist'
+Assert-True ($mainPs -match 'Resolve-LnwProtagonistMod' -and $mainPs -match 'mandy-love\\winmm\.dll' -and $mainPs -match 'mandy-love\.asi' -and $mainPs -match 'protagonist-swap\.ini' -and $mainPs -match "mod = on" -and $mainPs -match "mod = off") 'launcher installs the Mandy Love mod as mods\mandy-love.asi and writes protagonist-swap.ini'
+Assert-True ($mainPs -match 'protagonist = \$protMod\.Protagonist' -and $mainPs -match 'protagonist_applied = \$protMod\.Applied' -and $mainPs -match 'protagonist_mod = \$protMod\.Mod') 'launch.json records protagonist, protagonist_applied and protagonist_mod'
 Assert-True ($defIniProt -match '(?m)^\s*protagonist\s*=\s*lucia\s*$') 'LnwZaTH.default.ini ships protagonist=lucia'
 foreach ($langFile in @('lang\th.psd1', 'lang\en.psd1')) {
     $lt = [IO.File]::ReadAllText((Join-Path $repo $langFile))

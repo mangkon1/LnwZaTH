@@ -90,7 +90,7 @@ Assert-True (@($rlines | Where-Object { $_ -match 'status:' }).Count -eq 1) 'bud
 Assert-True ($beOk.FactorsText -match 'preset=' -and $beOk.FactorsText -match 'fps=') 'estimate lists its factors'
 Assert-True ($beOk.FactorsText -match 'experience=') 'estimate lists the experience'
 $beProtM = Get-LnwBudgetEstimate (New-Cfg @{ protagonist = 'mandy' }) $gpuN $cpu6
-Assert-True ($beProtM.FactorsText -match 'protagonist=mandy \(launcher-only; game has no character swap\)') ('budget factors show the protagonist pick: ' + $beProtM.FactorsText)
+Assert-True ($beProtM.FactorsText -match 'protagonist=mandy \(Mandy uses the mandy-love mod; Lucia = default/no mod\)') ('budget factors show the protagonist pick: ' + $beProtM.FactorsText)
 $beProtDef = Get-LnwBudgetEstimate (New-Cfg @{ protagonist = 'bogus' }) $gpuN $cpu6
 Assert-True ($beProtDef.FactorsText -match 'protagonist=lucia') 'invalid protagonist falls back to lucia in the estimate'
 Assert-True (@($beOk.Deltas).Count -ge 1 -and $beOk.DeltasText.Length -gt 0) ('estimate has per-factor deltas: ' + $beOk.DeltasText)

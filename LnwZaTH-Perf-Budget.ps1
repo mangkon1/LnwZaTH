@@ -301,7 +301,7 @@ function Get-LnwBudgetEstimate($cfg, $gpu, $cpu, $overrides = @{}) {
     $recText = @($recs)
     $factors = New-Object System.Collections.ArrayList
     [void]$factors.Add(('experience=' + $(if ([string]$s.Experience) { [string]$s.Experience } else { 'custom' })))
-    [void]$factors.Add(('protagonist=' + [string]$s.Protagonist + ' (launcher-only; game has no character swap)'))
+    [void]$factors.Add(('protagonist=' + [string]$s.Protagonist + ' (Mandy uses the mandy-love mod; Lucia = default/no mod)'))
     [void]$factors.Add(('preset=' + [string]$s.Preset + ' (scale ' + [math]::Round([double]$s.ResolutionScalePct) + '%)'))
     [void]$factors.Add('resolution=' + [string]$s.Resolution)
     [void]$factors.Add('cpu_assist=' + $(if ($cpuAssistActive) { 'on' } else { 'off' }))

@@ -471,7 +471,7 @@ It cannot make the CPU faster: it hides and spreads the load. Turning it off put
     'home.protagonist_label' = 'Female lead'
     'home.protagonist_lucia' = 'Lucia'
     'home.protagonist_mandy' = 'Mandy'
-    'home.protagonist_note' = 'Saved to the ini (the game does not expose a character swap to the launcher yet)'
+    'home.protagonist_note' = 'Mandy uses the Mandy Love mod (mods\mandy-love.asi) — applies after the game starts and loads a save; Lucia = no mod'
     'main.step_folder' = '1   Game folder'
     'main.step_experience' = '2   How do you want to play?'
     'main.pc' = 'Your PC:'

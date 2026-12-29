@@ -229,8 +229,8 @@ $IniKeys = [ordered]@{
     # 3x-6x adds latency and needs DLSS-G 310.1+ (310.9.16 is installed).
     mfg_unlocker = 'auto'
     # Home screen female lead picker: lucia (default; the game's female protagonist) | mandy (NPC).
-    # Launcher-only preference for now: the vendored engine has no protagonist/character-swap setting
-    # or hook, so this is saved to the ini/export and logged in launch.json but not sent to the game.
+    # mandy installs the community Mandy Love mod (mods\mandy-love\winmm.dll -> bin\winmm.dll,
+    # protagonist-swap.ini mod=on, lucia=mandy); lucia leaves it off. The mod is not vendored in git.
     protagonist = 'lucia'
     guide_power_plan = '0'; guide_game_dvr = '0'; guide_graphics = '0'; guide_nvidia = '0'; guide_vrr = '0'
     guide_hags = '0'; guide_pagefile = '0'; guide_defender = '0'; guide_overlays = '0'
@@ -1005,6 +1005,81 @@ function Confirm-TryAnyway($guard) {
     } catch { return $true }
 }
 
+# Home female lead picker: Mandy Love (community mod for game build 1.0.2.1, mods\mandy-love\winmm.dll)
+# is loaded by the engine's native mods\ loader as mods\mandy-love.asi. mandy copies it there and
+# writes mods\protagonist-swap.ini (mod = on, lucia = mandy); lucia turns mod = off (keeping the
+# .asi when a save has been swapped so the mod can give Lucia back, else removes the .asi).
+# An older bin\winmm.dll copy of the same file is cleaned up (a foreign winmm.dll is left alone).
+function Resolve-LnwProtagonistMod($cfg, [string]$exe, [bool]$dryRun) {
+    $prot = [string]$cfg['protagonist']
+    if ($prot -notin @('lucia', 'mandy')) { $prot = 'lucia' }
+    $r = @{ Protagonist = $prot; Applied = $false; Mod = ''; Note = '' }
+    $binDir = Split-Path -Parent $exe
+    if (-not $binDir) { $binDir = Join-Path $Root 'bin' }
+    $src = Join-Path $Root 'mods\mandy-love\winmm.dll'
+    $tgt = Join-Path $Root 'mods\mandy-love.asi'
+    $ini = Join-Path $Root 'mods\protagonist-swap.ini'
+    $legacy = Join-Path $binDir 'winmm.dll'
+    $hasSrc = Test-Path -LiteralPath $src
+    $srcHash = if ($hasSrc) { (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash } else { '' }
+    $tgtHash = if (Test-Path -LiteralPath $tgt) { (Get-FileHash -LiteralPath $tgt -Algorithm SHA256).Hash } else { '' }
+    $ours = ($tgtHash -ne '' -and $tgtHash -eq $srcHash)
+    if ($hasSrc -and (Test-Path -LiteralPath $legacy)) {
+        $lh = (Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash
+        if ($lh -eq $srcHash -and -not $dryRun) { try { Remove-Item -LiteralPath $legacy -Force } catch { } }
+    }
+    $setIni = {
+        param([string]$path, [string]$mode)
+        $lines = @()
+        if (Test-Path -LiteralPath $path) { $lines = @([IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8)) }
+        $keys = [ordered]@{ mod = $mode }
+        if ($mode -eq 'on') { $keys['lucia'] = 'mandy'; $keys['swap_places'] = 'on' }
+        $seen = @{}; $out = New-Object System.Collections.ArrayList
+        foreach ($ln in $lines) {
+            $t = $ln.Trim()
+            if ($t -match '^([A-Za-z0-9_]+)\s*=') {
+                $k = $Matches[1]
+                if ($keys.Contains($k)) {
+                    if (-not $seen.ContainsKey($k)) { [void]$out.Add($k + ' = ' + [string]$keys[$k]); $seen[$k] = $true }
+                    continue
+                }
+            }
+            [void]$out.Add($ln)
+        }
+        if ($out.Count -eq 0) { [void]$out.Add('; Protagonist Swap mod, Mandy-only build (read again every second while the game runs).') }
+        foreach ($k in $keys.Keys) { if (-not $seen.ContainsKey($k)) { [void]$out.Add($k + ' = ' + [string]$keys[$k]) } }
+        [IO.File]::WriteAllText($path, (($out -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    }
+    if ($prot -eq 'mandy') {
+        if (-not $hasSrc) { $r.Note = 'Mandy Love mod missing: mods\mandy-love\winmm.dll'; return $r }
+        if ($dryRun) { $r.Applied = $true; $r.Mod = 'mandy-love (mods\mandy-love.asi)'; return $r }
+        if (-not $ours) {
+            $modsDir = Split-Path -Parent $tgt
+            if (-not (Test-Path -LiteralPath $modsDir)) { [void](New-Item -ItemType Directory -Path $modsDir -Force) }
+            Copy-Item -LiteralPath $src -Destination $tgt -Force
+        }
+        & $setIni $ini 'on'
+        $r.Applied = $true; $r.Mod = 'mandy-love (mods\mandy-love.asi)'
+        return $r
+    }
+    if ($ours) {
+        $swapped = ''
+        if (Test-Path -LiteralPath $ini) {
+            foreach ($ln in [IO.File]::ReadAllLines($ini, [Text.Encoding]::UTF8)) {
+                if ($ln -match '^\s*lucia_was_swapped\s*=\s*(.+?)\s*$') { $swapped = $Matches[1].ToLowerInvariant() }
+            }
+        }
+        if ($swapped -eq 'yes' -or $swapped -eq 'on' -or $swapped -eq '1') {
+            if (-not $dryRun) { & $setIni $ini 'off' }
+            $r.Mod = 'mandy-love (mod = off; load a save once to restore Lucia)'
+        } else {
+            if (-not $dryRun) { try { Remove-Item -LiteralPath $tgt -Force } catch { } }
+            $r.Mod = 'mandy-love (not loaded)'
+        }
+    }
+    return $r
+}
+
 # ================================================================ launch
 function Start-Game($cfg, $gpu, [bool]$forceClear) {
     $exe = Find-Exe
@@ -1331,6 +1406,8 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
     Write-Host (T 'row.perf' $(if ($session) { "$($cfg['perf_log'])  ->  $session" } else { T 'row.off' }))
     Write-Host (T 'row.ingame')
     Write-Host ''
+    $protMod = Resolve-LnwProtagonistMod $cfg $exe ([bool]$DryRun)
+    if ($protMod.Note) { Write-Host ('  protagonist: ' + $protMod.Note) -ForegroundColor Yellow }
     if ($DryRun) {
         foreach ($k in $envs.Keys) { if ([string]$envs[$k] -ne '') { Write-Host ("  {0}={1}" -f $k, $envs[$k]) } }
         Write-Host ("  & `"{0}`" {1}" -f $exe, ($runArgs -join ' '))
@@ -1358,7 +1435,7 @@ function Start-Game($cfg, $gpu, [bool]$forceClear) {
         upscaler = $upscaler; upscaler_mode = $scale; console = $preset.Profile; stream_budget = $stream; card_budget = $cfg['card_budget']
         dlss_preset = $(if ($envs['LARP_DLSS_PRESET']) { [string]$envs['LARP_DLSS_PRESET'] } else { 'default' })
         mfg_unlocker = $(if ($envs['LARP_MFG_UNLOCKER']) { 'on' } else { 'off' })
-        protagonist = [string]$cfg['protagonist']; protagonist_applied = $false
+        protagonist = $protMod.Protagonist; protagonist_applied = $protMod.Applied; protagonist_mod = $protMod.Mod; protagonist_note = $protMod.Note
         cpu = $Cpu.Name; cpu_cores = $Cpu.Cores; cpu_threads = $Cpu.Threads; ram_gb = $Cpu.RamGB
         perf_mode = $cfg['perf_mode']; perf_mode_used = $pm.Mode; perf_mode_reason = $pm.Reason
         cpu_priority = $priority; compile_workers = $(if ($workers) { $workers } else { 'auto' }); cpu_placement = $cfg['cpu_cores']

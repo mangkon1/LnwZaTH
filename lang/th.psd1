@@ -471,7 +471,7 @@ GPU: {5}  ({6} GB)
     'home.protagonist_label' = 'ตัวเอกหญิง'
     'home.protagonist_lucia' = 'ลูเซีย (Lucia)'
     'home.protagonist_mandy' = 'แมนดี้ (Mandy)'
-    'home.protagonist_note' = 'บันทึกค่าที่เลือกไว้ใน ini (เกมยังไม่รองรับการสลับตัวละครจาก launcher)'
+    'home.protagonist_note' = 'Mandy ใช้มอด Mandy Love (mods\mandy-love.asi) — มีผลหลังเปิดเกมและโหลดเซฟ; Lucia = ไม่ใช้มอด'
     'main.step_folder' = '1   โฟลเดอร์เกม'
     'main.step_experience' = '2   อยากเล่นแบบไหน?'
     'main.pc' = 'เครื่องคุณ:'
